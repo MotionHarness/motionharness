@@ -9,14 +9,13 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use url::Url;
 
 const LINK_FILE: &str = ".mh/cloud.json";
 const BUILD_WAIT: Duration = Duration::from_secs(15 * 60);
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
-const MAX_POLL_FAILURES: u32 = 10;
 const NOTE_CHARS: usize = 500;
 const NOTES_BUDGET: usize = 60 * 1024;
 const MAX_NOTES: usize = 1000;
@@ -229,33 +228,15 @@ fn local_archive(source: &Path) -> Result<tempfile::NamedTempFile> {
     hub::package_local(source, artifacts.path(), false)
 }
 
-fn wait_build(api: &dyn Api, mut build: Value, wait: Wait) -> Result<Value> {
+fn wait_build(api: &dyn Api, build: Value, wait: Wait) -> Result<Value> {
     let path = format!("projects/builds/{}", public_id(&build["id"])?);
-    let deadline = Instant::now() + wait.limit;
-    let mut last = Value::Null;
-    let mut failures = 0;
-    loop {
-        let progress = json!({"status":build["state"],"buildNumber":build["number"],"job":build["job"]["state"],"phase":build["job"]["phase"],"attempt":build["job"]["attempt"]});
-        if progress != last {
-            eprintln!("{progress}");
-            last = progress;
-        }
-        if !matches!(build["state"].as_str(), Some("uploading" | "processing")) || Instant::now() >= deadline {
-            return Ok(build);
-        }
-        std::thread::sleep(wait.interval);
-        match api.call("GET", &path, None, None) {
-            Ok(next) => {
-                build = next;
-                failures = 0;
-            }
-            Err(error) if hub::transient(&error) && failures < MAX_POLL_FAILURES => {
-                failures += 1;
-                std::thread::sleep(wait.interval * failures);
-            }
-            Err(error) => return Err(error),
-        }
-    }
+    hub::poll_active(
+        build,
+        wait.limit,
+        wait.interval,
+        |build| json!({"status":build["state"],"buildNumber":build["number"],"job":build["job"]["state"],"phase":build["job"]["phase"],"attempt":build["job"]["attempt"]}),
+        || api.call("GET", &path, None, None),
+    )
 }
 
 fn failure_next(build: &Value, diagnostics: &Value) -> String {
@@ -283,7 +264,7 @@ fn clear_stale_link(root: &Path) {
     let _ = fs::remove_file(root.join(".mh/cloud.json"));
 }
 
-fn push_with(api: &dyn Api, project: &Project, link: &mut Link, source: &Packed, notes: &BTreeMap<String, String>, wait: Wait, build_archive: impl FnOnce(&Path) -> Result<tempfile::NamedTempFile>) -> Result<Value> {
+fn push_with(api: &dyn Api, project: &Project, link: &mut Link, source: &Packed, notes: &BTreeMap<String, String>, wait: Wait, mut build_archive: impl FnMut(&Path) -> Result<tempfile::NamedTempFile>) -> Result<Value> {
     if link.project_id.is_none() {
         let key = link.create_key.get_or_insert_with(|| uuid::Uuid::new_v4().to_string()).clone();
         link.save(project.root)?;
@@ -455,24 +436,21 @@ pub(crate) fn studio_push(root: &Path, server: Option<String>) -> Result<Value> 
         None
     });
     let had_link = link.project_id.is_some();
-    let cached_cell = std::cell::RefCell::new(cached_archive);
-    let first_attempt = push_with(&hub, &project, &mut link, &packed, &notes, WAIT, |source| {
-        if let Some(temp) = cached_cell.borrow_mut().take() {
+    let mut cached_archive = cached_archive;
+    let mut build_archive = |source: &Path| {
+        if let Some(temp) = cached_archive.take() {
             return Ok(temp);
         }
         local_archive(source)
-    });
+    };
+    let first_attempt = push_with(&hub, &project, &mut link, &packed, &notes, WAIT, &mut build_archive);
     let mut result = match first_attempt {
         Ok(value) => value,
         Err(error) if had_link && is_not_found(&error) => {
             clear_stale_link(root);
             link = Link { server: hub.server_origin().trim_end_matches('/').to_owned(), ..Link::default() };
-            push_with(&hub, &project, &mut link, &packed, &notes, WAIT, |source| {
-                if let Some(temp) = cached_cell.borrow_mut().take() {
-                    return Ok(temp);
-                }
-                local_archive(source)
-            }).map_err(|err| hinted(err, &site))?
+            push_with(&hub, &project, &mut link, &packed, &notes, WAIT, &mut build_archive)
+                .map_err(|err| hinted(err, &site))?
         }
         Err(error) => return Err(hinted(error, &site)),
     };
@@ -735,10 +713,7 @@ fn pull_next(open: usize, builds: &[u64], removed: usize) -> String {
 
 pub(crate) fn studio_pull(root: &Path) -> Result<Value> {
     let _lock = lock(root)?;
-    let link = Link::read(root)?.context("This project has no cloud copy yet. Run mh cloud push first")?;
-    let id = link.project()?.to_owned();
-    let hub = connect(Some(&link), None)?;
-    let site = hub::site()?;
+    let (_link, id, hub, site) = linked(root)?;
     let listed = hub.call("GET", &format!("projects/{id}/comments?state=open"), None, None).map_err(|error| hinted(error, &site))?;
     let mut comments = listed["items"].as_array().ok_or_else(invalid_response)?.clone();
     comments.retain(|comment| comment["state"] == "open");
@@ -1055,7 +1030,7 @@ mod tests {
         let path = directory.join("source.vmg");
         fs::write(&path, content).unwrap();
         let (bytes, sha256) = hub::source(&path).unwrap();
-        Packed { file: tempfile::TempPath::from_path(path), bytes, sha256 }
+        Packed { file: tempfile::TempPath::try_from_path(path).unwrap(), bytes, sha256 }
     }
     fn source_archive(source: &Path) -> Result<tempfile::NamedTempFile> {
         let mut archive = tempfile::NamedTempFile::new()?;
@@ -1181,14 +1156,26 @@ mod tests {
         assert!(bounded.len() > 100);
     }
 
+    fn demo_project<'a>(root: &'a Path, project_type: &'a str, site: &'a Url) -> Project<'a> {
+        Project { root, title: "Demo", project_type, site }
+    }
+    fn demo_link(project_id: Option<&str>, last_build_number: Option<u64>, last_source_sha256: Option<String>) -> Link {
+        Link {
+            server: "https://api.example.com".into(),
+            project_id: project_id.map(str::to_owned),
+            last_build_number,
+            last_source_sha256,
+            ..Link::default()
+        }
+    }
+
     #[test]
     fn push_returns_early_for_unchanged_source() {
         let directory = tempfile::tempdir().unwrap();
         let source = packed(directory.path(), b"same");
-        let mut link = Link { server: "https://api.example.com".into(), project_id: Some(PROJECT.into()), last_build_number: Some(3),
-            last_source_sha256: Some(source.sha256.clone()), ..Link::default() };
+        let mut link = demo_link(Some(PROJECT), Some(3), Some(source.sha256.clone()));
         let site = site();
-        let project = Project { root: directory.path(), title: "Demo", project_type: "standard", site: &site };
+        let project = demo_project(directory.path(), "standard", &site);
         let api = Mock::new(|method, path, _, _| {
             assert_eq!((method, path), ("GET", "projects/R9ipT3mn"));
             Ok(json!({"id":PROJECT,"currentBuild":{"id":BUILD,"number":3,"state":"succeeded"},"openComments":2}))
@@ -1214,9 +1201,9 @@ mod tests {
     fn first_push_creates_uploads_completes_and_records_the_build() {
         let directory = tempfile::tempdir().unwrap();
         let source = packed(directory.path(), b"project bytes");
-        let mut link = Link { server: "https://api.example.com".into(), ..Link::default() };
+        let mut link = demo_link(None, None, None);
         let site = site();
-        let project = Project { root: directory.path(), title: "Demo", project_type: "pro", site: &site };
+        let project = demo_project(directory.path(), "pro", &site);
         let api = Mock::new(|method, path, body, count| Ok(match (method, path) {
             ("POST", "projects") => {
                 assert_eq!(body.unwrap(), &json!({"title":"Demo","projectType":"pro"}));
@@ -1248,10 +1235,9 @@ mod tests {
     fn failed_builds_keep_markers_report_diagnostics_and_allow_a_fresh_retry() {
         let directory = tempfile::tempdir().unwrap();
         let source = packed(directory.path(), b"pro project");
-        let mut link = Link { server: "https://api.example.com".into(), project_id: Some(PROJECT.into()), last_build_number: Some(1),
-            last_source_sha256: Some("0".repeat(64)), ..Link::default() };
+        let mut link = demo_link(Some(PROJECT), Some(1), Some("0".repeat(64)));
         let site = site();
-        let project = Project { root: directory.path(), title: "Demo", project_type: "pro", site: &site };
+        let project = demo_project(directory.path(), "pro", &site);
         let api = Mock::new(|method, path, _, _| Ok(match (method, path) {
             ("POST", "projects/R9ipT3mn/builds") => json!({"build":build("processing", 2),"upload":null}),
             ("GET", "projects/builds/qXD96Wq4") => {
@@ -1273,9 +1259,9 @@ mod tests {
     fn interrupted_builds_resume_with_the_same_key() {
         let directory = tempfile::tempdir().unwrap();
         let source = packed(directory.path(), b"slow");
-        let mut link = Link { server: "https://api.example.com".into(), project_id: Some(PROJECT.into()), ..Link::default() };
+        let mut link = demo_link(Some(PROJECT), None, None);
         let site = site();
-        let project = Project { root: directory.path(), title: "Demo", project_type: "standard", site: &site };
+        let project = demo_project(directory.path(), "standard", &site);
         let api = Mock::new(|method, path, _, _| Ok(match (method, path) {
             ("POST", "projects/R9ipT3mn/builds") => json!({"build":build("processing", 2),"upload":null}),
             ("GET", _) => build("processing", 2),

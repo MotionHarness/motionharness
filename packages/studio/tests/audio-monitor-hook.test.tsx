@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {act,cleanup,renderHook} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {defineAudioComponent,defineComponent,defineComposition,discoverComposition,field,type InstanceReference} from '@motionharness/sdk';
 import {createCompositionDocument,editCompositionVisibility} from '@motionharness/core/composition';
 import {createCompositionAudio} from '@motionharness/core/composition-audio';
@@ -8,7 +7,6 @@ import type {CompositionResources} from '@motionharness/core/composition-resourc
 import {useAudioMonitor} from '../src/studio/useAudioMonitor.js';
 import { directRuntime } from './fixtures/work-runtime.js';
 
-afterEach(cleanup);
 it('rebuilds preview audio when an ancestor group is hidden and shown',()=>{
  const Sound=defineAudioComponent({id:'voice',asset:{$asset:'a'.repeat(64),kind:'audio',name:'voice.wav'}});
  const Group=defineComponent({id:'group',parameters:{sound:field.component({label:'Voice',component:Sound})},component:()=>null});

@@ -29,7 +29,7 @@ pub fn dispatch(raw: &[OsString]) -> Result<bool> {
             let root = fs::canonicalize(argument(&args, 1)?)?;
             require_project(&root, "Choose the directory that contains mh.json, or create a project with mh new <directory>.")?;
             let local_only = args.iter().any(|arg|arg=="--local-only");
-            let mut session = open_project(&root, args.iter().any(|arg|arg=="--capture-probe"), args.iter().any(|arg|arg=="--browser"), true, true, Some(!local_only))
+            let mut session = open_project(&root, args.iter().any(|arg|arg=="--browser"), true, true, Some(!local_only))
                 .map_err(|error| studio_open_error(error, &root, local_only))?;
             if let Some(object) = session.as_object_mut() {
                 object.remove("announceStudio");
@@ -42,11 +42,9 @@ pub fn dispatch(raw: &[OsString]) -> Result<bool> {
         }
         "status" | "close" => {
             let root = fs::canonicalize(argument(&args, 1)?)?;
-            let descriptor = daemon::discover()?;
-            let sessions = match &descriptor { Some(descriptor) => daemon::request(descriptor, "GET", "/daemon/sessions", None)?, None => json!({"sessions":[]}) };
-            let session = sessions["sessions"].as_array().unwrap().iter().find(|session| session["directory"] == json!(root));
+            let (descriptor, session) = find_session(&root)?;
             if command == "status" {
-                output(&session.map(|session| { let mut value=session.clone(); value["running"]=json!(true); value }).unwrap_or(json!({"running":false,"directory":root})))?;
+                output(&session.map(|mut value| { value["running"]=json!(true); value }).unwrap_or(json!({"running":false,"directory":root})))?;
             } else if let Some(session) = session {
                 output(&daemon::request(descriptor.as_ref().unwrap(), "POST", "/daemon/sessions/close", Some(json!({"sessionId":session["sessionId"]})))?)?;
             } else { output(&json!({"closed":true,"directory":root}))?; }
@@ -228,11 +226,26 @@ fn require_project(root: &Path, retry: &str) -> Result<()> {
     bail!("No MotionHarness project in {}: mh.json was not found. {retry}", root.display())
 }
 
-fn open_project(root: &Path, capture_probe: bool, browser: bool, allow_auto_browser: bool, announce: bool, network: Option<bool>) -> Result<Value> {
+fn find_session(root: &Path) -> Result<(Option<daemon::Descriptor>, Option<Value>)> {
+    let descriptor = daemon::discover()?;
+    let sessions = match &descriptor {
+        Some(descriptor) => daemon::request(descriptor, "GET", "/daemon/sessions", None)?,
+        None => json!({"sessions":[]}),
+    };
+    let session = sessions["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|session| session["directory"] == json!(root))
+        .cloned();
+    Ok((descriptor, session))
+}
+
+fn open_project(root: &Path, browser: bool, allow_auto_browser: bool, announce: bool, network: Option<bool>) -> Result<Value> {
     let descriptor = daemon::ensure()?;
     let auto_browser = allow_auto_browser && std::env::var_os("MH_NO_BROWSER").as_deref() != Some(std::ffi::OsStr::new("1"));
     let session = daemon::request(&descriptor, "POST", "/daemon/sessions/open",
-        Some(json!({"directory":root,"captureProbe":capture_probe,"browser":browser,"autoBrowser":auto_browser,"announce":announce,"network":network})))?;
+        Some(json!({"directory":root,"browser":browser,"autoBrowser":auto_browser,"announce":announce,"network":network})))?;
     if session["browser"]["status"] == "failed" {
         eprintln!("MotionHarness: {}", session["browser"]["error"].as_str().unwrap_or("Could not open Studio"));
     }
@@ -241,7 +254,7 @@ fn open_project(root: &Path, capture_probe: bool, browser: bool, allow_auto_brow
 #[cfg(feature = "auth")]
 pub(crate) fn background_session(root: &Path) -> Result<Value> {
     require_project(root, "Run the command in the project directory, or add --project <directory>.")?;
-    open_project(root, false, false, false, false, None)
+    open_project(root, false, false, false, None)
 }
 pub fn project_request(session: &Value, route: &str, body: Option<Value>) -> Result<Value> {
     let preview_count = if route == "preview/capture" { body.as_ref().and_then(|body| body["times"].as_array()).map_or(0, Vec::len).min(32) } else { 0 };
@@ -348,13 +361,12 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
     }
     let (session, created) = if polling {
         let root = fs::canonicalize(&root)?;
-        let sessions = match daemon::discover()? { Some(descriptor) => daemon::request(&descriptor, "GET", "/daemon/sessions", None)?, None => json!({"sessions":[]}) };
-        match sessions["sessions"].as_array().unwrap().iter().find(|session|session["directory"]==json!(root)) {
-            Some(session) => (session.clone(), false),
+        match find_session(&root)?.1 {
+            Some(session) => (session, false),
             None => return output(&if command == "studio" {json!({"sessions":[]})} else {json!({"locked":false,"running":false})}),
         }
     } else {
-        let mut session = open_project(&root, false, false, !matches!(command, "preview" | "render" | "render-plan"), true, None)?;
+        let mut session = open_project(&root, false, !matches!(command, "preview" | "render" | "render-plan"), true, None)?;
         let created = session.as_object_mut().and_then(|object| object.remove("created")) == Some(json!(true));
         if session.as_object_mut().and_then(|object| object.remove("announceStudio")) == Some(json!(true)) {
             if let Some(url) = session["url"].as_str() { crate::cli::set_studio_link(url); }
@@ -1247,9 +1259,7 @@ mod project_directory_tests {
 
     #[test]
     fn project_commands_name_the_directory_without_mh_json_before_opening_a_session() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/project-directory-tests");
-        fs::create_dir_all(&temporary)?;
-        let temporary = fs::canonicalize(temporary)?;
+        let temporary = fs::canonicalize(crate::test_support::tmp_base("project-directory-tests")?)?;
         let directory = tempfile::tempdir_in(&temporary)?;
         let root = directory.path();
         let error = project_command("render-plan", &[root.display().to_string()]).unwrap_err().to_string();

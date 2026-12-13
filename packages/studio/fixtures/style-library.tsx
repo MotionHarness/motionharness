@@ -5,7 +5,7 @@ import {Button} from '@motionharness/ui/button';
 import {StudioChrome,StudioThemeProvider} from '../src/lib/theme.js';
 import {PreviewSettingsMenu} from '../src/components/canvas/PreviewSettingsMenu.js';
 import {ViewportControls} from '../src/components/canvas/ViewportControls.js';
-import {MarkerKeepSwitch} from '../src/components/markers/MarkerKeepSwitch.js';
+import {MarkerKeepSwitch} from '../src/components/markers/marker-fields.js';
 import {MarkerColorPalette} from '../src/components/timeline/MarkerColorPalette.js';
 import {ExportStatus} from '../src/components/workspace/ExportStatus.js';
 import {PlaybackNotice} from '../src/components/workspace/PlaybackNotice.js';

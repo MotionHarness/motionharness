@@ -1,5 +1,5 @@
 import {createRequire} from 'node:module';
-const require=createRequire(new URL('../../../../packages/renderer/package.json',import.meta.url));
+const require=createRequire(new URL('../../../../packages/core/package.json',import.meta.url));
 const {Input,BufferSource,ALL_FORMATS,EncodedPacketSink}=require('mediabunny');
 export async function decodeVideo(page,bytes,{preview=false}={}){
  const input=new Input({source:new BufferSource(bytes),formats:ALL_FORMATS});

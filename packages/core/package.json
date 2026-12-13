@@ -39,26 +39,6 @@
       "types": "./dist/composition/frames.d.ts",
       "import": "./dist/composition/frames.js"
     },
-    "./graphics/resolution": {
-      "types": "./dist/graphics/resolution.d.ts",
-      "import": "./dist/graphics/resolution.js"
-    },
-    "./runtime/media-frame": {
-      "types": "./dist/runtime/media-frame.d.ts",
-      "import": "./dist/runtime/media-frame.js"
-    },
-    "./runtime/video-failure": {
-      "types": "./dist/runtime/video-failure.d.ts",
-      "import": "./dist/runtime/video-failure.js"
-    },
-    "./composition-images": {
-      "types": "./dist/composition/image-original.d.ts",
-      "import": "./dist/composition/image-original.js"
-    },
-    "./composition-gif": {
-      "types": "./dist/composition/gif-timing.d.ts",
-      "import": "./dist/composition/gif-timing.js"
-    },
     "./composition-commands": {
       "types": "./dist/composition/batch.d.ts",
       "import": "./dist/composition/batch.js"
@@ -143,10 +123,6 @@
       "types": "./dist/standard/studio-runtime.d.ts",
       "import": "./dist/standard/studio-runtime.js"
     },
-    "./standard-preview-protocol": {
-      "types": "./dist/standard/preview-protocol.d.ts",
-      "import": "./dist/standard/preview-protocol.js"
-    },
     "./standard-viewport": {
       "types": "./dist/standard/viewport.d.ts",
       "import": "./dist/standard/viewport.js"
@@ -166,10 +142,6 @@
     "./composition-snapshot": {
       "types": "./dist/composition/snapshot.d.ts",
       "import": "./dist/composition/snapshot.js"
-    },
-    "./frame-protocol": {
-      "types": "./dist/runtime/frame-protocol.d.ts",
-      "import": "./dist/runtime/frame-protocol.js"
     },
     "./composition-frame-entry": {
       "types": "./dist/composition/frame-entry.d.ts",

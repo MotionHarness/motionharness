@@ -1,5 +1,6 @@
 import {TEMPLATE_PREVIEW_PROTOCOL, type TemplateIdentity, type TemplateTarget} from '@motionharness/core/template-preview';
-import {readTemplateRenderContext, runtimeRecord} from '@motionharness/project-format';
+import {readTemplateRenderContext, runtimeRecord, type TemplateRenderContext} from '@motionharness/project-format';
+import type {CompositionSchema} from '@motionharness/sdk';
 
 export function frameIdentity(buildId: string): TemplateIdentity {
   const params = new URL(location.href).searchParams;
@@ -29,24 +30,95 @@ export function envelope(identity: TemplateIdentity, data: Record<string, unknow
   return {...identity, ...data};
 }
 
-export async function connectParent(identity: TemplateIdentity): Promise<{port: MessagePort; locale: 'zh-CN' | 'en'}> {
+export function connectParentPort(
+  identity: Record<string, unknown>,
+  matches: (value: unknown) => boolean,
+): Promise<{port: MessagePort; data: Record<string, unknown>}> {
   return new Promise(resolve => {
     const receive = (event: MessageEvent<unknown>) => {
-      if (event.source !== parent || !matchesIdentity(event.data, identity) || event.data.type !== 'connect' || !event.ports[0]) return;
+      if (event.source !== parent || !matches(event.data) || (event.data as Record<string, unknown>).type !== 'connect' || !event.ports[0]) return;
       removeEventListener('message', receive);
       const port = event.ports[0];
       port.start();
-      resolve({port, locale: event.data.locale === 'en' ? 'en' : 'zh-CN'});
+      resolve({port, data: event.data as Record<string, unknown>});
     };
     addEventListener('message', receive);
-    parent.postMessage(envelope(identity, {type: 'ready'}), '*');
+    parent.postMessage({...identity, type: 'ready'}, '*');
   });
 }
 
-export async function frameContext() {
-  const response = await fetch(new URL('manifest.json', location.href), {credentials: 'omit'});
+export async function connectParent(identity: TemplateIdentity): Promise<{port: MessagePort; locale: 'zh-CN' | 'en'}> {
+  const {port, data} = await connectParentPort(identity as unknown as Record<string, unknown>, value => matchesIdentity(value, identity));
+  return {port, locale: data.locale === 'en' ? 'en' : 'zh-CN'};
+}
+
+export async function frameContext(manifestPath = 'manifest.json') {
+  const response = await fetch(new URL(manifestPath, location.href), {credentials: 'omit'});
   if (!response.ok) throw new Error('Template manifest is unavailable');
   return readTemplateRenderContext(await response.json());
+}
+
+export async function loadProManifest(
+  schema: CompositionSchema,
+  manifestPath = 'manifest.json',
+  mismatchError = 'Component declarations changed between build and preview',
+): Promise<Extract<TemplateRenderContext, {projectType: 'pro'}>> {
+  const manifest = await frameContext(manifestPath);
+  if (manifest.projectType !== 'pro' || canonical(manifest.schema) !== canonical(schema)) {
+    throw new Error(mismatchError);
+  }
+  return manifest;
+}
+
+export function manifestAssetUrl(manifest: TemplateRenderContext, prefix = '') {
+  return (reference: {readonly $asset: string}) => {
+    const item = manifest.assets.find(entry => entry.reference.$asset === reference.$asset);
+    if (!item) throw new Error('The document references an undeclared original');
+    return new URL(prefix + item.file, location.href).href;
+  };
+}
+
+export function createPendingRpc(closeError: string) {
+  const pending = new Map<number, {resolve(): void; reject(error: Error): void}>();
+  let serial = 0;
+  return {
+    send(dispatch: (id: number) => void) {
+      const id = ++serial;
+      return new Promise<void>((resolve, reject) => {
+        pending.set(id, {resolve, reject});
+        dispatch(id);
+      });
+    },
+    settle(id: number, error?: unknown) {
+      const waiting = pending.get(id);
+      if (!waiting) return;
+      pending.delete(id);
+      typeof error === 'string' ? waiting.reject(new Error(error)) : waiting.resolve();
+    },
+    rejectAll() {
+      for (const waiting of pending.values()) waiting.reject(new Error(closeError));
+      pending.clear();
+    },
+  };
+}
+
+export function createPageDisposer(cleanup: () => void | Promise<void>) {
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    return cleanup();
+  };
+  addEventListener('pagehide', () => { void dispose(); }, {once: true});
+  return {dispose, isDisposed: () => disposed};
+}
+
+export function targetStatus(
+  type: 'presented' | 'error',
+  target: Pick<TemplateTarget, 'epoch' | 'requestId' | 'time' | 'revision'>,
+  message?: string,
+) {
+  return {type, epoch: target.epoch, requestId: target.requestId, time: target.time, revision: target.revision, ...(message !== undefined ? {message} : {})};
 }
 
 export function readTarget(value: unknown): TemplateTarget {

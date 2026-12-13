@@ -1,18 +1,15 @@
+mod common;
+use common::apply;
 use mh_edit_kernel::{commands, document, markers, undo};
 use serde_json::{json, Value};
 
 fn fixture() -> (Value, Value) {
-    let fixture: Value = serde_json::from_str(include_str!("../../../products/cli/tests/fixtures/domain-contract.json")).unwrap();
-    let mut schema = fixture["schema"].clone();
+    let mut schema = common::schema();
     schema["components"]["root"]["parameters"]["items"]["minItems"] = json!(1);
     schema["components"]["group"] = json!({"parameters":{"leaf":schema["components"]["root"]["parameters"]["child"]}});
     schema["components"]["root"]["parameters"]["group"] = json!({"kind":"component","componentId":"group","label":"Group"});
     let document = document::create(&schema,&json!({})).unwrap();
     (schema,document)
-}
-fn apply(doc:&Value,schema:&Value,command:&str,mut input:Value)->Value {
-    input["expectedRevision"] = doc["revision"].clone();
-    commands::apply(doc,schema,command,&input).unwrap()
 }
 fn fixed(doc:&Value)->String { doc["instances"][doc["rootInstanceId"].as_str().unwrap()]["values"]["child"]["$instance"].as_str().unwrap().into() }
 

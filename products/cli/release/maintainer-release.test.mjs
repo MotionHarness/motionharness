@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { zipSync, strToU8 } from 'fflate';
@@ -9,17 +9,10 @@ import { prepareRelease, promoteRelease, repositoryFromRemote, waitRelease } fro
 import { command, cleanEnvironment } from './process.mjs';
 import { checkVersion, githubReleaseAssetNames, packageNames, parseReleaseCandidateTrailer, releaseCandidate } from './ci-release.mjs';
 import { releasePlatforms } from './platform.mjs';
-import { workspaceRoot } from '../../../scripts/published-package-versions.mjs';
+import { tempDir, writeFileAt as file } from './test-helpers.mjs';
 
 const commit = 'a'.repeat(40), tag = 'v1.2.3', version = '1.2.3';
-const file = async (root, path, contents) => { await mkdir(join(root, path, '..'), { recursive: true }); await writeFile(join(root, path), contents); };
-async function temporary(t) {
-  const base = join(workspaceRoot, '.tmp/mh-release-tests');
-  await mkdir(base, { recursive: true });
-  const root = await mkdtemp(join(base, 'case-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  return root;
-}
+const temporary = t => tempDir(t, 'mh-release-tests');
 async function sources(root) {
   await file(root, 'package.json', JSON.stringify({ private: true, packageManager: 'pnpm@10.33.0' }));
   await file(root, 'pnpm-workspace.yaml', 'packages:\n  - products/*\n');

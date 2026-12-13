@@ -8,29 +8,29 @@ const workspaceRoot = fileURLToPath(new URL('../', import.meta.url));
 
 const JS_TS_EXTENSIONS = new Set(['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts']);
 const PLAIN_JS_EXTENSIONS = new Set(['.js', '.jsx', '.mjs', '.cjs']);
-const RUST_EXTENSIONS = new Set(['.rs']);
-const CSS_EXTENSIONS = new Set(['.css', '.scss']);
 const HTML_EXTENSIONS = new Set(['.html', '.htm']);
-const PYTHON_EXTENSIONS = new Set(['.py']);
-const SHELL_EXTENSIONS = new Set(['.sh', '.bash', '.zsh']);
-const SQL_EXTENSIONS = new Set(['.sql']);
-const C_STYLE_EXTENSIONS = new Set(['.c', '.h', '.cc', '.cpp', '.cxx', '.hh', '.hpp', '.hxx', '.m', '.mm']);
-const SWIFT_EXTENSIONS = new Set(['.swift']);
-const LUA_EXTENSIONS = new Set(['.lua']);
-const POWERSHELL_EXTENSIONS = new Set(['.ps1', '.psm1', '.psd1']);
+
+const SPEC_EXTENSIONS = [
+  ['rust', ['.rs']],
+  ['css', ['.css']],
+  ['scss', ['.scss']],
+  ['python', ['.py']],
+  ['shell', ['.sh', '.bash', '.zsh']],
+  ['sql', ['.sql']],
+  ['c', ['.c', '.h', '.cc', '.cpp', '.cxx', '.hh', '.hpp', '.hxx', '.m', '.mm']],
+  ['swift', ['.swift']],
+  ['lua', ['.lua']],
+  ['powershell', ['.ps1', '.psm1', '.psd1']],
+];
+
+const EXTENSION_TO_SPEC = new Map(
+  SPEC_EXTENSIONS.flatMap(([spec, extensions]) => extensions.map(ext => [ext, spec])),
+);
 
 export const CODE_EXTENSIONS = new Set([
   ...JS_TS_EXTENSIONS,
-  ...RUST_EXTENSIONS,
-  ...CSS_EXTENSIONS,
   ...HTML_EXTENSIONS,
-  ...PYTHON_EXTENSIONS,
-  ...SHELL_EXTENSIONS,
-  ...SQL_EXTENSIONS,
-  ...C_STYLE_EXTENSIONS,
-  ...SWIFT_EXTENSIONS,
-  ...LUA_EXTENSIONS,
-  ...POWERSHELL_EXTENSIONS,
+  ...EXTENSION_TO_SPEC.keys(),
 ]);
 
 const HISTORICAL_BYTE_EXACT_FIXTURES = new Set([
@@ -43,10 +43,13 @@ export function isSupportedCodeFile(filePath) {
   return CODE_EXTENSIONS.has(extname(filePath).toLowerCase());
 }
 
+let cachedTsModule = null;
+
 export async function loadTypeScript(searchFrom = workspaceRoot) {
   try {
     const mod = await import('typescript');
-    return mod.default ?? mod;
+    cachedTsModule = mod.default ?? mod;
+    return cachedTsModule;
   } catch {
   }
   let current = resolve(searchFrom);
@@ -55,13 +58,22 @@ export async function loadTypeScript(searchFrom = workspaceRoot) {
     if (existsSync(candidate)) {
       const requireFromCandidate = createRequire(import.meta.url);
       const loaded = requireFromCandidate(candidate);
-      return loaded.default ?? loaded;
+      cachedTsModule = loaded.default ?? loaded;
+      return cachedTsModule;
     }
     const parent = dirname(current);
     if (parent === current) break;
     current = parent;
   }
   return null;
+}
+
+function resolveTsModule(tsModule) {
+  if (tsModule) return tsModule;
+  if (cachedTsModule) return cachedTsModule;
+  const loaded = createRequire(import.meta.url)('typescript');
+  cachedTsModule = loaded.default ?? loaded;
+  return cachedTsModule;
 }
 
 function buildLineStarts(source) {
@@ -84,6 +96,64 @@ function locateOffset(lineStarts, offset) {
   return { line: lineIndex + 1, column: offset - lineStarts[lineIndex] + 1 };
 }
 
+function scanLineEnd(source, start, limit = source.length) {
+  let end = start;
+  while (end < limit && source[end] !== '\n' && source[end] !== '\r') end++;
+  return end;
+}
+
+function scanShebang(source, comments, { excludePrefix, limit = source.length } = {}) {
+  if (!source.startsWith('#!') || (excludePrefix && source.startsWith(excludePrefix))) return 0;
+  const end = scanLineEnd(source, 2, limit);
+  comments.push({ start: 0, end, kind: 'shebang', text: source.slice(0, end), allowed: true });
+  return end;
+}
+
+function scanDelimited(source, from, closing, limit = source.length) {
+  const closeIndex = source.indexOf(closing, from);
+  return closeIndex === -1 ? limit : Math.min(closeIndex + closing.length, limit);
+}
+
+function scanBlock(source, start, open, close, { nested = false, limit = source.length } = {}) {
+  if (!nested) return scanDelimited(source, start + open.length, close, limit);
+  let i = start + open.length;
+  let depth = 1;
+  while (i < limit && depth > 0) {
+    if (source.startsWith(open, i)) {
+      depth++;
+      i += open.length;
+    } else if (source.startsWith(close, i)) {
+      depth--;
+      i += close.length;
+    } else {
+      i++;
+    }
+  }
+  return i;
+}
+
+function scanQuoted(source, start, delimiter, { escape = '\\', doubled = false, stopAtNewline = false } = {}) {
+  const length = source.length;
+  let i = start + delimiter.length;
+  while (i < length) {
+    const ch = source[i];
+    if (escape && ch === escape) {
+      i += 2;
+      continue;
+    }
+    if (stopAtNewline && ch === '\n') return i + 1;
+    if (source.startsWith(delimiter, i)) {
+      if (doubled && source.startsWith(delimiter, i + delimiter.length)) {
+        i += delimiter.length * 2;
+        continue;
+      }
+      return i + delimiter.length;
+    }
+    i++;
+  }
+  return length;
+}
+
 function consumeBalancedBraces(text, startIndex) {
   if (text[startIndex] !== '{') return -1;
   let depth = 0;
@@ -91,14 +161,7 @@ function consumeBalancedBraces(text, startIndex) {
   while (i < text.length) {
     const ch = text[i];
     if (ch === '\'' || ch === '"') {
-      const quote = ch;
-      i++;
-      while (i < text.length && text[i] !== quote) {
-        if (text[i] === '\\') i++;
-        i++;
-      }
-      if (i >= text.length) return -1;
-      i++;
+      i = scanQuoted(text, i, ch);
       continue;
     }
     if (ch === '{') depth++;
@@ -115,8 +178,8 @@ export function isTypeOnlyJsDoc(commentText) {
   if (!commentText.startsWith('/**') || !commentText.endsWith('*/') || commentText.length < 5) {
     return false;
   }
-  const inner = commentText.slice(3, -2);
-  const normalized = inner
+  const normalized = commentText
+    .slice(3, -2)
     .split(/\r?\n/)
     .map(line => line.replace(/^[ \t]*\*?[ \t]?/, ''))
     .join('\n')
@@ -162,8 +225,7 @@ function isAllowedJsTsDirective(text, start, filePath) {
   if (/^\/\/\s*@ts-expect-error\s*$/.test(text)) return true;
   if (/^\/\/\s*@vitest-environment\s+[A-Za-z0-9_-]+\s*$/.test(text)) return true;
   if (/^\/\*\s*@vite-ignore\s*\*\/$/.test(text)) return true;
-  const extension = extname(filePath).toLowerCase();
-  if (PLAIN_JS_EXTENSIONS.has(extension)) {
+  if (PLAIN_JS_EXTENSIONS.has(extname(filePath).toLowerCase())) {
     if (/^\/\/\s*@ts-check\s*$/.test(text)) return true;
     if (isTypeOnlyJsDoc(text)) return true;
   }
@@ -173,52 +235,41 @@ function isAllowedJsTsDirective(text, start, filePath) {
 function scanTriviaSpan(source, spanStart, spanEnd, results) {
   let i = spanStart;
   while (i < spanEnd) {
-    const ch = source[i];
-    if (i === 0 && ch === '#' && source[i + 1] === '!') {
-      let end = i + 2;
-      while (end < spanEnd && source[end] !== '\n' && source[end] !== '\r') end++;
-      results.push({ start: i, end, kind: 'shebang' });
+    if (i === 0 && source.startsWith('#!')) {
+      const end = scanLineEnd(source, 2, spanEnd);
+      results.push({ start: 0, end, kind: 'shebang' });
       i = end;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '/') {
-      let end = i + 2;
-      while (end < spanEnd && source[end] !== '\n' && source[end] !== '\r') end++;
+    } else if (source.startsWith('//', i)) {
+      const end = scanLineEnd(source, i + 2, spanEnd);
       results.push({ start: i, end, kind: 'line' });
       i = end;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const closeIndex = source.indexOf('*/', i + 2);
-      const end = closeIndex === -1 ? spanEnd : Math.min(closeIndex + 2, spanEnd);
+    } else if (source.startsWith('/*', i)) {
+      const end = scanDelimited(source, i + 2, '*/', spanEnd);
       results.push({ start: i, end, kind: 'block' });
       i = end;
-      continue;
+    } else {
+      i++;
     }
-    i++;
   }
 }
 
 function scanJsTsWithTypeScript(source, filePath, tsModule) {
+  const ts = resolveTsModule(tsModule);
   const extension = extname(filePath).toLowerCase();
   const scriptKind = extension === '.tsx'
-    ? tsModule.ScriptKind.TSX
+    ? ts.ScriptKind.TSX
     : extension === '.jsx'
-      ? tsModule.ScriptKind.JSX
+      ? ts.ScriptKind.JSX
       : extension === '.ts' || extension === '.mts' || extension === '.cts'
-        ? tsModule.ScriptKind.TS
-        : tsModule.ScriptKind.JS;
-  const sourceFile = tsModule.createSourceFile(filePath, source, tsModule.ScriptTarget.Latest, true, scriptKind);
-  const jsxEmptyRanges = [];
+        ? ts.ScriptKind.TS
+        : ts.ScriptKind.JS;
+  const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, scriptKind);
   const rawComments = [];
   const seenStarts = new Set();
 
   const stack = [sourceFile];
   while (stack.length > 0) {
     const node = stack.pop();
-    if (tsModule.isJsxExpression(node) && !node.expression) {
-      jsxEmptyRanges.push({ start: node.getStart(sourceFile), end: node.getEnd() });
-    }
     const children = node.getChildren(sourceFile);
     if (children.length === 0) {
       const fullStart = node.getFullStart();
@@ -243,323 +294,258 @@ function scanJsTsWithTypeScript(source, filePath, tsModule) {
   rawComments.sort((a, b) => a.start - b.start);
   return rawComments.map(item => {
     const text = source.slice(item.start, item.end);
-    const jsxEmptyRange = jsxEmptyRanges.find(range => item.start >= range.start && item.end <= range.end);
     return {
       start: item.start,
       end: item.end,
       kind: item.kind,
       text,
       allowed: isAllowedJsTsDirective(text, item.start, filePath),
-      jsxEmptyRange,
     };
   });
 }
 
-const REGEX_PRECEDING_KEYWORDS = new Set([
-  'return', 'throw', 'case', 'default', 'in', 'instanceof', 'typeof', 'void',
-  'delete', 'new', 'await', 'yield', 'of', 'else', 'do',
-]);
+function matchLuaLongBracket(source, startIndex) {
+  if (source[startIndex] !== '[') return -1;
+  let j = startIndex + 1;
+  while (source[j] === '=') j++;
+  return source[j] === '[' ? j - startIndex - 1 : -1;
+}
 
-function scanJsTsFallback(source, filePath) {
-  const comments = [];
-  let i = 0;
-  const length = source.length;
-  let regexAllowed = true;
-  const templateBraceStack = [];
+const isIdentChar = ch => ch !== undefined && /[A-Za-z0-9_]/.test(ch);
 
-  if (source.startsWith('#!')) {
-    let end = 2;
-    while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-    comments.push({ start: 0, end, kind: 'shebang' });
-    i = end;
-  }
-
-  while (i < length) {
+const cssSpec = allowLineComments => ({
+  line: allowLineComments ? '//' : null,
+  block: ['/*', '*/'],
+  quotes: ['\'', '"'],
+  skip(source, i) {
     const ch = source[i];
-    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v') {
-      i++;
-      continue;
+    if ((ch === 'u' || ch === 'U') && /^url\(\s*[^'"\s)]/i.test(source.slice(i))) {
+      return scanDelimited(source, i + 4, ')');
     }
-    if (ch === '/' && source[i + 1] === '/') {
-      let end = i + 2;
-      while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-      comments.push({ start: i, end, kind: 'line' });
-      i = end;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const closeIndex = source.indexOf('*/', i + 2);
-      const end = closeIndex === -1 ? length : closeIndex + 2;
-      comments.push({ start: i, end, kind: 'block' });
-      i = end;
-      continue;
-    }
-    if (ch === '\'' || ch === '"') {
-      const quote = ch;
-      i++;
-      while (i < length && source[i] !== quote) {
-        if (source[i] === '\\') i++;
-        i++;
-      }
-      i++;
-      regexAllowed = false;
-      continue;
-    }
-    if (ch === '`') {
-      i++;
-      while (i < length) {
-        if (source[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (source[i] === '$' && source[i + 1] === '{') {
-          templateBraceStack.push(0);
-          i += 2;
-          regexAllowed = true;
-          break;
-        }
-        if (source[i] === '`') {
-          i++;
-          regexAllowed = false;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    if (ch === '{') {
-      if (templateBraceStack.length > 0) templateBraceStack[templateBraceStack.length - 1]++;
-      i++;
-      regexAllowed = true;
-      continue;
-    }
-    if (ch === '}') {
-      if (templateBraceStack.length > 0) {
-        if (templateBraceStack[templateBraceStack.length - 1] === 0) {
-          templateBraceStack.pop();
-          i++;
-          while (i < length) {
-            if (source[i] === '\\') {
-              i += 2;
-              continue;
-            }
-            if (source[i] === '$' && source[i + 1] === '{') {
-              templateBraceStack.push(0);
-              i += 2;
-              regexAllowed = true;
-              break;
-            }
-            if (source[i] === '`') {
-              i++;
-              regexAllowed = false;
-              break;
-            }
-            i++;
+    return -1;
+  },
+});
+
+const LANGUAGE_SPECS = {
+  rust: {
+    shebang: { excludePrefix: '#![' },
+    line: '//',
+    block: ['/*', '*/'],
+    nested: true,
+    quotes: ['"'],
+    skip(source, i) {
+      const ch = source[i];
+      if (!isIdentChar(i > 0 ? source[i - 1] : undefined)) {
+        const rawOffset = ch === 'r' ? i + 1 : (ch === 'b' || ch === 'c') && source[i + 1] === 'r' ? i + 2 : -1;
+        if (rawOffset !== -1) {
+          let hashes = 0;
+          while (source[rawOffset + hashes] === '#') hashes++;
+          if (source[rawOffset + hashes] === '"') {
+            return scanDelimited(source, rawOffset + hashes + 1, '"' + '#'.repeat(hashes));
           }
-          continue;
         }
-        templateBraceStack[templateBraceStack.length - 1]--;
+        if ((ch === 'b' || ch === 'c') && source[i + 1] === '"') {
+          return scanQuoted(source, i + 1, '"');
+        }
       }
-      i++;
-      regexAllowed = true;
-      continue;
-    }
-    if (ch === '/' && regexAllowed) {
-      i++;
-      let inClass = false;
-      while (i < length) {
-        if (source[i] === '\\') {
-          i += 2;
-          continue;
+      if (ch === '\'') {
+        if (source[i + 1] === '\\') {
+          let j = i + 2;
+          while (j < source.length && source[j] !== '\'' && source[j] !== '\n' && source[j] !== '\r' && j - i < 16) j++;
+          if (source[j] === '\'') return j + 1;
+        } else if (i + 1 < source.length && source[i + 1] !== '\'' && source[i + 1] !== '\n' && source[i + 1] !== '\r') {
+          const width = source.codePointAt(i + 1) > 0xffff ? 2 : 1;
+          if (source[i + 1 + width] === '\'') return i + 2 + width;
         }
-        if (source[i] === '[') inClass = true;
-        else if (source[i] === ']') inClass = false;
-        else if (source[i] === '/' && !inClass) {
-          i++;
-          while (i < length && /[a-z]/i.test(source[i])) i++;
-          break;
-        } else if (source[i] === '\n' || source[i] === '\r') {
-          break;
-        }
+      }
+      return -1;
+    },
+  },
+  css: cssSpec(false),
+  scss: cssSpec(true),
+  python: {
+    shebang: true,
+    line: '#',
+    skip(source, i) {
+      const ch = source[i];
+      if (ch !== '\'' && ch !== '"') return -1;
+      return source[i + 1] === ch && source[i + 2] === ch
+        ? scanQuoted(source, i, ch + ch + ch)
+        : scanQuoted(source, i, ch, { stopAtNewline: true });
+    },
+  },
+  shell: {
+    shebang: true,
+    line: '#',
+    lineGuard: (source, i) => '\n\r \t;|&()'.includes(i > 0 ? source[i - 1] : '\n'),
+    init: () => [],
+    skip(source, i, pendingHeredocs) {
+      const ch = source[i];
+      if (ch === '\n') {
         i++;
+        while (pendingHeredocs.length > 0 && i < source.length) {
+          const { delimiter, stripTabs } = pendingHeredocs.shift();
+          while (i < source.length) {
+            const lineStart = i;
+            while (i < source.length && source[i] !== '\n') i++;
+            const rawLine = source.slice(lineStart, i).replace(/\r$/, '');
+            const candidate = stripTabs ? rawLine.replace(/^\t+/, '') : rawLine;
+            if (i < source.length && source[i] === '\n') i++;
+            if (candidate === delimiter) break;
+          }
+        }
+        return i;
       }
-      regexAllowed = false;
-      continue;
-    }
-    if (/[A-Za-z_$]/.test(ch)) {
-      let end = i + 1;
-      while (end < length && /[A-Za-z0-9_$]/.test(source[end])) end++;
-      const word = source.slice(i, end);
-      regexAllowed = REGEX_PRECEDING_KEYWORDS.has(word);
-      i = end;
-      continue;
-    }
-    if (/[0-9]/.test(ch)) {
-      let end = i + 1;
-      while (end < length && /[0-9a-fA-FxXoObBn_.]/.test(source[end])) end++;
-      regexAllowed = false;
-      i = end;
-      continue;
-    }
-    if (ch === ')' || ch === ']') {
-      regexAllowed = false;
-      i++;
-      continue;
-    }
-    regexAllowed = true;
-    i++;
-  }
+      if (ch === '\\') return i + 2;
+      if (ch === '\'') return scanQuoted(source, i, '\'', { escape: '' });
+      if (ch === '"') return scanQuoted(source, i, '"');
+      if (ch === '$' && source[i + 1] === '{') {
+        let depth = 1;
+        let j = i + 2;
+        while (j < source.length && depth > 0) {
+          if (source[j] === '\\') {
+            j += 2;
+            continue;
+          }
+          if (source[j] === '{') depth++;
+          else if (source[j] === '}') depth--;
+          j++;
+        }
+        return j;
+      }
+      if (source.startsWith('<<', i) && source[i + 2] !== '<') {
+        const match = /^<<(-?)[ \t]*(?:'([^']+)'|"([^"]+)"|\\([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+))/.exec(source.slice(i));
+        if (match) {
+          pendingHeredocs.push({
+            delimiter: match[2] ?? match[3] ?? match[4] ?? match[5],
+            stripTabs: match[1] === '-',
+          });
+          return i + match[0].length;
+        }
+      }
+      return -1;
+    },
+  },
+  sql: {
+    line: '--',
+    block: ['/*', '*/'],
+    skip(source, i) {
+      const ch = source[i];
+      if (ch === '\'' || ch === '"') return scanQuoted(source, i, ch, { escape: '', doubled: true });
+      if (ch === '$') {
+        const tagMatch = /^\$[A-Za-z_0-9]*\$/.exec(source.slice(i));
+        if (tagMatch) return scanDelimited(source, i + tagMatch[0].length, tagMatch[0]);
+      }
+      return -1;
+    },
+  },
+  c: {
+    line: '//',
+    block: ['/*', '*/'],
+    quotes: ['"', '\''],
+    skip(source, i) {
+      if (source[i] === 'R' && source[i + 1] === '"') {
+        const rawMatch = /^R"([^()\s\\]{0,16})\(/.exec(source.slice(i));
+        if (rawMatch) return scanDelimited(source, i + rawMatch[0].length, `)${rawMatch[1]}"`);
+      }
+      return -1;
+    },
+  },
+  swift: {
+    shebang: true,
+    line: '//',
+    block: ['/*', '*/'],
+    nested: true,
+    quotes: ['"'],
+    skip(source, i) {
+      if (source[i] === '#') {
+        let hashes = 0;
+        while (source[i + hashes] === '#') hashes++;
+        if (source.startsWith('"""', i + hashes)) {
+          return scanDelimited(source, i + hashes + 3, '"""' + '#'.repeat(hashes));
+        }
+        if (source[i + hashes] === '"') {
+          return scanDelimited(source, i + hashes + 1, '"' + '#'.repeat(hashes));
+        }
+      }
+      if (source.startsWith('"""', i)) return scanQuoted(source, i, '"""');
+      return -1;
+    },
+  },
+  lua: {
+    shebang: true,
+    line: '--',
+    quotes: ['\'', '"'],
+    comment(source, i) {
+      if (!source.startsWith('--', i)) return null;
+      const level = matchLuaLongBracket(source, i + 2);
+      if (level < 0) return null;
+      const end = scanDelimited(source, i + 4 + level, `]${'='.repeat(level)}]`);
+      return { start: i, end, kind: 'block' };
+    },
+    skip(source, i) {
+      const level = matchLuaLongBracket(source, i);
+      return level < 0 ? -1 : scanDelimited(source, i + 2 + level, `]${'='.repeat(level)}]`);
+    },
+  },
+  powershell: {
+    line: '#',
+    block: ['<#', '#>'],
+    skip(source, i) {
+      const ch = source[i];
+      if (ch === '@' && (source[i + 1] === '\'' || source[i + 1] === '"') && (source[i + 2] === '\n' || (source[i + 2] === '\r' && source[i + 3] === '\n'))) {
+        return scanDelimited(source, i + 2, `\n${source[i + 1]}@`);
+      }
+      if (ch === '\'') return scanQuoted(source, i, '\'', { escape: '', doubled: true });
+      if (ch === '"') return scanQuoted(source, i, '"', { escape: '`' });
+      return -1;
+    },
+  },
+};
 
-  return comments.map(item => {
-    const text = source.slice(item.start, item.end);
-    return {
-      start: item.start,
-      end: item.end,
-      kind: item.kind,
-      text,
-      allowed: isAllowedJsTsDirective(text, item.start, filePath),
-    };
-  });
-}
-
-function scanRustComments(source) {
+function scanWithSpec(source, spec) {
   const comments = [];
   const length = source.length;
-  let i = 0;
-
-  if (source.startsWith('#!') && !source.startsWith('#![')) {
-    let end = 2;
-    while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-    comments.push({ start: 0, end, kind: 'shebang', allowed: true });
-    i = end;
-  }
-
-  const isIdentChar = ch => ch !== undefined && /[A-Za-z0-9_]/.test(ch);
+  const state = spec.init?.();
+  let i = spec.shebang
+    ? scanShebang(source, comments, typeof spec.shebang === 'object' ? spec.shebang : undefined)
+    : 0;
 
   while (i < length) {
-    const ch = source[i];
-    if (ch === '/' && source[i + 1] === '/') {
-      let end = i + 2;
-      while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-      comments.push({ start: i, end, kind: 'line', allowed: false });
-      i = end;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const start = i;
-      i += 2;
-      let depth = 1;
-      while (i < length && depth > 0) {
-        if (source[i] === '/' && source[i + 1] === '*') {
-          depth++;
-          i += 2;
-        } else if (source[i] === '*' && source[i + 1] === '/') {
-          depth--;
-          i += 2;
-        } else {
-          i++;
-        }
-      }
-      comments.push({ start, end: i, kind: 'block', allowed: false });
-      continue;
-    }
-    const prev = i > 0 ? source[i - 1] : undefined;
-    if (!isIdentChar(prev)) {
-      let rawOffset = -1;
-      if (ch === 'r') rawOffset = i + 1;
-      else if ((ch === 'b' || ch === 'c') && source[i + 1] === 'r') rawOffset = i + 2;
-      if (rawOffset !== -1) {
-        let hashes = 0;
-        while (source[rawOffset + hashes] === '#') hashes++;
-        if (source[rawOffset + hashes] === '"') {
-          const closing = '"' + '#'.repeat(hashes);
-          const closeIndex = source.indexOf(closing, rawOffset + hashes + 1);
-          i = closeIndex === -1 ? length : closeIndex + closing.length;
-          continue;
-        }
-      }
-      if ((ch === 'b' || ch === 'c') && source[i + 1] === '"') {
-        i += 2;
-        while (i < length && source[i] !== '"') {
-          if (source[i] === '\\') i++;
-          i++;
-        }
-        i++;
+    if (spec.skip) {
+      const skipped = spec.skip(source, i, state);
+      if (skipped !== -1) {
+        i = skipped;
         continue;
       }
     }
-    if (ch === '"') {
-      i++;
-      while (i < length && source[i] !== '"') {
-        if (source[i] === '\\') i++;
-        i++;
-      }
-      i++;
+    if (spec.quotes?.includes(source[i])) {
+      i = scanQuoted(source, i, source[i]);
       continue;
     }
-    if (ch === '\'') {
-      if (source[i + 1] === '\\') {
-        let j = i + 2;
-        while (j < length && source[j] !== '\'' && source[j] !== '\n' && source[j] !== '\r' && j - i < 16) {
-          j++;
-        }
-        if (source[j] === '\'') {
-          i = j + 1;
-          continue;
-        }
-      } else if (i + 1 < length && source[i + 1] !== '\'' && source[i + 1] !== '\n' && source[i + 1] !== '\r') {
-        const codePoint = source.codePointAt(i + 1);
-        const charWidth = codePoint > 0xffff ? 2 : 1;
-        if (source[i + 1 + charWidth] === '\'') {
-          i = i + 2 + charWidth;
-          continue;
-        }
+    if (spec.comment) {
+      const custom = spec.comment(source, i);
+      if (custom) {
+        comments.push({ ...custom, text: source.slice(custom.start, custom.end), allowed: false });
+        i = custom.end;
+        continue;
       }
     }
-    i++;
-  }
-
-  return comments.map(item => ({ ...item, text: source.slice(item.start, item.end) }));
-}
-
-function scanCssComments(source, allowLineComments = false) {
-  const comments = [];
-  const length = source.length;
-  let i = 0;
-
-  while (i < length) {
-    const ch = source[i];
-    if (ch === '\'' || ch === '"') {
-      const quote = ch;
-      i++;
-      while (i < length && source[i] !== quote) {
-        if (source[i] === '\\') i++;
-        i++;
-      }
-      i++;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const closeIndex = source.indexOf('*/', i + 2);
-      const end = closeIndex === -1 ? length : closeIndex + 2;
+    if (spec.block && source.startsWith(spec.block[0], i)) {
+      const end = scanBlock(source, i, spec.block[0], spec.block[1], { nested: Boolean(spec.nested) });
       comments.push({ start: i, end, kind: 'block', text: source.slice(i, end), allowed: false });
       i = end;
       continue;
     }
-    if (allowLineComments && ch === '/' && source[i + 1] === '/') {
-      let end = i + 2;
-      while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
+    if (spec.line && source.startsWith(spec.line, i) && (!spec.lineGuard || spec.lineGuard(source, i))) {
+      const end = scanLineEnd(source, i + spec.line.length);
       comments.push({ start: i, end, kind: 'line', text: source.slice(i, end), allowed: false });
       i = end;
       continue;
     }
-    if ((ch === 'u' || ch === 'U') && /^url\(\s*[^'"\s)]/i.test(source.slice(i))) {
-      const closeParen = source.indexOf(')', i + 4);
-      i = closeParen === -1 ? length : closeParen + 1;
-      continue;
-    }
     i++;
   }
+
   return comments;
 }
 
@@ -570,8 +556,7 @@ function scanHtmlComments(source, filePath, tsModule) {
 
   while (i < length) {
     if (source.startsWith('<!--', i)) {
-      const closeIndex = source.indexOf('-->', i + 4);
-      const end = closeIndex === -1 ? length : closeIndex + 3;
+      const end = scanDelimited(source, i + 4, '-->');
       comments.push({ start: i, end, kind: 'block', text: source.slice(i, end), allowed: false });
       i = end;
       continue;
@@ -599,461 +584,27 @@ function scanHtmlComments(source, filePath, tsModule) {
         i++;
       }
       const openTag = source.slice(tagStart, i);
-      const isSelfClosing = /\/>\s*$/.test(openTag);
-      if (!isSelfClosing && (tagName === 'script' || tagName === 'style')) {
+      if (!/\/>\s*$/.test(openTag) && (tagName === 'script' || tagName === 'style')) {
         const closePattern = new RegExp(`</${tagName}\\s*>`, 'ig');
         closePattern.lastIndex = i;
         const closeMatch = closePattern.exec(source);
         const bodyStart = i;
         const bodyEnd = closeMatch ? closeMatch.index : length;
         const body = source.slice(bodyStart, bodyEnd);
+        let nestedComments = [];
         if (tagName === 'style') {
-          for (const nested of scanCssComments(body, false)) {
-            comments.push({
-              ...nested,
-              start: bodyStart + nested.start,
-              end: bodyStart + nested.end,
-            });
-          }
+          nestedComments = scanWithSpec(body, LANGUAGE_SPECS.css);
         } else {
           const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(openTag);
           const scriptType = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '').toLowerCase().trim();
           const nonJsType = scriptType && !scriptType.includes('javascript') && scriptType !== 'module' && scriptType !== 'text/ecmascript';
-          if (!nonJsType) {
-            const nestedComments = tsModule
-              ? scanJsTsWithTypeScript(body, `${filePath}.js`, tsModule)
-              : scanJsTsFallback(body, `${filePath}.js`);
-            for (const nested of nestedComments) {
-              comments.push({
-                ...nested,
-                start: bodyStart + nested.start,
-                end: bodyStart + nested.end,
-              });
-            }
-          }
+          if (!nonJsType) nestedComments = scanJsTsWithTypeScript(body, `${filePath}.js`, tsModule);
+        }
+        for (const nested of nestedComments) {
+          comments.push({ ...nested, start: bodyStart + nested.start, end: bodyStart + nested.end });
         }
         i = closeMatch ? closeMatch.index + closeMatch[0].length : length;
       }
-      continue;
-    }
-    i++;
-  }
-
-  return comments;
-}
-
-function scanPythonComments(source) {
-  const comments = [];
-  const length = source.length;
-  let i = 0;
-
-  if (source.startsWith('#!')) {
-    let end = 2;
-    while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-    comments.push({ start: 0, end, kind: 'shebang', text: source.slice(0, end), allowed: true });
-    i = end;
-  }
-
-  while (i < length) {
-    const ch = source[i];
-    if (ch === '#') {
-      let end = i + 1;
-      while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-      comments.push({ start: i, end, kind: 'line', text: source.slice(i, end), allowed: false });
-      i = end;
-      continue;
-    }
-    if (ch === '\'' || ch === '"') {
-      const triple = source[i + 1] === ch && source[i + 2] === ch;
-      if (triple) {
-        const delimiter = ch + ch + ch;
-        i += 3;
-        while (i < length) {
-          if (source[i] === '\\') {
-            i += 2;
-            continue;
-          }
-          if (source.startsWith(delimiter, i)) {
-            i += 3;
-            break;
-          }
-          i++;
-        }
-      } else {
-        const quote = ch;
-        i++;
-        while (i < length && source[i] !== quote && source[i] !== '\n') {
-          if (source[i] === '\\') i++;
-          i++;
-        }
-        if (i < length) i++;
-      }
-      continue;
-    }
-    i++;
-  }
-
-  return comments;
-}
-
-function scanShellComments(source) {
-  const comments = [];
-  const length = source.length;
-  let i = 0;
-  let pendingHeredocs = [];
-
-  if (source.startsWith('#!')) {
-    let end = 2;
-    while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-    comments.push({ start: 0, end, kind: 'shebang', text: source.slice(0, end), allowed: true });
-    i = end;
-  }
-
-  while (i < length) {
-    const ch = source[i];
-    if (ch === '\n') {
-      i++;
-      while (pendingHeredocs.length > 0 && i < length) {
-        const { delimiter, stripTabs } = pendingHeredocs.shift();
-        while (i < length) {
-          const lineStart = i;
-          while (i < length && source[i] !== '\n') i++;
-          const rawLine = source.slice(lineStart, i).replace(/\r$/, '');
-          const candidate = stripTabs ? rawLine.replace(/^\t+/, '') : rawLine;
-          if (i < length && source[i] === '\n') i++;
-          if (candidate === delimiter) break;
-        }
-      }
-      continue;
-    }
-    if (ch === '\\') {
-      i += 2;
-      continue;
-    }
-    if (ch === '\'') {
-      i++;
-      while (i < length && source[i] !== '\'') i++;
-      i++;
-      continue;
-    }
-    if (ch === '"') {
-      i++;
-      while (i < length && source[i] !== '"') {
-        if (source[i] === '\\') i++;
-        i++;
-      }
-      i++;
-      continue;
-    }
-    if (ch === '$' && source[i + 1] === '{') {
-      let depth = 1;
-      i += 2;
-      while (i < length && depth > 0) {
-        if (source[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (source[i] === '{') depth++;
-        else if (source[i] === '}') depth--;
-        i++;
-      }
-      continue;
-    }
-    if (ch === '<' && source[i + 1] === '<' && source[i + 2] !== '<') {
-      const heredocMatch = /^<<(-?)[ \t]*(?:'([^']+)'|"([^"]+)"|\\([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+))/.exec(source.slice(i));
-      if (heredocMatch) {
-        const delimiter = heredocMatch[2] ?? heredocMatch[3] ?? heredocMatch[4] ?? heredocMatch[5];
-        pendingHeredocs.push({ delimiter, stripTabs: heredocMatch[1] === '-' });
-        i += heredocMatch[0].length;
-        continue;
-      }
-    }
-    if (ch === '#') {
-      const prev = i > 0 ? source[i - 1] : '\n';
-      if (prev === '\n' || prev === '\r' || prev === ' ' || prev === '\t' || prev === ';' || prev === '|' || prev === '&' || prev === '(' || prev === ')') {
-        let end = i + 1;
-        while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-        comments.push({ start: i, end, kind: 'line', text: source.slice(i, end), allowed: false });
-        i = end;
-        continue;
-      }
-    }
-    i++;
-  }
-
-  return comments;
-}
-
-function scanSqlComments(source) {
-  const comments = [];
-  const length = source.length;
-  let i = 0;
-
-  while (i < length) {
-    const ch = source[i];
-    if (ch === '\'' || ch === '"') {
-      const quote = ch;
-      i++;
-      while (i < length) {
-        if (source[i] === quote) {
-          if (source[i + 1] === quote) {
-            i += 2;
-            continue;
-          }
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    if (ch === '$') {
-      const tagMatch = /^\$[A-Za-z_0-9]*\$/.exec(source.slice(i));
-      if (tagMatch) {
-        const tag = tagMatch[0];
-        const closeIndex = source.indexOf(tag, i + tag.length);
-        i = closeIndex === -1 ? length : closeIndex + tag.length;
-        continue;
-      }
-    }
-    if (ch === '-' && source[i + 1] === '-') {
-      let end = i + 2;
-      while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-      comments.push({ start: i, end, kind: 'line', text: source.slice(i, end), allowed: false });
-      i = end;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const closeIndex = source.indexOf('*/', i + 2);
-      const end = closeIndex === -1 ? length : closeIndex + 2;
-      comments.push({ start: i, end, kind: 'block', text: source.slice(i, end), allowed: false });
-      i = end;
-      continue;
-    }
-    i++;
-  }
-
-  return comments;
-}
-
-function scanCStyleComments(source, {
-  nestableBlockComments = false,
-  allowShebang = false,
-  allowCppRawStrings = false,
-  allowSwiftStrings = false,
-} = {}) {
-  const comments = [];
-  const length = source.length;
-  let i = 0;
-
-  if (allowShebang && source.startsWith('#!')) {
-    let end = 2;
-    while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-    comments.push({ start: 0, end, kind: 'shebang', text: source.slice(0, end), allowed: true });
-    i = end;
-  }
-
-  while (i < length) {
-    const ch = source[i];
-    if (ch === '/' && source[i + 1] === '/') {
-      let end = i + 2;
-      while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-      comments.push({ start: i, end, kind: 'line', text: source.slice(i, end), allowed: false });
-      i = end;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const start = i;
-      i += 2;
-      if (nestableBlockComments) {
-        let depth = 1;
-        while (i < length && depth > 0) {
-          if (source[i] === '/' && source[i + 1] === '*') {
-            depth++;
-            i += 2;
-          } else if (source[i] === '*' && source[i + 1] === '/') {
-            depth--;
-            i += 2;
-          } else {
-            i++;
-          }
-        }
-      } else {
-        const closeIndex = source.indexOf('*/', i);
-        i = closeIndex === -1 ? length : closeIndex + 2;
-      }
-      comments.push({ start, end: i, kind: 'block', text: source.slice(start, i), allowed: false });
-      continue;
-    }
-    if (allowCppRawStrings && ch === 'R' && source[i + 1] === '"') {
-      const rawMatch = /^R"([^()\s\\]{0,16})\(/.exec(source.slice(i));
-      if (rawMatch) {
-        const closing = `)${rawMatch[1]}"`;
-        const closeIndex = source.indexOf(closing, i + rawMatch[0].length);
-        i = closeIndex === -1 ? length : closeIndex + closing.length;
-        continue;
-      }
-    }
-    if (allowSwiftStrings && ch === '#') {
-      let hashes = 0;
-      while (source[i + hashes] === '#') hashes++;
-      if (source.startsWith('"""', i + hashes)) {
-        const closing = '"""' + '#'.repeat(hashes);
-        const closeIndex = source.indexOf(closing, i + hashes + 3);
-        i = closeIndex === -1 ? length : closeIndex + closing.length;
-        continue;
-      }
-      if (source[i + hashes] === '"') {
-        const closing = '"' + '#'.repeat(hashes);
-        const closeIndex = source.indexOf(closing, i + hashes + 1);
-        i = closeIndex === -1 ? length : closeIndex + closing.length;
-        continue;
-      }
-    }
-    if (allowSwiftStrings && source.startsWith('"""', i)) {
-      i += 3;
-      while (i < length) {
-        if (source[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (source.startsWith('"""', i)) {
-          i += 3;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    if (ch === '"' || (!allowSwiftStrings && ch === '\'')) {
-      const quote = ch;
-      i++;
-      while (i < length && source[i] !== quote) {
-        if (source[i] === '\\') i++;
-        i++;
-      }
-      i++;
-      continue;
-    }
-    i++;
-  }
-
-  return comments;
-}
-
-function matchLuaLongBracket(source, startIndex) {
-  if (source[startIndex] !== '[') return -1;
-  let j = startIndex + 1;
-  while (source[j] === '=') j++;
-  if (source[j] !== '[') return -1;
-  return j - startIndex - 1;
-}
-
-function scanLuaComments(source) {
-  const comments = [];
-  const length = source.length;
-  let i = 0;
-
-  if (source.startsWith('#!')) {
-    let end = 2;
-    while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-    comments.push({ start: 0, end, kind: 'shebang', text: source.slice(0, end), allowed: true });
-    i = end;
-  }
-
-  while (i < length) {
-    const ch = source[i];
-    if (ch === '-' && source[i + 1] === '-') {
-      const level = matchLuaLongBracket(source, i + 2);
-      if (level >= 0) {
-        const closing = `]${'='.repeat(level)}]`;
-        const closeIndex = source.indexOf(closing, i + 4 + level);
-        const end = closeIndex === -1 ? length : closeIndex + closing.length;
-        comments.push({ start: i, end, kind: 'block', text: source.slice(i, end), allowed: false });
-        i = end;
-        continue;
-      }
-      let end = i + 2;
-      while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-      comments.push({ start: i, end, kind: 'line', text: source.slice(i, end), allowed: false });
-      i = end;
-      continue;
-    }
-    if (ch === '[') {
-      const level = matchLuaLongBracket(source, i);
-      if (level >= 0) {
-        const closing = `]${'='.repeat(level)}]`;
-        const closeIndex = source.indexOf(closing, i + 2 + level);
-        i = closeIndex === -1 ? length : closeIndex + closing.length;
-        continue;
-      }
-    }
-    if (ch === '\'' || ch === '"') {
-      const quote = ch;
-      i++;
-      while (i < length && source[i] !== quote) {
-        if (source[i] === '\\') i++;
-        i++;
-      }
-      i++;
-      continue;
-    }
-    i++;
-  }
-
-  return comments;
-}
-
-function scanPowerShellComments(source) {
-  const comments = [];
-  const length = source.length;
-  let i = 0;
-
-  while (i < length) {
-    const ch = source[i];
-    if (ch === '@' && (source[i + 1] === '\'' || source[i + 1] === '"') && (source[i + 2] === '\n' || (source[i + 2] === '\r' && source[i + 3] === '\n'))) {
-      const quote = source[i + 1];
-      const closing = `\n${quote}@`;
-      const closeIndex = source.indexOf(closing, i + 2);
-      i = closeIndex === -1 ? length : closeIndex + closing.length;
-      continue;
-    }
-    if (ch === '\'') {
-      i++;
-      while (i < length) {
-        if (source[i] === '\'') {
-          if (source[i + 1] === '\'') {
-            i += 2;
-            continue;
-          }
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      i++;
-      while (i < length && source[i] !== '"') {
-        if (source[i] === '`') i++;
-        i++;
-      }
-      i++;
-      continue;
-    }
-    if (ch === '<' && source[i + 1] === '#') {
-      const closeIndex = source.indexOf('#>', i + 2);
-      const end = closeIndex === -1 ? length : closeIndex + 2;
-      comments.push({ start: i, end, kind: 'block', text: source.slice(i, end), allowed: false });
-      i = end;
-      continue;
-    }
-    if (ch === '#') {
-      let end = i + 1;
-      while (end < length && source[end] !== '\n' && source[end] !== '\r') end++;
-      comments.push({ start: i, end, kind: 'line', text: source.slice(i, end), allowed: false });
-      i = end;
       continue;
     }
     i++;
@@ -1066,44 +617,16 @@ export function findComments(filePath, source, { tsModule = null } = {}) {
   const extension = extname(filePath).toLowerCase();
   let items = [];
   if (JS_TS_EXTENSIONS.has(extension)) {
-    items = tsModule
-      ? scanJsTsWithTypeScript(source, filePath, tsModule)
-      : scanJsTsFallback(source, filePath);
-  } else if (RUST_EXTENSIONS.has(extension)) {
-    items = scanRustComments(source);
-  } else if (CSS_EXTENSIONS.has(extension)) {
-    items = scanCssComments(source, extension === '.scss');
+    items = scanJsTsWithTypeScript(source, filePath, tsModule);
   } else if (HTML_EXTENSIONS.has(extension)) {
     items = scanHtmlComments(source, filePath, tsModule);
-  } else if (PYTHON_EXTENSIONS.has(extension)) {
-    items = scanPythonComments(source);
-  } else if (SHELL_EXTENSIONS.has(extension)) {
-    items = scanShellComments(source);
-  } else if (SQL_EXTENSIONS.has(extension)) {
-    items = scanSqlComments(source);
-  } else if (C_STYLE_EXTENSIONS.has(extension)) {
-    items = scanCStyleComments(source, { allowCppRawStrings: true });
-  } else if (SWIFT_EXTENSIONS.has(extension)) {
-    items = scanCStyleComments(source, {
-      nestableBlockComments: true,
-      allowShebang: true,
-      allowSwiftStrings: true,
-    });
-  } else if (LUA_EXTENSIONS.has(extension)) {
-    items = scanLuaComments(source);
-  } else if (POWERSHELL_EXTENSIONS.has(extension)) {
-    items = scanPowerShellComments(source);
+  } else {
+    const specName = EXTENSION_TO_SPEC.get(extension);
+    if (specName) items = scanWithSpec(source, LANGUAGE_SPECS[specName]);
   }
 
   const lineStarts = buildLineStarts(source);
-  return items.map(item => {
-    const position = locateOffset(lineStarts, item.start);
-    return {
-      ...item,
-      line: position.line,
-      column: position.column,
-    };
-  });
+  return items.map(item => ({ ...item, ...locateOffset(lineStarts, item.start) }));
 }
 
 export function lintFile(filePath, source, { tsModule = null } = {}) {
@@ -1178,8 +701,7 @@ export async function runLint({ root = workspaceRoot, files, base, head, tsModul
   for (const relativePath of resolvedFiles) {
     const fullPath = resolve(root, relativePath);
     const source = readFileSync(fullPath, 'utf8');
-    const fileViolations = lintFile(relativePath, source, { tsModule: resolvedTs });
-    violations.push(...fileViolations);
+    violations.push(...lintFile(relativePath, source, { tsModule: resolvedTs }));
   }
   return { checkedFiles: resolvedFiles.length, violations };
 }

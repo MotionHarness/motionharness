@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { BridgeError } from '../dist/core/errors.js';
 import { nativeTimelineFrames } from '../dist/core/bridge.js';
 import { digest } from '../dist/core/hash.js';
-import { fixture, spec, scope, syncRequest, adoptFixture, observation } from './helpers.mjs';
+import { fixture, spec, scope, syncRequest, adoptFixture, observation, runTask } from './helpers.mjs';
 
 test('atomic catalog serializes concurrent writers and rejects malformed existing state', async t => {
   const f = await fixture(t), before = (await f.bridge.store.read()).revision;
@@ -40,8 +40,7 @@ test('failed MP4 validation never registers an artifact or changes the old bindi
   const f = await fixture(t); f.media.probe = async () => { throw new BridgeError('INVALID_MEDIA', 'corrupt'); };
   const request = { sourceId: f.source.id, filePath: join(f.root, 'broken.mp4'), outputSpec: spec, policy: 'unverified', idempotencyKey: 'broken' };
   await writeFile(request.filePath, 'not-video');
-  const task = await f.bridge.submit('adopt', request); await f.bridge.runJob(task.taskId);
-  assert.equal((await f.bridge.job(task.taskId)).phase, 'failed');
+  assert.equal((await runTask(f, 'adopt', request)).phase, 'failed');
   assert.equal(Object.keys((await f.bridge.store.read()).artifacts).length, 0);
   assert.equal((await f.bridge.store.read()).bindings[f.binding.id].revision, 1);
 });
@@ -54,59 +53,51 @@ test('insert returns actual scoped IDs and exact nonzero half-open frame range',
     return insert(input);
   };
   const request = { sourceId: f.source.id, artifactId: artifact.id, scope, timelineId: 'timeline-fixture', expectedTimelineFingerprint: 'timeline-v1', track: 2, recordFrame: 86410, sourceIn: 2, sourceOut: 20, idempotencyKey: 'insert' };
-  const task = await f.bridge.submit('insert', request); await f.bridge.runJob(task.taskId);
-  const job = await f.bridge.job(task.taskId); assert.equal(job.phase, 'completed');
+  const job = await runTask(f, 'insert', request); assert.equal(job.phase, 'completed');
   assert.equal(job.results[0].item.startFrame, 86410); assert.equal(job.results[0].item.endFrame, 86428);
   assert.equal((await f.bridge.store.read()).bindings[job.results[0].bindingId].state, 'manual-pinned');
-  await f.bridge.runJob(task.taskId); assert.equal(f.host.insertCalls, 1);
+  await f.bridge.runJob(job.id); assert.equal(f.host.insertCalls, 1);
 });
 test('ambiguous insertion persists recovery identity and never repeats host creation', async t => {
   const f = await fixture(t), { artifact } = await adoptFixture(f); f.host.failInsert = true;
   const request = { sourceId: f.source.id, artifactId: artifact.id, scope, timelineId: 'timeline-fixture', expectedTimelineFingerprint: 'timeline-v1', track: 1, recordFrame: 86410, sourceIn: 0, sourceOut: 20, idempotencyKey: 'ambiguous' };
-  const task = await f.bridge.submit('insert', request); await f.bridge.runJob(task.taskId);
-  const job = await f.bridge.job(task.taskId); assert.equal(job.phase, 'outcome-unknown'); assert.ok(job.results[0].bindingId);
-  await f.bridge.runJob(task.taskId); assert.equal(f.host.insertCalls, 1);
+  const job = await runTask(f, 'insert', request); assert.equal(job.phase, 'outcome-unknown'); assert.ok(job.results[0].bindingId);
+  await f.bridge.runJob(job.id); assert.equal(f.host.insertCalls, 1);
 });
 test('inserting a shared artifact reuses the binding and media identity', async t => {
   const f = await fixture(t), { artifact } = await adoptFixture(f);
   const request = { sourceId: f.source.id, artifactId: artifact.id, scope, timelineId: 'timeline-fixture', expectedTimelineFingerprint: 'timeline-v1', track: 1, recordFrame: 86410, sourceIn: 0, sourceOut: 20, idempotencyKey: 'shared-first' };
-  const first = await f.bridge.submit('insert', request); await f.bridge.runJob(first.taskId);
-  const second = await f.bridge.submit('insert', { ...request, recordFrame: 86440, idempotencyKey: 'shared-second' }); await f.bridge.runJob(second.taskId);
-  const a = (await f.bridge.job(first.taskId)).results[0], b = (await f.bridge.job(second.taskId)).results[0];
+  const a = (await runTask(f, 'insert', request)).results[0];
+  const b = (await runTask(f, 'insert', { ...request, recordFrame: 86440, idempotencyKey: 'shared-second' })).results[0];
   assert.equal(a.bindingId, b.bindingId); assert.equal(b.actual.uses.length, 2);
   assert.equal((await f.bridge.store.read()).bindings[a.bindingId].revision, 2);
 });
 test('manual backfill applies a verified file and retains its unknown source version', async t => {
   const f = await fixture(t), { artifact } = await adoptFixture(f);
   const request = { bindingId: f.binding.id, artifactId: artifact.id, expectedRevision: 1, idempotencyKey: 'apply-manual' };
-  const task = await f.bridge.submit('apply', request); await f.bridge.runJob(task.taskId);
-  const job = await f.bridge.job(task.taskId); assert.equal(job.phase, 'completed'); assert.equal(job.results[0].state, 'version-unverified');
+  const job = await runTask(f, 'apply', request); assert.equal(job.phase, 'completed'); assert.equal(job.results[0].state, 'version-unverified');
   const bound = (await f.bridge.store.read()).bindings[f.binding.id]; assert.equal(bound.revision, 2); assert.equal(bound.appliedContentVersion, undefined);
-  const retry = await f.bridge.submit('apply', request); await f.bridge.runJob(retry.taskId); assert.equal(f.host.replaceCalls, 1);
+  await runTask(f, 'apply', request); assert.equal(f.host.replaceCalls, 1);
 });
 test('manual backfill rejects mismatched media specs before touching Resolve', async t => {
   const f = await fixture(t), { artifact } = await adoptFixture(f);
   f.host.medias['media-fixture'] = await f.host.media(scope, 'media-fixture'); f.host.medias['media-fixture'].clipProperties.Frames = 29;
-  const task = await f.bridge.submit('apply', { bindingId: f.binding.id, artifactId: artifact.id, expectedRevision: 1, idempotencyKey: 'bad-spec' });
-  await f.bridge.runJob(task.taskId); const job = await f.bridge.job(task.taskId);
+  const job = await runTask(f, 'apply', { bindingId: f.binding.id, artifactId: artifact.id, expectedRevision: 1, idempotencyKey: 'bad-spec' });
   assert.equal(job.phase, 'failed'); assert.equal(job.error.code, 'OUTPUT_SPEC_MISMATCH'); assert.equal(f.host.replaceCalls, 0);
 });
 test('manual backfill rejects unknown original audio state without replacing the file', async t => {
   const f = await fixture(t), { artifact } = await adoptFixture(f);
   f.host.medias['media-fixture'] = await f.host.media(scope, 'media-fixture'); f.host.medias['media-fixture'].clipProperties['Audio Ch'] = '';
-  const task = await f.bridge.submit('apply', { bindingId: f.binding.id, artifactId: artifact.id, expectedRevision: 1, idempotencyKey: 'unknown-audio' });
-  await f.bridge.runJob(task.taskId); const job = await f.bridge.job(task.taskId);
+  const job = await runTask(f, 'apply', { bindingId: f.binding.id, artifactId: artifact.id, expectedRevision: 1, idempotencyKey: 'unknown-audio' });
   assert.equal(job.phase, 'failed'); assert.equal(job.error.code, 'AUDIO_UNSUPPORTED'); assert.equal(f.host.replaceCalls, 0);
 });
 test('an explicit host guard rejection is failed rather than outcome-unknown', async t => {
   const f = await fixture(t), { artifact } = await adoptFixture(f);
   f.host.replace = async () => { throw new BridgeError('PLAYBACK_POLICY_UNVERIFIED', 'cache guard'); };
-  const task = await f.bridge.submit('apply', { bindingId: f.binding.id, artifactId: artifact.id, expectedRevision: 1, idempotencyKey: 'guard' });
-  await f.bridge.runJob(task.taskId); assert.equal((await f.bridge.job(task.taskId)).phase, 'failed');
+  assert.equal((await runTask(f, 'apply', { bindingId: f.binding.id, artifactId: artifact.id, expectedRevision: 1, idempotencyKey: 'guard' })).phase, 'failed');
 });
 test('sync validates and reads back a new version without upgrading to ready-final', async t => {
-  const f = await fixture(t), task = await f.bridge.submit('sync', syncRequest(f.binding));
-  await f.bridge.runJob(task.taskId); const job = await f.bridge.job(task.taskId);
+  const f = await fixture(t), job = await runTask(f, 'sync', syncRequest(f.binding));
   assert.equal(job.phase, 'completed'); assert.equal(f.host.replaceCalls, 1); assert.equal(f.mh.renderCalls, 1);
   const applied = (await f.bridge.store.read()).bindings[f.binding.id];
   assert.equal(applied.state, 'ready-preview'); assert.equal(applied.revision, 2); assert.equal(applied.appliedContentVersion, 'v1');
@@ -120,27 +111,21 @@ test('source conflicts and audio block before rendering', async t => {
     const f = await fixture(t);
     if (mode === 'conflict') f.mh.current.contentVersion = 'changed';
     if (mode === 'audio') f.mh.current.audioPresent = true;
-    if (mode === 'nested') f.host.medias['media-fixture'] = { ...(await f.host.media(scope, 'media-fixture')), usageScanComplete: false };
-    const task = await f.bridge.submit('sync', syncRequest(f.binding)); await f.bridge.runJob(task.taskId);
-    assert.equal((await f.bridge.job(task.taskId)).phase, 'failed'); assert.equal(f.mh.renderCalls, 0); assert.equal(f.host.replaceCalls, 0);
+    assert.equal((await runTask(f, 'sync', syncRequest(f.binding))).phase, 'failed'); assert.equal(f.mh.renderCalls, 0); assert.equal(f.host.replaceCalls, 0);
   }
 });
 test('missing historical bytes do not block status but cannot be restored', async t => {
-  const f = await fixture(t), task = await f.bridge.submit('sync', syncRequest(f.binding));
-  await f.bridge.runJob(task.taskId);
+  const f = await fixture(t); await runTask(f, 'sync', syncRequest(f.binding));
   const catalog = await f.bridge.store.read(), artifact = catalog.artifacts[catalog.bindings[f.binding.id].artifactId];
   await rm(f.bridge.store.artifactPath(artifact.relativePath));
   const checked = await f.bridge.inspect(undefined, f.binding.id);
   assert.equal(checked.state, 'ready-preview'); assert.equal(checked.contentChecked, false);
   const binding = catalog.bindings[f.binding.id];
-  const restore = await f.bridge.submit('restore', { bindingId: binding.id, artifactId: artifact.id, expectedRevision: binding.revision, idempotencyKey: 'missing-history' });
-  await f.bridge.runJob(restore.taskId);
-  assert.equal((await f.bridge.job(restore.taskId)).error.code, 'ARTIFACT_CHANGED');
+  assert.equal((await runTask(f, 'restore', { bindingId: binding.id, artifactId: artifact.id, expectedRevision: binding.revision, idempotencyKey: 'missing-history' })).error.code, 'ARTIFACT_CHANGED');
 });
 test('content changed while rendering leaves old valid media in place', async t => {
   const f = await fixture(t); f.mh.onRender = async output => { await writeFile(output, 'unit-test-result'); f.mh.current.contentVersion = 'changed-during-render'; };
-  const task = await f.bridge.submit('sync', syncRequest(f.binding)); await f.bridge.runJob(task.taskId);
-  assert.equal((await f.bridge.job(task.taskId)).error.code, 'VERSION_CONFLICT'); assert.equal(f.host.replaceCalls, 0);
+  assert.equal((await runTask(f, 'sync', syncRequest(f.binding))).error.code, 'VERSION_CONFLICT'); assert.equal(f.host.replaceCalls, 0);
   assert.equal((await f.bridge.store.read()).bindings[f.binding.id].artifactId, undefined);
 });
 test('queue cancellation is final; rendering cancellation reaches only owned operation', async t => {
@@ -167,11 +152,10 @@ test('partial batch preserves successful receipts and leaves later host failure 
   const job = await f.bridge.job(task.taskId); assert.equal(job.phase, 'outcome-unknown'); assert.ok(job.results.some(r => r.bindingId === f.binding.id && r.applied));
   const c = await f.bridge.store.read(); assert.equal(c.bindings[f.binding.id].revision, 2); assert.equal(c.bindings[second.binding.id].revision, 1);
 });
-test('dead worker is outcome-unknown and preflight never issues a false complete receipt', async t => {
+test('dead worker is outcome-unknown', async t => {
   const f = await fixture(t), task = await f.bridge.submit('sync', syncRequest(f.binding));
   await f.bridge.store.mutate(c => { c.jobs[task.taskId].phase = 'applying'; });
   assert.equal((await f.bridge.job(task.taskId)).phase, 'outcome-unknown');
-  const preflight = await f.bridge.preflight(scope, 'timeline-fixture'); assert.equal(preflight.ready, false); assert.equal(preflight.complete, false); assert.equal(preflight.receipt, null);
 });
 test('relocation preserves source identity, detects mismatched content and supports moved workspaces', async t => {
   const f = await fixture(t), path = join(f.root, 'moved-project'); await rename(f.project, path);
@@ -196,8 +180,7 @@ test('send refuses a timeline changed during rendering before inserting a clip',
   const f = await fixture(t);
   f.host.call = async () => ({ scope, timelineId: f.host.timelineData.timelineId, recordFrame: 86400 });
   f.mh.onRender = async output => { await writeFile(output, 'fake-media'); f.host.timelineData.fingerprint = 'another-cut'; return {}; };
-  const submitted = await f.bridge.submit('send', { projectPath: f.project, outputSpec: spec, idempotencyKey: 'send-conflict' });
-  await f.bridge.runJob(submitted.taskId); const job = await f.bridge.job(submitted.taskId);
+  const job = await runTask(f, 'send', { projectPath: f.project, outputSpec: spec, idempotencyKey: 'send-conflict' });
   assert.equal(job.phase, 'failed'); assert.equal(job.error.code, 'VERSION_CONFLICT'); assert.equal(f.host.insertCalls, 0);
 });
 
@@ -232,18 +215,13 @@ test('new renders may use a different output canvas while update retains the ori
   for (const setting of ['width', 'height', 'fps', 'duration']) {
     const f = await fixture(t), custom = { ...spec, width: 3840, height: 2160 };
     f.host.call = async () => ({ scope, timelineId: f.host.timelineData.timelineId, recordFrame: 86400 });
-    const sent = await f.bridge.submit('send', { projectPath: f.project, outputSpec: custom, idempotencyKey: `custom-send-${setting}` });
-    await f.bridge.runJob(sent.taskId);
-    const before = await f.bridge.job(sent.taskId);
+    const before = await runTask(f, 'send', { projectPath: f.project, outputSpec: custom, idempotencyKey: `custom-send-${setting}` });
     assert.equal(before.phase, 'completed', JSON.stringify(before.error));
     const bindingId = before.results[0].bindingId, previous = (await f.bridge.store.read()).bindings[bindingId];
     const artifact = (await f.bridge.store.read()).artifacts[previous.artifactId];
     assert.equal(artifact.spec.width, 3840); assert.equal(artifact.receipt.before.settings.width, 1920);
-    f.mh.current.settings[setting] += 1;
-    f.mh.current.contentVersion = 'new-source-spec';
-    const update = await f.bridge.submit('update', { bindingId, idempotencyKey: `changed-${setting}` });
-    await f.bridge.runJob(update.taskId);
-    const rejected = await f.bridge.job(update.taskId);
+    f.mh.current.settings[setting] += 1; f.mh.current.contentVersion = 'new-source-spec';
+    const rejected = await runTask(f, 'update', { bindingId, idempotencyKey: `changed-${setting}` });
     assert.equal(rejected.phase, 'failed'); assert.equal(rejected.error.code, 'OUTPUT_SPEC_MISMATCH');
     assert.equal(f.mh.renderCalls, 1); assert.equal(f.host.replaceCalls, 0);
     assert.equal((await f.bridge.store.read()).bindings[bindingId].artifactId, previous.artifactId);
@@ -258,16 +236,13 @@ test('source defaults to the public project title and insertion passes that name
   f.host.call = async () => ({ scope, timelineId: f.host.timelineData.timelineId, recordFrame: 86400 });
   const originalInsert = f.host.insert.bind(f.host); let actualName;
   f.host.insert = input => { actualName = input.sourceName; return originalInsert(input); };
-  const sent = await f.bridge.submit('send', { projectPath: directory, outputSpec: spec, idempotencyKey: 'named-send' });
-  await f.bridge.runJob(sent.taskId);
-  assert.equal((await f.bridge.job(sent.taskId)).phase, 'completed'); assert.equal(actualName, '可辨认的动效工程');
+  assert.equal((await runTask(f, 'send', { projectPath: directory, outputSpec: spec, idempotencyKey: 'named-send' })).phase, 'completed'); assert.equal(actualName, '可辨认的动效工程');
 });
 
 test('29.97 input uses the normalized rational rate for source start and frame count', async t => {
   const f = await fixture(t);
   f.host.call = async () => ({ scope, timelineId: f.host.timelineData.timelineId, recordFrame: 86400 });
-  const task = await f.bridge.submit('send', { projectPath: f.project, export: { fps: 29.97, start: 1.001, duration: 1.001 }, idempotencyKey: 'fractional-start' });
-  await f.bridge.runJob(task.taskId); const result = await f.bridge.job(task.taskId);
+  const result = await runTask(f, 'send', { projectPath: f.project, export: { fps: 29.97, start: 1.001, duration: 1.001 }, idempotencyKey: 'fractional-start' });
   assert.equal(result.phase, 'completed', JSON.stringify(result.error));
   const artifact = (await f.bridge.store.read()).artifacts[result.results[0].artifactId];
   assert.deepEqual(artifact.spec.fps, { num: 30000, den: 1001 });
@@ -281,8 +256,7 @@ test('mixed frame rates use native floor spans and track occupancy in timeline f
   const f = await fixture(t); f.host.timelineData.fps = { num: 30, den: 1 };
   f.host.timelineData.items = [{ id: 'footage', track: 1, startFrame: 86426, endFrame: 86500, unsupported: [] }];
   f.host.call = async () => ({ scope, timelineId: f.host.timelineData.timelineId, recordFrame: 86400 });
-  const task = await f.bridge.submit('send', { projectPath: f.project, outputSpec: { ...spec, fps: { num: 25, den: 1 }, frameCount: 25 }, idempotencyKey: 'mixed-fps-gap' });
-  await f.bridge.runJob(task.taskId); const result = await f.bridge.job(task.taskId);
+  const result = await runTask(f, 'send', { projectPath: f.project, outputSpec: { ...spec, fps: { num: 25, den: 1 }, frameCount: 25 }, idempotencyKey: 'mixed-fps-gap' });
   assert.equal(result.phase, 'completed', JSON.stringify(result.error)); assert.equal(result.results[0].item.track, 2);
   assert.equal(result.results[0].item.endFrame, 86430);
 });
@@ -293,8 +267,7 @@ test('an independent instance copies editable source and video while retaining e
   f.mh.pack = async (_source, output) => writeFile(output, 'public-source-package');
   f.mh.unpack = async (_archive, directory) => { await mkdir(directory); await writeFile(join(directory, 'source-preserved.txt'), 'editable original'); };
   f.host.call = async () => ({ scope, timelineId: f.host.timelineData.timelineId, recordFrame: 86400 });
-  const sent = await f.bridge.submit('send', { projectPath: f.project, outputSpec: { ...spec, fps: { num: 30, den: 1 } }, idempotencyKey: 'instance-source' });
-  await f.bridge.runJob(sent.taskId); const initial = await f.bridge.job(sent.taskId);
+  const initial = await runTask(f, 'send', { projectPath: f.project, outputSpec: { ...spec, fps: { num: 30, den: 1 } }, idempotencyKey: 'instance-source' });
   assert.equal(initial.phase, 'completed', JSON.stringify(initial.error));
   const original = (await f.bridge.store.read()).bindings[initial.results[0].bindingId], media = f.host.medias['media-created'];
   const target = media.uses[0], other = { ...target, id: 'other-reference', track: 2 };
@@ -308,8 +281,7 @@ test('an independent instance copies editable source and video while retaining e
   };
   const request = { bindingId: original.id, expectedRevision: original.revision, timelineId: target.timelineId, itemId: target.id,
     expectedMediaFingerprint: media.fingerprint, expectedTimelineFingerprint: f.host.timelineData.fingerprint, projectPath: join(f.root, 'editable-copy'), expectedContentVersion: 'v1', idempotencyKey: 'one-instance' };
-  const task = await f.bridge.submit('duplicate', request); await f.bridge.runJob(task.taskId);
-  const result = await f.bridge.job(task.taskId); assert.equal(result.phase, 'completed', JSON.stringify(result.error));
+  const result = await runTask(f, 'duplicate', request); assert.equal(result.phase, 'completed', JSON.stringify(result.error));
   const catalog = await f.bridge.store.read(), detached = catalog.bindings[result.results[0].bindingId];
   assert.notEqual(detached.sourceId, original.sourceId); assert.equal(detached.resolve.mediaPoolItemId, 'independent-media');
   assert.deepEqual(catalog.bindings[original.id].lastReadback.uses, [unchanged]); assert.equal(catalog.bindings[original.id].lastReadback.path, originalPath);
@@ -319,17 +291,12 @@ test('an independent instance copies editable source and video while retaining e
 });
 
 test('explicit restore can apply a historical same-spec artifact while preserving the current source', async t => {
-  const f = await fixture(t);
-  let submitted = await f.bridge.submit('sync', syncRequest(f.binding, 'first'));
-  await f.bridge.runJob(submitted.taskId);
-  const first = await f.bridge.job(submitted.taskId), artifactId = first.results[0].artifactId;
+  const f = await fixture(t), artifactId = (await runTask(f, 'sync', syncRequest(f.binding, 'first'))).results[0].artifactId;
   let current = (await f.bridge.store.read()).bindings[f.binding.id];
   f.mh.current = observation('v2');
-  submitted = await f.bridge.submit('sync', syncRequest(current, 'second', 'v2'));
-  await f.bridge.runJob(submitted.taskId);
+  await runTask(f, 'sync', syncRequest(current, 'second', 'v2'));
   current = (await f.bridge.store.read()).bindings[f.binding.id];
-  submitted = await f.bridge.submit('restore', { bindingId: current.id, artifactId, expectedRevision: current.revision, idempotencyKey: 'restore-first' });
-  await f.bridge.runJob(submitted.taskId); const restored = await f.bridge.job(submitted.taskId);
+  const restored = await runTask(f, 'restore', { bindingId: current.id, artifactId, expectedRevision: current.revision, idempotencyKey: 'restore-first' });
   assert.equal(restored.phase, 'completed', JSON.stringify(restored.error));
   assert.equal((await f.bridge.store.read()).bindings[current.id].artifactId, artifactId);
   assert.equal(f.mh.current.contentVersion, 'v2'); assert.equal((await f.bridge.inspect(undefined, current.id)).state, 'stale');
@@ -342,15 +309,13 @@ test('send accepts occupied mixed-edit timelines and selects a visible unlocked 
   f.host.timelineData.unsupported = ['source-audio-unsupported'];
   f.host.timelineData.items = [{id:'live-footage',track:1,startFrame:86400,endFrame:86500,unsupported:['source-audio-unsupported']}];
   f.host.timelineData.videoTracks = [{index:1,locked:false,enabled:true},{index:2,locked:true,enabled:true},{index:3,locked:false,enabled:true}];
-  const submitted = await f.bridge.submit('send', {projectPath:f.project,outputSpec:spec,idempotencyKey:'mixed-send'});
-  await f.bridge.runJob(submitted.taskId); const job=await f.bridge.job(submitted.taskId);
+  const job = await runTask(f, 'send', {projectPath:f.project,outputSpec:spec,idempotencyKey:'mixed-send'});
   assert.equal(job.phase,'completed',JSON.stringify(job.error));assert.equal(job.results[0].item.track,3);
   assert.equal(f.host.timelineData.items[0].id,'live-footage');
 });
 
 test('missing association metadata can be restored only for the exact catalog media and immutable bytes', async t => {
-  const f = await fixture(t), sent = await f.bridge.submit('sync', syncRequest(f.binding, 'metadata-render'));
-  await f.bridge.runJob(sent.taskId);
+  const f = await fixture(t); await runTask(f, 'sync', syncRequest(f.binding, 'metadata-render'));
   const catalog = await f.bridge.store.read(), binding = catalog.bindings[f.binding.id], media = f.host.medias[binding.resolve.mediaPoolItemId];
   const wanted = media.metadata['motionharness.bridge']; delete media.metadata['motionharness.bridge'];
   let binds = 0;
@@ -359,30 +324,26 @@ test('missing association metadata can be restored only for the exact catalog me
     return structuredClone(f.host.medias[id]);
   };
   const request = { associationOnly: true, bindingId: binding.id, expectedRevision: binding.revision, expectedMediaFingerprint: media.fingerprint, idempotencyKey: 'restore-metadata' };
-  const task = await f.bridge.submit('restore', request); await f.bridge.runJob(task.taskId);
-  const result = await f.bridge.job(task.taskId);
+  const result = await runTask(f, 'restore', request);
   assert.equal(result.phase, 'completed', JSON.stringify(result.error)); assert.equal(binds, 1);
   assert.equal(media.metadata['motionharness.bridge'], wanted); assert.equal(f.mh.renderCalls, 1); assert.equal(f.host.replaceCalls, 1);
   const current = (await f.bridge.store.read()).bindings[binding.id];
   assert.equal(current.revision, binding.revision + 1); assert.equal(current.artifactId, binding.artifactId);
   media.metadata['motionharness.bridge'] = JSON.stringify({ bindingId: 'someone-else' });
-  const rejected = await f.bridge.submit('restore', { ...request, expectedRevision: current.revision, idempotencyKey: 'foreign-metadata' });
-  await f.bridge.runJob(rejected.taskId);
-  assert.equal((await f.bridge.job(rejected.taskId)).error.code, 'BINDING_CONFLICT'); assert.equal(binds, 1);
+  assert.equal((await runTask(f, 'restore', { ...request, expectedRevision: current.revision, idempotencyKey: 'foreign-metadata' })).error.code, 'BINDING_CONFLICT'); assert.equal(binds, 1);
 });
 
 test('metadata restoration recovers a lost acknowledgement without touching the media again', async t => {
-  const f = await fixture(t), sent = await f.bridge.submit('sync', syncRequest(f.binding, 'metadata-original'));
-  await f.bridge.runJob(sent.taskId);
+  const f = await fixture(t); await runTask(f, 'sync', syncRequest(f.binding, 'metadata-original'));
   const binding = (await f.bridge.store.read()).bindings[f.binding.id], media = f.host.medias[binding.resolve.mediaPoolItemId];
   delete media.metadata['motionharness.bridge']; let calls = 0;
   f.host.bind = async (_scope, id, metadata) => {
     calls++; Object.assign(f.host.medias[id].metadata, metadata);
     throw new BridgeError('PROCESS_OUTCOME_UNKNOWN', 'write completed but acknowledgement was lost');
   };
-  const task = await f.bridge.submit('restore', { associationOnly: true, bindingId: binding.id, expectedRevision: binding.revision, expectedMediaFingerprint: media.fingerprint, idempotencyKey: 'metadata-lost-reply' });
-  await f.bridge.runJob(task.taskId); assert.equal((await f.bridge.job(task.taskId)).phase, 'outcome-unknown');
-  const recovered = await f.bridge.reconcile(task.taskId, 'check');
+  const task = await runTask(f, 'restore', { associationOnly: true, bindingId: binding.id, expectedRevision: binding.revision, expectedMediaFingerprint: media.fingerprint, idempotencyKey: 'metadata-lost-reply' });
+  assert.equal(task.phase, 'outcome-unknown');
+  const recovered = await f.bridge.reconcile(task.id, 'check');
   assert.equal(recovered.phase, 'completed'); assert.equal(calls, 1);
   assert.equal((await f.bridge.store.read()).bindings[binding.id].revision, binding.revision + 1);
 });
@@ -394,9 +355,8 @@ async function instanceRecoveryFixture(t) {
   f.mh.pack = async (_source, output) => writeFile(output, 'editable-public-package');
   f.mh.unpack = async (_archive, directory) => { copies++; await mkdir(directory); };
   f.host.call = async () => ({ scope, timelineId: f.host.timelineData.timelineId, recordFrame: 86400 });
-  const sent = await f.bridge.submit('send', { projectPath: f.project, outputSpec: { ...spec, fps: { num: 30, den: 1 } }, idempotencyKey: 'instance-original' });
-  await f.bridge.runJob(sent.taskId);
-  const original = (await f.bridge.store.read()).bindings[(await f.bridge.job(sent.taskId)).results[0].bindingId], media = f.host.medias['media-created'], target = media.uses[0];
+  const sent = await runTask(f, 'send', { projectPath: f.project, outputSpec: { ...spec, fps: { num: 30, den: 1 } }, idempotencyKey: 'instance-original' });
+  const original = (await f.bridge.store.read()).bindings[sent.results[0].bindingId], media = f.host.medias['media-created'], target = media.uses[0];
   const request = { bindingId: original.id, expectedRevision: original.revision, timelineId: target.timelineId, itemId: target.id,
     expectedMediaFingerprint: media.fingerprint, expectedTimelineFingerprint: f.host.timelineData.fingerprint, projectPath: join(f.root, 'instance-copy'), expectedContentVersion: 'v1', idempotencyKey: 'instance-copy' };
   const success = params => {
@@ -414,9 +374,8 @@ test('independent instance recovers a committed native result without duplicatin
     if (params.recover === 'check') return { ...f.success(originalParams), committed: true, checkpointMatches: true };
     writes++; originalParams = params; throw new BridgeError('PROCESS_OUTCOME_UNKNOWN', 'native commit reply lost');
   };
-  const task = await f.bridge.submit('duplicate', f.request); await f.bridge.runJob(task.taskId);
-  assert.equal((await f.bridge.job(task.taskId)).phase, 'outcome-unknown');
-  const result = await f.bridge.reconcile(task.taskId, 'check');
+  const task = await runTask(f, 'duplicate', f.request); assert.equal(task.phase, 'outcome-unknown');
+  const result = await f.bridge.reconcile(task.id, 'check');
   assert.equal(result.phase, 'completed'); assert.equal(writes, 1); assert.equal(f.copies(), 1); assert.equal(f.mh.renderCalls, 1);
   assert.equal(Object.keys((await f.bridge.store.read()).artifacts).length, 2);
 });
@@ -432,17 +391,16 @@ test('instance recovery rolls back only matching checkpoints and reuses immutabl
     assert.equal(params.newFilePath, first.newFilePath); assert.notEqual(params.nativeToken, first.nativeToken);
     return f.success(params);
   };
-  const task = await f.bridge.submit('duplicate', f.request); await f.bridge.runJob(task.taskId);
-  const recovered = await f.bridge.reconcile(task.taskId, 'resume'); assert.equal(recovered.phase, 'queued');
-  await f.bridge.runJob(task.taskId); assert.equal((await f.bridge.job(task.taskId)).phase, 'completed');
+  const task = await runTask(f, 'duplicate', f.request);
+  assert.equal((await f.bridge.reconcile(task.id, 'resume')).phase, 'queued');
+  await f.bridge.runJob(task.id); assert.equal((await f.bridge.job(task.id)).phase, 'completed');
   assert.equal(writes, 2); assert.equal(rolls, 1); assert.equal(f.copies(), 1); assert.equal(f.mh.renderCalls, 1);
 });
 
 test('native instance failure with verified rollback is a known failure, not an unknown applied result', async t => {
   const f = await instanceRecoveryFixture(t);
   f.host.call = async () => { throw new BridgeError('APPLY_OUTCOME_UNKNOWN', 'stage failed and original instance was restored', 'applying', false, { rolledBack: true }); };
-  const task = await f.bridge.submit('duplicate', f.request); await f.bridge.runJob(task.taskId);
-  assert.equal((await f.bridge.job(task.taskId)).phase, 'failed');
+  assert.equal((await runTask(f, 'duplicate', f.request)).phase, 'failed');
   assert.equal((await f.bridge.store.read()).bindings[f.original.id].revision, f.original.revision);
 });
 
@@ -510,13 +468,13 @@ test('keep-original recovery cannot cancel unrelated native mutation operations'
 test('unchanged source content must render again after the verified host runtime changes', async t => {
   const f = await fixture(t);
   Object.assign(f.mh.current, { coverage: 'public-package-v1', runtimeIdentity: 'runtime-one', packageEvidence: { scheme: 'public-vmg-v1', contentHash: 'content', documentHash: 'document', fileCount: 1 } });
-  const first = await f.bridge.submit('sync', syncRequest(f.binding, 'runtime-one')); await f.bridge.runJob(first.taskId);
+  await runTask(f, 'sync', syncRequest(f.binding, 'runtime-one'));
   const original = (await f.bridge.store.read()).bindings[f.binding.id], originalArtifact = (await f.bridge.store.read()).artifacts[original.artifactId];
   assert.equal(originalArtifact.verification, 'bridge-verified');
   f.mh.current.runtimeIdentity = 'runtime-two';
   assert.equal((await f.bridge.inspect(undefined, original.id)).contentChecked, false);
-  const second = await f.bridge.submit('sync', syncRequest(original, 'runtime-two')); await f.bridge.runJob(second.taskId);
-  const result = await f.bridge.job(second.taskId); assert.equal(result.phase, 'completed', JSON.stringify(result.error));
+  const result = await runTask(f, 'sync', syncRequest(original, 'runtime-two'));
+  assert.equal(result.phase, 'completed', JSON.stringify(result.error));
   assert.equal(f.mh.renderCalls, 2); assert.notEqual(result.results[0].artifactId, originalArtifact.id);
   assert.equal((await f.bridge.store.read()).artifacts[originalArtifact.id].receipt.runtimeIdentity, 'runtime-one');
 });
@@ -524,7 +482,7 @@ test('unchanged source content must render again after the verified host runtime
 test('a recovered render journal cannot reuse bytes certified by a different stable runtime', async t => {
   const f = await fixture(t);
   Object.assign(f.mh.current, { coverage: 'public-package-v1', runtimeIdentity: 'runtime-one', packageEvidence: { scheme: 'public-vmg-v1', contentHash: 'content', documentHash: 'document', fileCount: 1 } });
-  const first = await f.bridge.submit('sync', syncRequest(f.binding, 'before-runtime-recovery')); await f.bridge.runJob(first.taskId);
+  await runTask(f, 'sync', syncRequest(f.binding, 'before-runtime-recovery'));
   const binding = (await f.bridge.store.read()).bindings[f.binding.id];
   f.mh.current.runtimeIdentity = 'runtime-two';
   const second = await f.bridge.submit('sync', syncRequest(binding, 'after-runtime-recovery'));
@@ -536,25 +494,22 @@ test('a recovered render journal cannot reuse bytes certified by a different sta
 });
 
 test('restoring a confirmed historical version rejects native usage changes after confirmation', async t => {
-  const f = await fixture(t), rendered = await f.bridge.submit('sync', syncRequest(f.binding, 'before-restore-confirmation'));
-  await f.bridge.runJob(rendered.taskId);
+  const f = await fixture(t); await runTask(f, 'sync', syncRequest(f.binding, 'before-restore-confirmation'));
   const binding = (await f.bridge.store.read()).bindings[f.binding.id];
-  const requested = await f.bridge.submit('restore', { bindingId: binding.id, artifactId: binding.artifactId, expectedRevision: binding.revision,
+  const result = await runTask(f, 'restore', { bindingId: binding.id, artifactId: binding.artifactId, expectedRevision: binding.revision,
     expectedMediaFingerprint: 'old-confirmed-use-set', idempotencyKey: 'restore-old-confirmation' });
-  await f.bridge.runJob(requested.taskId);
-  const result = await f.bridge.job(requested.taskId);
   assert.equal(result.phase, 'failed'); assert.equal(result.error.code, 'VERSION_CONFLICT'); assert.equal(f.host.replaceCalls, 1);
 });
 
 test('a new session on the same verified host reuses existing media without rerendering', async t => {
   const f = await fixture(t);
   Object.assign(f.mh.current, { coverage: 'public-package-v1', runtimeIdentity: 'stable-host', sessionIdentity: 'session-one', packageEvidence: { scheme: 'public-vmg-v1', contentHash: 'content', documentHash: 'document', fileCount: 1 } });
-  const first = await f.bridge.submit('sync', syncRequest(f.binding, 'session-one')); await f.bridge.runJob(first.taskId);
+  await runTask(f, 'sync', syncRequest(f.binding, 'session-one'));
   const binding = (await f.bridge.store.read()).bindings[f.binding.id];
   f.mh.current.sessionIdentity = 'session-two';
   assert.notEqual((await f.bridge.inspect(undefined, binding.id)).state, 'stale');
-  const second = await f.bridge.submit('sync', syncRequest(binding, 'session-two')); await f.bridge.runJob(second.taskId);
-  const result = await f.bridge.job(second.taskId); assert.equal(result.phase, 'completed'); assert.equal(result.results[0].reused, true);
+  const result = await runTask(f, 'sync', syncRequest(binding, 'session-two'));
+  assert.equal(result.phase, 'completed'); assert.equal(result.results[0].reused, true);
   assert.equal(f.mh.renderCalls, 1); assert.equal(f.host.replaceCalls, 1);
 });
 
@@ -562,15 +517,14 @@ test('an in-flight session change cannot certify a render even when the stable h
   const f = await fixture(t);
   Object.assign(f.mh.current, { runtimeIdentity: 'stable-host', sessionIdentity: 'session-one' });
   f.mh.onRender = async output => { await writeFile(output, 'fake-media'); f.mh.current.sessionIdentity = 'session-two'; return {}; };
-  const task = await f.bridge.submit('sync', syncRequest(f.binding, 'session-changed-during-render')); await f.bridge.runJob(task.taskId);
-  const result = await f.bridge.job(task.taskId); assert.equal(result.phase, 'failed'); assert.equal(result.error.code, 'VERSION_CONFLICT');
+  const result = await runTask(f, 'sync', syncRequest(f.binding, 'session-changed-during-render'));
+  assert.equal(result.phase, 'failed'); assert.equal(result.error.code, 'VERSION_CONFLICT');
   assert.equal(f.host.replaceCalls, 0); assert.equal(Object.keys((await f.bridge.store.read()).artifacts).length, 0);
 });
 
 test('successful updates retain the latest source evidence for relocation without a separate inspect', async t => {
   const f = await fixture(t); f.mh.current = observation('changed-source');
-  const task = await f.bridge.submit('sync', syncRequest(f.binding, 'latest-observation', 'changed-source')); await f.bridge.runJob(task.taskId);
-  assert.equal((await f.bridge.job(task.taskId)).phase, 'completed');
+  assert.equal((await runTask(f, 'sync', syncRequest(f.binding, 'latest-observation', 'changed-source'))).phase, 'completed');
   const current = (await f.bridge.store.read()).sources[f.source.id];
   assert.equal(current.observation.contentVersion, 'changed-source'); assert.equal(current.revision, f.source.revision);
   const destination = join(f.root, 'moved-after-update'); await rename(f.project, destination);
@@ -591,11 +545,9 @@ test('render and reuse receipts do not overwrite a later inspection of the sourc
   Object.assign(f.mh.current, { coverage: 'public-package-v1', runtimeIdentity: 'stable-host', observedAt: '2026-01-02T00:00:00Z', packageEvidence: { scheme: 'public-vmg-v1', contentHash: 'content', documentHash: 'document', fileCount: 1 } });
   const newer = { ...observation('newer-source'), observedAt: '2026-01-03T00:00:00Z' };
   await f.bridge.store.mutate(catalog => { catalog.sources[f.source.id].observation = newer; });
-  const rendered = await f.bridge.submit('sync', syncRequest(f.binding, 'old-observation-render')); await f.bridge.runJob(rendered.taskId);
-  assert.equal((await f.bridge.job(rendered.taskId)).phase, 'completed');
+  assert.equal((await runTask(f, 'sync', syncRequest(f.binding, 'old-observation-render'))).phase, 'completed');
   const binding = (await f.bridge.store.read()).bindings[f.binding.id];
-  const reused = await f.bridge.submit('sync', syncRequest(binding, 'old-observation-reuse')); await f.bridge.runJob(reused.taskId);
-  assert.equal((await f.bridge.job(reused.taskId)).results[0].reused, true);
+  assert.equal((await runTask(f, 'sync', syncRequest(binding, 'old-observation-reuse'))).results[0].reused, true);
   assert.deepEqual((await f.bridge.store.read()).sources[f.source.id].observation, newer);
   assert.equal(f.mh.renderCalls, 1);
 });

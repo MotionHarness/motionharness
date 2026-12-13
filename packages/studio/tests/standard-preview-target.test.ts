@@ -10,10 +10,10 @@ vi.mock('../src/standard/workspace.js',()=>({mountStandardWorkspace:(container:a
   const element=document.createElement('main');container.append(element);Object.assign(mocks,{actions,clock:runtime.playback,element});
   return {element,update(){},updatePlayback(value:any){element.dataset.playing=String(value.playing);},updateCanvas(){},updatePointSelection(){},dispose(){}};
 }}));
-afterEach(()=>{window.dispatchEvent(new Event('pagehide'));history.replaceState(null,'','/');localStorage.clear();vi.restoreAllMocks();vi.unstubAllGlobals();vi.useRealTimers();document.head.replaceChildren();document.body.replaceChildren();});
+afterEach(() => { window.dispatchEvent(new Event('pagehide')); history.replaceState(null,'','/'); document.head.replaceChildren(); document.body.replaceChildren(); });
 function display(width:number,height:number,dpr=2){vi.stubGlobal('screen',{width,height});vi.stubGlobal('devicePixelRatio',dpr);}
 async function mount(){
-  vi.useFakeTimers();vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});vi.stubGlobal('requestAnimationFrame',()=>0);
+  vi.useFakeTimers();vi.stubGlobal('requestAnimationFrame',()=>0);
   display(1512,982);mocks.queries=[];
   vi.stubGlobal('matchMedia',vi.fn((media:string)=>{const query={media,addEventListener:vi.fn(),removeEventListener:vi.fn()};mocks.queries.push(query);return query;}));
   document.head.innerHTML='<meta name="mh-api" content="/api"><meta name="mh-base" content="/base"><meta name="mh-client" content="test">';document.body.innerHTML='<div id="root"></div>';

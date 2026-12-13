@@ -1,40 +1,23 @@
-// @vitest-environment jsdom
 import {createRef} from 'react';
-import {act,cleanup,fireEvent,render,waitFor,within} from '@testing-library/react';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
-import {createCompositionDocument,evaluateInstanceNumber} from '@motionharness/core/composition';
+import {evaluateInstanceNumber} from '@motionharness/core/composition';
 import {evaluateEasing} from '@motionharness/sdk/easing';
-import {applyCompositionBatch} from '@motionharness/core/composition-commands';
 import {Studio,type StudioHandle} from '../src/studio/CompositionStudio.js';
-import {createProjectSession,type ProjectState,type ProjectSession} from '../src/studio/project-session.js';
-import {createOperationTransport} from '../src/studio/transport.js';
 import {keyframeClipboard} from '../src/studio/keyframe-clipboard.js';
-import { directRuntime } from './fixtures/work-runtime.js';
-const projects:ProjectSession[]=[];
+import {createEmbeddedProjectFixture} from './helpers/composition.js';
 function fixture(){
  const Child=defineComponent({id:'animated-child',parameters:{x:field.number({label:'位置',default:0,min:0,max:500,animatable:true,defaultAnimation:{keyframes:[{time:0,value:0},{time:1,value:100},{time:2,value:200}]}}),y:field.number({label:'垂直位置',default:0,animatable:true,defaultAnimation:{keyframes:[{time:.5,value:10},{time:1.5,value:20}]}})},component:({x})=><div>{x}</div>});
  const Root=defineComponent({id:'keyframe-root',parameters:{child:field.component({label:'动画图层',component:Child})},component:()=>null});
- const composition=defineComposition({id:'关键帧验收',component:Root,width:320,height:180,duration:5,fps:30}),schema=discoverComposition(composition);
- let state:ProjectState={document:createCompositionDocument(schema),schema,buildId:'keyframes',generation:'1',styles:[],sourceAssets:[],assets:[],history:{revision:0,cursor:null,entries:[]},sourceCurrent:true};
- const project=createProjectSession({id:'keyframes',pollInterval:10000,content:{loadBuild:async()=>({runtime:directRuntime(composition),activate(){},dispose(){}}),assetUrl:r=>r.$asset,downloadProject:async()=>new Blob(),exportArtifactUrl:id=>id},transport:createOperationTransport(async<T,>(path:string,body?:unknown)=>{
-  if(path.startsWith('state'))return state as T;
-  if(path==='studio/report')return {command:null} as T;
-  if(path==='batch'){state={...state,document:applyCompositionBatch(state.document,schema,body as Parameters<typeof applyCompositionBatch>[2])};return state as T;}
-  return {} as T;
- })});projects.push(project);
- const id=Object.keys(state.document.instances).find(id=>id!==state.document.rootInstanceId)!,key=state.document.instances[id].tracks.x.keyframes[1];
- return {project,id,key,read:()=>state};
+ const composition=defineComposition({id:'关键帧验收',component:Root,width:320,height:180,duration:5,fps:30});
+ const built=createEmbeddedProjectFixture({id:'keyframes',buildId:'keyframes',pollInterval:10000,composition,schema:discoverComposition(composition)});
+ const id=Object.keys(built.document.instances).find(id=>id!==built.document.rootInstanceId)!,key=built.document.instances[id].tracks.x.keyframes[1];
+ return {project:built.project,id,key,read:built.read};
 }
-beforeEach(()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
- vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId=1;});
- for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])Object.defineProperty(HTMLElement.prototype,name,{configurable:true,value:vi.fn(()=>false)});
- Object.defineProperty(document,'fonts',{configurable:true,value:{ready:Promise.resolve(),load:async()=>[],check:()=>true,add(){},delete(){}}});
- vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
-});
-afterEach(()=>{cleanup();projects.splice(0).forEach(p=>p.dispose());keyframeClipboard.clear();vi.restoreAllMocks();vi.unstubAllGlobals();for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])delete (HTMLElement.prototype as any)[name];});
+beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null); });
+afterEach(() => { keyframeClipboard.clear(); });
 async function setup(){
  const f=fixture(),ref=createRef<StudioHandle>(),view=render(<Studio ref={ref} project={f.project}/>);await waitFor(()=>expect(ref.current).not.toBeNull());
  fireEvent.click(within(view.container).getByRole('button',{name:'属性 PROP'}));

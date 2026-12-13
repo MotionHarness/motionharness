@@ -1,12 +1,10 @@
-// @vitest-environment jsdom
-import {act,cleanup,fireEvent,render} from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import {useRef} from 'react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type {CompositionDocument,InstanceTimeRange} from '@motionharness/core/composition';
 import {LinkedVideoBand,useLinkedVideo} from '../src/studio/linked-video.js';
 import {createTimelineState} from '../src/studio/timeline.js';
 
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const document={instances:{video:{},sound:{linkedVideo:true},music:{}}} as unknown as CompositionDocument;
 const owners=new Map([['sound','video'],['music','video']]);
 const range={start:2,end:6,visibleStart:2,visibleEnd:6,origin:2,ownerOrigin:0,editable:true} as InstanceTimeRange;

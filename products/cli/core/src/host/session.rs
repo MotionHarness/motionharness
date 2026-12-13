@@ -1,3 +1,5 @@
+#[cfg(feature = "auth")]
+pub(crate) use assets::byte_range;
 mod assets;
 mod audio_layout;
 mod bridge;
@@ -95,12 +97,9 @@ impl Manager {
         self.home.load_token(directory)
     }
     pub async fn open(self: &Arc<Self>, directory: &Path) -> Result<Value> {
-        self.open_with_options(directory, false, false, false).await
+        self.open_with_options(directory, false, false).await
     }
-    pub async fn open_with_options(self: &Arc<Self>, directory: &Path, capture_probe: bool, auto_browser: bool, announce: bool) -> Result<Value> {
-        if capture_probe && !self.runtime.join("prebuilt/pro/capture.js").is_file() {
-            bail!("Capture probe requires a development runtime");
-        }
+    pub async fn open_with_options(self: &Arc<Self>, directory: &Path, auto_browser: bool, announce: bool) -> Result<Value> {
         let root = fs::canonicalize(directory)
             .context("Composition project must be an existing directory")?;
         if !root.is_dir() {
@@ -113,7 +112,6 @@ impl Manager {
                 bail!("Daemon is stopping");
             }
             if let Some(session) = sessions.get(&root) {
-                if capture_probe && !session.capture_probe.load(Ordering::SeqCst) { bail!("Close this session before enabling its capture probe"); }
                 *session.studio_base.lock().unwrap() = Some(studio_base);
                 session.activity.touch();
                 (session.clone(), false)
@@ -125,7 +123,6 @@ impl Manager {
                     Arc::downgrade(self),
                 )?);
                 *session.studio_base.lock().unwrap() = Some(studio_base);
-                session.capture_probe.store(capture_probe, Ordering::SeqCst);
                 files::atomic_json(&session.root.join(".mh/session.json"), &session.descriptor())?;
                 sessions.insert(root, session.clone());
                 let running = session.clone();
@@ -174,8 +171,8 @@ impl Manager {
         }
         Ok(descriptor)
     }
-    pub async fn open_browser(self: &Arc<Self>, directory: &Path, capture_probe: bool) -> Result<Value> {
-        let mut descriptor = self.open_with_options(directory, capture_probe, false, true).await?;
+    pub async fn open_browser(self: &Arc<Self>, directory: &Path) -> Result<Value> {
+        let mut descriptor = self.open_with_options(directory, false, true).await?;
         let object = descriptor.as_object_mut().unwrap();
         object.remove("announceStudio");
         object.remove("created");
@@ -305,7 +302,6 @@ pub struct Session {
     source_epoch: AtomicU64,
     generation: AtomicU64,
     building: AtomicUsize,
-    capture_probe: AtomicBool,
     build_phase: std::sync::Mutex<Option<(u64, uuid::Uuid, &'static str)>>,
     pending: Mutex<Option<updates::Candidate>>,
     latest: Mutex<Option<updates::Candidate>>,
@@ -397,7 +393,6 @@ impl Session {
             source_epoch: AtomicU64::new(0),
             generation: AtomicU64::new(0),
             building: AtomicUsize::new(0),
-            capture_probe: AtomicBool::new(false),
             build_phase: std::sync::Mutex::new(None),
             pending: Mutex::new(None),
             latest: Mutex::new(None),
@@ -945,8 +940,8 @@ impl Session {
                 )
                 .into_response());
             }
-            if path == "/" || path.is_empty() || path == "/probe" && self.capture_probe.load(Ordering::SeqCst) {
-                let preview = path == "/probe" || url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes()).any(|(key, value)| key == "telemetry" && value == "preview");
+            if path == "/" || path.is_empty() {
+                let preview = url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes()).any(|(key, value)| key == "telemetry" && value == "preview");
                 let mut welcome = String::new();
                 if let Some(address) = &address {
                     welcome = format!("<meta name=\"mh-standard-preview-origin\" content=\"{}\">", address.preview_origin);
@@ -980,7 +975,7 @@ impl Session {
                     "text/html",
                     self.html(
                         Some(&state),
-                        Some(if path == "/probe" { "capture" } else { "studio" }),
+                        Some("studio"),
                         &format!("<meta name=\"mh-client\" content=\"{client}\">{welcome}"),
                     )
                     .await?
@@ -1628,16 +1623,7 @@ async fn serve_file(directory: &Path, path: &str) -> Result<Response> {
     if !file.starts_with(&root) {
         bail!("Invalid resource path");
     }
-    let mime = match file.extension().and_then(|ext| ext.to_str()) {
-        Some("js" | "mjs") => "text/javascript",
-        Some("css") => "text/css",
-        Some("json") => "application/json",
-        Some("wasm") => "application/wasm",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("woff2") => "font/woff2",
-        _ => "application/octet-stream",
-    };
+    let mime = mh_frame_runtime::server::mime_type_for(&file, &[]);
     Ok(content(mime, tokio::fs::read(file).await?))
 }
 

@@ -131,4 +131,3 @@ export function createAudioLayoutStore<T extends AudioLayoutClipInput>(options:{
   dispose(){disposed=true;listeners.clear();dirty=undefined;},
  };
 }
-export type AudioLayoutStore<T extends AudioLayoutClipInput>=ReturnType<typeof createAudioLayoutStore<T>>;

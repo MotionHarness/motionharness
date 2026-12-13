@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import { cleanup, render, waitFor } from '@testing-library/react';
-import { afterEach,beforeEach, expect, it, vi } from 'vitest';
+import { render, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { defineAudioComponent, defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
 import { compositionTimeRanges, createCompositionDocument } from '@motionharness/core/composition';
 import { editCompositionMarkers } from '@motionharness/core/composition-markers';
@@ -8,8 +7,7 @@ import type { CompositionResources } from '@motionharness/core/composition-resou
 import { AudioWaveform } from '../src/components/timeline/AudioWaveform.js';
 import {disposeAudioWaveforms} from '../src/studio/audio-waveform-cache.js';
 import {prepareTimelineRangeMove,timelineWaveformShift} from '../src/studio/timeline-range-preview.js';
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}}));
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.clearAllMocks();vi.unstubAllGlobals();});
+afterEach(() => { vi.clearAllMocks(); });
 it('moves a prepared waveform without sampling or painting it again, then rebuilds from the committed timing',async()=>{
  const stroke=vi.fn();
  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({setTransform(){},beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},createLinearGradient:()=>({addColorStop(){}}),stroke} as unknown as CanvasRenderingContext2D);

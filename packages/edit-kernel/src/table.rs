@@ -304,23 +304,14 @@ pub fn import(document: &mut Value, schema: &Value, request: &Value) -> Result<(
                 }
                 child.clone()
             } else {
-                let mut child_schema = schema.clone();
-                child_schema["rootComponentId"] = field["componentId"].clone();
-                child_schema["settings"] = document["settings"].clone();
-                let mut created = document::create(&child_schema, &json!({}))?;
-                let child = string(&created["rootInstanceId"])?.to_owned();
-                created["instances"][&child]["timing"] =
-                    field.get("timing").cloned().unwrap_or(json!({"start":0}));
-                let child_name =
-                    document::available_name(string(&field["label"])?, &sibling_names, true);
-                sibling_names.push(child_name.clone());
-                created["instances"][&child]["name"] = json!(child_name);
-                for (id, instance) in object(&created["instances"])? {
-                    if document["instances"].get(id).is_some() {
-                        bail!("Instance identity collision");
-                    }
-                    document["instances"][id] = instance.clone();
-                }
+                let (child, child_name) = commands::instantiate_list_item(
+                    document,
+                    schema,
+                    &field,
+                    &json!({}),
+                    &sibling_names,
+                )?;
+                sibling_names.push(child_name);
                 child
             };
             for (name, value) in &values {
@@ -336,20 +327,14 @@ pub fn import(document: &mut Value, schema: &Value, request: &Value) -> Result<(
                 .extend(values);
             result.push(json!({"$instance":child}));
         }
-        let mut removed = original
+        let removed = original
             .iter()
             .filter_map(|reference| {
                 let id = reference["$instance"].as_str().unwrap();
                 (!retained.contains(id)).then(|| id.to_owned())
             })
             .collect::<Vec<_>>();
-        while let Some(id) = removed.pop() {
-            removed.extend(commands::children(document, schema, &id)?);
-            document["instances"]
-                .as_object_mut()
-                .unwrap()
-                .shift_remove(&id);
-        }
+        commands::remove_subtrees(document, schema, removed)?;
     }
     document["instances"][id]["values"][name] = json!(result);
     Ok(())

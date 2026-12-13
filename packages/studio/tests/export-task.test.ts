@@ -1,9 +1,8 @@
-import {afterEach,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {createExportTask} from '../src/studio/export-task.js';
 import {createStudioTransport,type StudioRequest} from '../src/studio/transport.js';
 import type {StudioExportOptions} from '../src/studio/export-actions.js';
 
-afterEach(()=>vi.unstubAllGlobals());
 const state={document:{revision:2},buildId:'build'};
 const options:StudioExportOptions={format:'mp4',width:320,height:180,fps:30,start:0,duration:1,quality:'high',motionBlur:{shutterAngle:180,samples:8}};
 it('preview uses the versioned export lifecycle and fetches its completed artifact',async()=>{

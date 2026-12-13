@@ -1,11 +1,8 @@
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
-import { nativeFixture } from './native-harness.mjs';
-import { PNG } from 'pngjs';
+import { nativeFixture, openBrowserPage, readPng } from './native-harness.mjs';
 
 const source=`import {defineComponent,defineComposition,field} from '@motionharness/sdk';
 const Scene=defineComponent({id:'scene',parameters:{color:field.color({label:'Color',default:'#00ff00'})},component({color}){return <div style={{position:'relative',width:64,height:48,background:color}}><div style={{position:'absolute',left:0,top:4,width:64,height:4,background:'#ff0000'}}/><div style={{position:'absolute',left:0,top:36,width:64,height:4,background:'#0000ff'}}/></div>;}});
@@ -20,11 +17,11 @@ test('native export produces PNG/MP4, isolates projects and retains its export s
   assert.equal(image.saved,true);assert.equal(video.saved,true);
   const bytes=await readFile(png);assert(bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])));assert.equal(bytes.readUInt32BE(16),64);assert.equal(bytes.readUInt32BE(20),48);
   const movie=await readFile(mp4);assert.equal(movie.subarray(4,8).toString(),'ftyp');
-  const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());
-  const page=await browser.newPage();
-  const pngPixel=await page.evaluate(async data=>{const image=new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=64;canvas.height=48;const context=canvas.getContext('2d');context.drawImage(image,0,0);return [...context.getImageData(32,24,1,1).data];},bytes.toString('base64'));
+  const { page } = await openBrowserPage(t);
+  const pngImage = await readPng(bytes);
+  const pngPixel = pngImage.pixel(32, 24);
   assert(pngPixel[1]>245&&pngPixel[0]<10&&pngPixel[2]<10,`PNG pixel: ${pngPixel}`);
-  const bands=await page.evaluate(async data=>{const image=new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=64;canvas.height=48;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);return [2,6,10,34,38,42].map(y=>[...ctx.getImageData(32,y,1,1).data]);},bytes.toString('base64'));
+  const bands = [2,6,10,34,38,42].map(y => pngImage.pixel(32, y));
   for(const [index,channel] of [1,0,1,1,2,1].entries()) assert(bands[index][channel]>245&&bands[index].slice(0,3).every((value,component)=>component===channel||value<10),`PNG preserves vertical position and scale: ${JSON.stringify(bands)}`);
   const decoded=await page.evaluate(async data=>{
     const video=document.createElement('video');video.muted=true;document.body.append(video);video.src='data:video/mp4;base64,'+data;
@@ -37,12 +34,11 @@ test('native export produces PNG/MP4, isolates projects and retains its export s
   for(const [index,channel] of [1,0,1,1,2,1].entries()) assert(decoded.bands[index][channel]>150&&decoded.bands[index].slice(0,3).every((value,component)=>component===channel||decoded.bands[index][channel]-value>100),`MP4 preserves vertical position and scale: ${JSON.stringify(decoded.bands)}`);
   const large = join(f.root, 'frame-4k.png');
   await f.run('render', large, '--json', '{"start":0.1,"width":3840,"height":2160}', '--project', a.directory);
-  const full = PNG.sync.read(await readFile(large));
+  const full = await readPng(large);
   assert.equal(full.width, 3840); assert.equal(full.height, 2160);
   for (const x of [0, 1414, 1920, 2828, 3839]) {
     for (const [logicalY, channel] of [[2,1],[6,0],[10,1],[34,1],[38,2],[42,1]]) {
-      const y = Math.floor(logicalY * 2160 / 48), offset = (y * full.width + x) * 4;
-      const pixel = [...full.data.subarray(offset, offset + 4)];
+      const y = Math.floor(logicalY * 2160 / 48), pixel = full.pixel(x, y);
       assert(pixel[channel] > 245 && pixel.slice(0,3).every((value,index) => index === channel || value < 10), `Full-size screenshot at ${x},${y}: ${pixel}`);
     }
   }

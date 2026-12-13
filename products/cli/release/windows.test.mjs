@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, writeFile, rm, cp, realpath } from 'node:fs/promises';
+import { readFile, writeFile, rm, cp } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { command } from './process.mjs';
 import { spawn } from 'node:child_process';
 import { auditBinary } from './audit.mjs';
@@ -13,16 +10,11 @@ import { packNpmRelease } from './npm-pack.mjs';
 import { releasePlatform } from './platform.mjs';
 import { resolveBinary } from './npm-launcher.mjs';
 import { sha256 } from './dependencies.mjs';
+import { createMockNpmRegistry, isolatedNpmEnv, packCliPackages, tempDir } from './test-helpers.mjs';
 
 const windows = { skip: process.platform !== 'win32', timeout: 120000 };
 const entryName = '@motionharness/cli', platformName = '@motionharness/cli-win32-x64';
-async function temporary(t) {
-  const base = fileURLToPath(new URL('../../../.tmp/windows-release-tests/', import.meta.url));
-  await mkdir(base, { recursive: true });
-  const root = await realpath(await mkdtemp(join(base, 'candidate-')));
-  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
-  return root;
-}
+const temporary = t => tempDir(t, 'windows-release-tests', 'candidate-', { real: true });
 
 for (const selected of [undefined, ['win32-x64']]) test(`Windows npm tarballs declare and publish ${selected ? 'Windows only' : 'all platforms'}`, windows, async t => {
   const root = await temporary(t), platform = releasePlatform('win32', 'x64');
@@ -60,42 +52,37 @@ for (const selected of [undefined, ['win32-x64']]) test(`Windows npm tarballs de
 
 test('real npm installation, PowerShell/CMD entry, missing packages, and awaited Windows updates', windows, async t => {
   const directory = await temporary(t), prefix = join(directory, '中文 prefix 空格');
-  const packages = new Map(), calls = [], current = '0.0.15';
+  const current = '0.0.15';
   const latest = JSON.parse(await readFile(new URL('../package.json', import.meta.url))).version;
   let failTarball = false, stall = false, stallInstall = false, reached;
-  const server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); calls.push(path);
-    for (const [name, versions] of packages) {
-      for (const item of versions) if (path === '/' + item.filename) {
-        if(stallInstall&&item.manifest.version===latest){reached?.();return;}
-        if (failTarball && item.manifest.version === latest) { res.statusCode = 500; res.end('deliberate update failure'); }
-        else res.end(item.bytes);
-        return;
-      }
-      if (path === '/' + name) {
-        if(stall&&name===entryName){reached?.();return;}
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ name, 'dist-tags': { latest }, versions: Object.fromEntries(versions.map(item => [item.manifest.version, { ...item.manifest, dist: { tarball: `http://127.0.0.1:${server.address().port}/${item.filename}`, integrity: item.integrity } }])) })); return;
-      }
-    }
-    res.statusCode = 404; res.end('{}');
+  const { url, packages, requests: calls } = await createMockNpmRegistry(t, {
+    latestTag: latest,
+    onTarball: (item, _req, res) => {
+      if (stallInstall && item.manifest.version === latest) { reached?.(); return true; }
+      if (failTarball && item.manifest.version === latest) { res.statusCode = 500; res.end('deliberate update failure'); return true; }
+      return false;
+    },
+    onMetadata: name => {
+      if (stall && name === entryName) { reached?.(); return true; }
+      return false;
+    },
   });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
-  const npmrc = join(directory, 'npmrc'); await writeFile(npmrc, '');
-  const env = { ...process.env, CI: 'true', npm_config_userconfig: npmrc, npm_config_globalconfig: join(directory, 'global-npmrc'), npm_config_registry: `http://127.0.0.1:${server.address().port}/`, npm_config_prefix: prefix, npm_config_cache: join(directory, 'cache'), npm_config_fetch_retries: '0', MH_TELEMETRY_ENDPOINT: '', MH_DAEMON_DIR: join(directory, 'daemon') };
+  const env = await isolatedNpmEnv(directory, {
+    prefix,
+    registryUrl: url,
+    extra: { npm_config_fetch_retries: '0', MH_DAEMON_DIR: join(directory, 'daemon') },
+  });
   const run = (program, args, extra = {}) => command(program, args, { cwd: directory, env, capture: true, ...extra });
-  for (const version of [current, latest]) for (const name of [entryName, platformName]) {
-    const folder = join(directory, name.replaceAll('/', '-') + '-' + version); await mkdir(join(folder, 'bin'), { recursive: true });
-    const manifest = { name, version, type: 'module', ...(name === entryName ? { engines: { node: '>=22.15.0' }, bin: { mh: 'bin/mh' }, optionalDependencies: { [platformName]: version } } : { os: ['win32'], cpu: ['x64'] }) };
-    await writeFile(join(folder, 'package.json'), JSON.stringify(manifest));
-    if (name === entryName) {
-      for (const [source, destination] of [['npm-entry.mjs', 'mh'], ['npm-launcher.mjs', 'npm-resolve.mjs'], ['windows-update.mjs', 'windows-update.mjs']]) await cp(new URL(source, import.meta.url), join(folder, 'bin', destination));
-    } else await cp(process.env.MH_WINDOWS_TEST_BINARY || new URL('../target/debug/MotionHarness.exe', import.meta.url), join(folder, 'bin/MotionHarness.exe'));
-    const [packed] = JSON.parse((await run('npm', ['pack', '--json', '--ignore-scripts', folder, '--pack-destination', directory])).stdout);
-    const bytes = await readFile(join(directory, packed.filename));
-    packages.set(name, [...packages.get(name) ?? [], { manifest, filename: packed.filename, bytes, integrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64') }]);
-  }
+  await packCliPackages({
+    root: directory,
+    versions: [current, latest],
+    packages,
+    os: 'win32',
+    cpu: 'x64',
+    platformName,
+    run: async (program, args) => (await run(program, args)).stdout,
+    writeBinary: folder => cp(process.env.MH_WINDOWS_TEST_BINARY || new URL('../target/debug/MotionHarness.exe', import.meta.url), join(folder, 'bin/MotionHarness.exe')),
+  });
   const install = async ignore => run('npm', ['install', '-g', `${entryName}@${current}`, '--include=optional', ...(ignore ? ['--ignore-scripts'] : []), '--no-audit', '--no-fund']);
   const packageJson = join(prefix, 'node_modules', entryName, 'package.json');
   const launcher = join(prefix, 'node_modules', entryName, 'bin/mh');

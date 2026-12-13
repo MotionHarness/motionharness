@@ -6,10 +6,15 @@ import {Switch} from '@motionharness/ui/switch';
 import {Button} from '@motionharness/ui/button';
 import {Input} from '@motionharness/ui/input';
 import {Help} from '@motionharness/ui/help';
+import {Sparkles} from 'lucide-react';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {MarkerColorPalette} from './MarkerColorPalette.js';
-import {MarkerAiHint} from './MarkerAiHint.js';
 import type {MarkerDetailsHandle} from './MarkerDetails.js';
+
+export function MarkerAiHint(){
+ const {text}=useStudioI18n();
+ return <p className="studio-marker-ai-hint"><Sparkles size={13}/><span>{text('AI 能看到备注及对应对象，用标记精确指定需要修改的内容。')}</span></p>;
+}
 
 type Props={color:string;types:Record<string,string>;colorCounts:Record<string,number>;revision:number;locked:boolean;showLocalPolicy?:boolean;onColorChange(color:string):void;close():void;command(route:string,body:Record<string,unknown>):Promise<unknown>};
 export const MarkerSettings=forwardRef<MarkerDetailsHandle,Props>(function MarkerSettings({color,types,colorCounts,revision,locked,showLocalPolicy,onColorChange,close,command},ref){

@@ -2,24 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { spawn } from 'node:child_process';
 import { access, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeBinary, nativeFixture, runProcess, sessionApi } from './native-harness.mjs';
 
-const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
-
-function capture(args, env) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '', stderr = '';
-    child.stdout.on('data', value => stdout += value);
-    child.stderr.on('data', value => stderr += value);
-    child.once('error', reject);
-    child.once('exit', code => resolve({ code, stdout, stderr }));
-  });
-}
+const capture = (args, env) => runProcess(nativeBinary, args, { env });
 
 async function receiver(t, f) {
   const requests = [];
@@ -147,23 +135,14 @@ for (const type of ['standard', 'pro']) test(`${type} shares persistent telemetr
   const sdk = process.env.MH_NATIVE_TEST_SDK || fileURLToPath(new URL('../../sdk', import.meta.url));
   await f.run('new', directory, '--type', type, ...(type === 'pro' ? ['--sdk', `file:${sdk}`] : []));
   const project = await f.run('open', directory);
-  const settingsUrl = project.url + project.api + '/telemetry/settings';
-  const read = async () => {
-    const response = await fetch(settingsUrl);
-    assert.equal(response.status, 200);
-    return response.json();
-  };
-  const write = async value => {
-    const response = await fetch(settingsUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-    assert.equal(response.status, 200);
-    return response.json();
-  };
+  const api = sessionApi(project);
+  const read = () => api.get('/telemetry/settings');
+  const write = value => api.post('/telemetry/settings', value);
   const initial = await read();
   assert.equal(initial.enabled, false);
   assert.equal(initial.choicePending, true);
   assert.equal(initial.notice.state, 'pending', 'a CLI notice does not consume the first Studio notice');
-  const notified = await fetch(project.url + project.api + '/telemetry/notice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: initial.notice.version }) });
-  assert.equal(notified.status, 200);
+  await api.post('/telemetry/notice', { version: initial.notice.version });
   assert.equal((await read()).notice.state, 'presented');
   assert.equal((await read()).choicePending, true);
   assert.equal((await write({ enabled: true })).choicePending, false);
@@ -178,9 +157,7 @@ for (const type of ['standard', 'pro']) test(`${type} shares persistent telemetr
   const after = (await f.run('inspect', '--view', 'full', '--project', directory)).document;
   assert.deepEqual(after, before, 'privacy controls never edit the project');
   const post = async (epoch, target) => {
-    const response = await fetch(project.url + project.api + '/telemetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_name: 'ui.click', target_id: target, region_id: 'studio', button: 'left', policyEpoch: epoch }) });
-    assert.equal(response.status, 200);
-    assert.equal((await response.json()).ok, true);
+    assert.equal((await api.post('/telemetry', { event_name: 'ui.click', target_id: target, region_id: 'studio', button: 'left', policyEpoch: epoch })).ok, true);
   };
   await post(initial.epoch, 'privacy.disabled-period');
   await flush(f);

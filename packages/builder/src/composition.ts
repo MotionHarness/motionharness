@@ -26,6 +26,42 @@ export function prebuiltHostImport(entry: string, path: string): string {
   const depth = entry.split("/").length - 1;
   return prebuiltHostPrefix + (depth ? "../".repeat(depth) : "./") + path;
 }
+export function prebuiltHostsPlugin() {
+  return {
+    name: "mh-prebuilt-hosts",
+    enforce: "pre" as const,
+    resolveId(id: string) { return id.startsWith(prebuiltHostPrefix) ? { id: id.slice(prebuiltHostPrefix.length), external: true } : undefined; },
+  };
+}
+export async function digestProjectSources(root: string, prefix: string): Promise<string> {
+  const hash = createHash("sha256");
+  if (prefix) hash.update(prefix);
+  async function walk(directory: string) {
+    for (const item of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (["node_modules", ".git", ".mh", ".tmp"].includes(item.name)) continue;
+      const file = join(directory, item.name);
+      if (item.isDirectory()) await walk(file);
+      else if (item.isFile() && item.name !== "document.json") {
+        const bytes = await readFile(file);
+        hash.update(JSON.stringify([importPath(relative(root, file)), bytes.length])); hash.update(bytes);
+      }
+    }
+  }
+  await walk(root);
+  return hash.digest("hex");
+}
+export async function collectCssFiles(root: string): Promise<string[]> {
+  const files: string[] = [];
+  async function walk(directory: string) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      else if (entry.name.endsWith(".css")) files.push(importPath(relative(root, path)));
+    }
+  }
+  await walk(root);
+  return files;
+}
 export async function buildReactComposition(options: {
   projectRoot: string; entry: string; directory: string; hostEntries: Record<string, string>; externalRuntime?: string[]; performance?: boolean;
   define?: Record<string, string>;
@@ -42,21 +78,7 @@ export async function buildReactComposition(options: {
   const program = ts.createProgram(parsed.fileNames, parsed.options);
   const diagnostics = [...parsed.errors, ...ts.getPreEmitDiagnostics(program)];
   if (diagnostics.length) throw new Error(await compositionDiagnostics(program, diagnostics, root));
-  const hash = createHash("sha256");
-  hash.update(`mh-perf:${performanceEnabled}\n`);
-  async function sourceDigest(directory: string) {
-    for (const item of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (["node_modules", ".git", ".mh", ".tmp"].includes(item.name)) continue;
-      const file = join(directory, item.name);
-      if (item.isDirectory()) await sourceDigest(file);
-      else if (item.isFile() && item.name !== "document.json") {
-        const bytes = await readFile(file);
-        hash.update(JSON.stringify([importPath(relative(root, file)), bytes.length])); hash.update(bytes);
-      }
-    }
-  }
-  await sourceDigest(root);
-  const buildId = hash.digest("hex");
+  const buildId = await digestProjectSources(root, `mh-perf:${performanceEnabled}\n`);
   const discovery = "\0mh:discovery";
   const assets = new Map<string, { reference: AssetReference; file: string; mime: string }>();
   const entries = Object.entries(options.hostEntries);
@@ -70,10 +92,7 @@ export async function buildReactComposition(options: {
     },
     configFile: false, root, base: "./", logLevel: "error", worker: { format: 'es' },
     resolve: { dedupe: ["react", "react-dom", "@motionharness/sdk", "three", "@react-three/fiber"] },
-    plugins: [{
-      name: "mh-prebuilt-hosts", enforce: "pre",
-      resolveId(id) { return id.startsWith(prebuiltHostPrefix) ? { id: id.slice(prebuiltHostPrefix.length), external: true } : undefined; },
-    }, {
+    plugins: [prebuiltHostsPlugin(), {
       name: "mh-original-imports", enforce: "pre",
       async load(id) {
         if (!/\.(png|jpe?g|webp|svg|gif|avif|woff2?|ttf|otf|mp4|webm|wav|mp3|m4a|aac)$/i.test(id)) return;
@@ -120,15 +139,7 @@ globalThis.__mhMount.catch(() => {});`;
     const missing = required.filter(name => !chunk.exports.includes(name));
     if (missing.length) throw new Error(`The project's ${module.specifier} does not export ${missing.join(", ")}, which the MotionHarness hosts need. Update ${module.specifier} to the version this toolchain supports.`);
   }
-  const allStyles: string[] = [];
-  async function collectStyles(directory: string) {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) await collectStyles(path);
-      else if (entry.name.endsWith(".css")) allStyles.push(relative(options.directory, path).replaceAll("\\", "/"));
-    }
-  }
-  await collectStyles(options.directory);
+  const allStyles = await collectCssFiles(options.directory);
   const chunkMap = new Map(chunks.filter((item): item is Extract<typeof item, { type: "chunk" }> => item.type === "chunk").map(chunk => [chunk.fileName, chunk]));
   const reachableCss = (entryFile: string): Set<string> => {
     const visited = new Set<string>(), css = new Set<string>(), queue = [entryFile];

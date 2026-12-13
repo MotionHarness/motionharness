@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {act,cleanup,fireEvent,render,waitFor,within} from '@testing-library/react';
+import {expect,it,vi} from 'vitest';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import {UiProvider} from '@motionharness/ui/provider';
 import {defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
@@ -50,8 +49,6 @@ function layerFixture(){
  ]});
  return {document,schema,instanceId};
 }
-beforeEach(()=>{vi.stubGlobal('ResizeObserver',class {observe(){}unobserve(){}disconnect(){}});vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId=1;pointerType='mouse';});Object.defineProperties(HTMLElement.prototype,{setPointerCapture:{value:vi.fn(),configurable:true,writable:true},releasePointerCapture:{value:vi.fn(),configurable:true,writable:true},hasPointerCapture:{value:()=>false,configurable:true,writable:true}});});
-afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();for(const key of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])delete (HTMLElement.prototype as unknown as Record<string,unknown>)[key];});
 
 it('removes deleted markers from interaction immediately and cancels their visual exit on undo or seek',()=>{
  vi.useFakeTimers();

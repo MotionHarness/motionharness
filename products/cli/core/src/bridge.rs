@@ -167,6 +167,20 @@ pub fn runtime_identity() -> Result<String> {
     Ok(files::hash(&serde_json::to_vec(&rows)?))
 }
 
+#[cfg(unix)]
+fn set_cloexec(fd: i32, enable: bool) -> std::io::Result<()> {
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    let next = if enable {
+        flags | libc::FD_CLOEXEC
+    } else {
+        flags & !libc::FD_CLOEXEC
+    };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFD, next) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 fn run_runner(package: &Path, operation: &str, project: Option<&Path>, input: Value, root: &Path, workspace: &Path, installation_lease: Option<&fs::File>) -> Result<Value> {
     let manifest = files::json(&package.join("bridge-manifest.json"))?;
     let runner = package.join("dist/runner.mjs");
@@ -193,11 +207,9 @@ fn run_runner(package: &Path, operation: &str, project: Option<&Path>, input: Va
         if let Some(lease_fd) = installation_fd { command.env("MH_BRIDGE_INSTALL_LEASE_FD", lease_fd.to_string()); }
         command.args(["--internal-process-guard", &fd.to_string()]).arg(&node);
         unsafe { command.pre_exec(move || {
-            let flags = libc::fcntl(fd, libc::F_GETFD);
-            if flags < 0 || libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 { return Err(std::io::Error::last_os_error()); }
+            set_cloexec(fd, false)?;
             if let Some(lease_fd) = installation_fd {
-                let flags = libc::fcntl(lease_fd, libc::F_GETFD);
-                if flags < 0 || libc::fcntl(lease_fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 { return Err(std::io::Error::last_os_error()); }
+                set_cloexec(lease_fd, false)?;
             }
             Ok(())
         }); }
@@ -413,8 +425,7 @@ pub fn run_worker(args: &[std::ffi::OsString]) -> Result<i32> {
     let actual = installation_lease.metadata()?;
     if !actual.is_file() || actual.dev() != expected.dev() || actual.ino() != expected.ino() { bail!("Bridge installation lease does not match its component"); }
     for fd in [installation_fd, ready_fd] {
-        let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
-        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 { return Err(std::io::Error::last_os_error().into()); }
+        set_cloexec(fd, true)?;
     }
     let record = installation(&config_root)?.context("Bridge component was uninstalled before worker startup")?;
     if fs::canonicalize(&component)? != package_path(&config_root, &record)? { bail!("Bridge worker component changed before startup"); }
@@ -428,8 +439,7 @@ pub fn run_worker(args: &[std::ffi::OsString]) -> Result<i32> {
         .stdin(Stdio::null()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
     unsafe { command.pre_exec(move || {
         for fd in [writer_fd, installation_fd, ready_fd] {
-            let flags = libc::fcntl(fd, libc::F_GETFD);
-            if flags < 0 || libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 { return Err(std::io::Error::last_os_error()); }
+            set_cloexec(fd, false)?;
         }
         Ok(())
     }); }

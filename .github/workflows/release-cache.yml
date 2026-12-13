@@ -93,7 +93,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
           node --input-type=module -e "import { normalizeRustSourceMtimes } from './products/cli/release/rust-env.mjs'; await normalizeRustSourceMtimes(process.cwd());"
-          pnpm exec turbo run build --filter=@motionharness/cli^... --filter=!@motionharness/renderer
+          pnpm exec turbo run build --filter=@motionharness/cli^...
       - name: Warm Linux Arm64 Playwright Chromium binary
         if: steps.playwright_cache.outputs.cache-hit != 'true'
         env:

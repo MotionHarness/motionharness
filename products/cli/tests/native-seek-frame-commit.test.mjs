@@ -2,26 +2,18 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {nativeFixture} from './native-harness.mjs';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
 
 test('Standard and Pro seek receipts wait for their own committed frame', {timeout:180000},async t=>{
   const f=await nativeFixture(t,'seek-frame-commit');
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
+  const {browser}=await openBrowserPage(t);
   for(const type of ['standard','pro']){
-    let session,project;
-    if(type==='standard'){
-      project=join(f.root,type);await f.run('new',project);
-      await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:type,runtimeVersion:1,entry:'src/scene.js',width:160,height:90,duration:2,fps:30}));
-      await writeFile(join(project,'src/scene.js'),`export default ({root})=>({async prepareFrame(t){if(t>0&&globalThis.__seekTest)await fetch('http://seek.test/gate');root.textContent=String(t);},dispose(){root.replaceChildren()}});`);
-      session=await f.run('open',project);
-    }else{
-      session=await f.project(type,`import {defineComponent,defineComposition,useFrame,useTime} from '@motionharness/sdk';
+    const session=type==='standard'
+      ? await f.standardProject(type,{config:{width:160,height:90,duration:2,fps:30},scene:`export default ({root})=>({async prepareFrame(t){if(t>0&&globalThis.__seekTest)await fetch('http://seek.test/gate');root.textContent=String(t);},dispose(){root.replaceChildren()}});`})
+      : await f.project(type,`import {defineComponent,defineComposition,useFrame,useTime} from '@motionharness/sdk';
         const Scene=defineComponent({id:'scene',parameters:{},component(){const time=useTime();useFrame(async()=>{if(time>0&&(globalThis as any).__seekTest)await fetch('http://seek.test/gate');},[time]);return <div>{time}</div>;}});
         export default defineComposition({id:'seek-commit',component:Scene,width:160,height:90,duration:2,fps:30});`);
-      project=session.directory;
-    }
+    const project=session.directory;
     const page=await browser.newPage();await page.addInitScript(()=>{globalThis.__seekTest=true;});
     let release,arrived;const gate=new Promise(resolve=>release=resolve),requested=new Promise(resolve=>arrived=resolve);
     await page.route('http://seek.test/gate',async route=>{arrived();await gate;await route.fulfill({body:'ready',headers:{'access-control-allow-origin':'*'}});});
@@ -46,21 +38,17 @@ test('Standard and Pro seek receipts wait for their own committed frame', {timeo
 
 test('Studio controls wait for the addressed view to load a prepared source update and pause survives invalid source', {timeout:180000},async t=>{
   const f=await nativeFixture(t,'control-source-ready');
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
+  const {browser}=await openBrowserPage(t);
   for(const kind of ['standard','pro']){
-    let project,session,file,source;
-    if(kind==='standard'){
-      project=join(f.root,kind);await f.run('new',project);
-      await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:160,height:90,duration:2,fps:30}));
-      file=join(project,'src/scene.js');source=`export default ({root})=>({prepareFrame(t){root.style.background='red';root.textContent=String(t)},dispose(){root.replaceChildren()}});`;
-      await writeFile(file,source);session=await f.run('open',project);
-    }else{
-      source=`import {defineComponent,defineComposition,useTime} from '@motionharness/sdk';const Scene=defineComponent({id:'scene',parameters:{},component(){return <div style={{background:'red'}}>{useTime()}</div>}});export default defineComposition({id:'control-ready',component:Scene,width:160,height:90,duration:2,fps:30});`;
-      session=await f.project(kind,source);project=session.directory;file=join(project,'src/project.tsx');
-    }
+    const source=kind==='standard'
+      ? `export default ({root})=>({prepareFrame(t){root.style.background='red';root.textContent=String(t)},dispose(){root.replaceChildren()}});`
+      : `import {defineComponent,defineComposition,useTime} from '@motionharness/sdk';const Scene=defineComponent({id:'scene',parameters:{},component(){return <div style={{background:'red'}}>{useTime()}</div>}});export default defineComposition({id:'control-ready',component:Scene,width:160,height:90,duration:2,fps:30});`;
+    const session=kind==='standard'
+      ? await f.standardProject(kind,{config:{width:160,height:90,duration:2,fps:30},scene:source})
+      : await f.project(kind,source);
+    const project=session.directory,file=join(project,kind==='standard'?'src/scene.js':'src/project.tsx');
     const page=await browser.newPage();await page.goto(session.url);await page.waitForSelector('[data-preview-current="true"]');
-    const api=new URL(`${session.url}${session.api}/state`);
-    const readState=async()=>{const response=await fetch(api);assert.equal(response.ok,true,`${response.status} while reading ${api}`);return response.json();};
+    const readState=sessionApi(session).state;
     const first=await readState();
     let releaseSlowRead,seenSlowRead;
     const slowGate=new Promise(resolve=>releaseSlowRead=resolve),slowRequested=new Promise(resolve=>seenSlowRead=resolve);

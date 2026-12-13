@@ -135,6 +135,18 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       throw new HubError('network_error');
     }
   }
+  const SUBMISSION_STATES = new Set<SubmissionState>(['uploading', 'processing', 'pending_review', 'published', 'rejected', 'failed', 'cancelled']);
+  async function fetchSubmissions(signal?: AbortSignal, extra: Record<string, unknown> = {}) {
+    const row = await get('hub/submissions', extra, signal, true);
+    return { row, items: list(row.items, record) };
+  }
+  const submissionHead = (entry: Record<string, unknown>) => ({
+    templateId: publicId(entry.templateId),
+    title: text(entry.title, 200),
+    templateVisibility: visibility(entry.templateVisibility),
+  });
+  const mutate = (action: string, payload: Record<string, unknown>, { signal, idempotencyKey }: MutationOptions) =>
+    get(action, { ...payload, idempotencyKey }, signal, true).then(() => {});
   return {
     async catalog({q, projectType, purpose, styles, sort, featured, cursor, limit, signal}) {
       const row = await get('hub/catalog', {query:q, projectType, purpose, styles:styles?.join(','), sort, featured:featured ? 'true' : undefined, cursor, limit:limit === undefined ? undefined : String(limit)}, signal);
@@ -191,15 +203,18 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       return bool((await get('hub/favorite', {templateId,saved}, signal, true)).saved);
     },
     async reviewReceipts({signal}) {
-      const row = await get('hub/submissions', {includeReviewReceipts: true}, signal, true);
+      const { row, items } = await fetchSubmissions(signal, { includeReviewReceipts: true });
       const read = new Set(list(row.readReviewIds ?? [], publicId));
       const draftIds = row.localDrafts == null ? {} : record(row.localDrafts);
-      return list(row.items, record).flatMap((entry): ReviewReceipt[] => {
+      return items.flatMap((entry): ReviewReceipt[] => {
         const state = entry.state;
         if (state !== 'published' && state !== 'rejected') return [];
         const submission = publicId(entry.id);
         return [{
-          id: submission, templateId: publicId(entry.templateId), title: text(entry.title, 200), state,
+          id: submission,
+          templateId: publicId(entry.templateId),
+          title: text(entry.title, 200),
+          state,
           reason: entry.reviewReason == null ? '' : text(entry.reviewReason, 4000),
           isPublic: state === 'published' && entry.currentVersionId != null,
           draftId: draftIds[submission] == null ? undefined : id(draftIds[submission]),
@@ -211,19 +226,14 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
       await get('hub/review-read', {id: submission}, undefined, true);
     },
     async submissions({signal}) {
-      const row = await get('hub/submissions', {}, signal, true);
-      return list(row.items, value => {
-        const entry = record(value);
-        return {templateId:publicId(entry.templateId), title:text(entry.title,200), versionNumber:count(entry.version), templateVisibility:visibility(entry.templateVisibility)};
-      });
+      const { items } = await fetchSubmissions(signal);
+      return items.map(entry => ({ ...submissionHead(entry), versionNumber: count(entry.version) }));
     },
     async mySubmissions({signal}) {
-      const states = new Set<SubmissionState>(['uploading', 'processing', 'pending_review', 'published', 'rejected', 'failed', 'cancelled']);
-      const row = await get('hub/submissions', {}, signal, true);
-      return list(row.items, (value): CreatorSubmission => {
-        const entry = record(value);
+      const { items } = await fetchSubmissions(signal);
+      return items.map((entry): CreatorSubmission => {
         const state = text(entry.state, 32) as SubmissionState;
-        if (!states.has(state)) return invalid();
+        if (!SUBMISSION_STATES.has(state)) return invalid();
         const projectType = entry.projectType == null ? null : entry.projectType === 'standard' || entry.projectType === 'pro' ? entry.projectType : invalid();
         const rawJob = entry.job == null ? null : record(entry.job);
         const job = rawJob ? {
@@ -234,9 +244,8 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
         } : null;
         return {
           id: publicId(entry.id),
-          templateId: publicId(entry.templateId),
+          ...submissionHead(entry),
           versionNumber: count(entry.version),
-          title: text(entry.title, 200),
           projectType,
           state,
           license: text(entry.license, 1000),
@@ -247,30 +256,17 @@ export function createStudioCommunityClient({request, scopeNow, site, apiOrigin}
           sourceSha256: entry.sourceSha256 == null ? null : digest(entry.sourceSha256),
           createdAt: count(entry.createdAt),
           currentVersionId: entry.currentVersionId == null ? null : publicId(entry.currentVersionId),
-          templateVisibility: visibility(entry.templateVisibility),
           withdrawnBy: entry.withdrawnBy === 'author' || entry.withdrawnBy === 'admin' ? entry.withdrawnBy : null,
           reviewReason: entry.reviewReason == null ? null : text(entry.reviewReason, 4000),
           job,
         };
       });
     },
-    async cancelSubmission(submissionId, {signal, idempotencyKey}) {
-      await get('hub/submission-cancel', {id: submissionId, idempotencyKey}, signal, true);
-    },
-    async retrySubmission(submissionId, {signal, idempotencyKey}) {
-      await get('hub/submission-retry', {id: submissionId, idempotencyKey}, signal, true);
-    },
-    async withdrawTemplate(templateId, {signal, idempotencyKey}) {
-      await get('hub/template-withdraw', {templateId, idempotencyKey}, signal, true);
-    },
-    async republishTemplate(templateId, {signal, idempotencyKey}) {
-      await get('hub/template-republish', {templateId, idempotencyKey}, signal, true);
-    },
-    async deleteTemplate(templateId, {signal, idempotencyKey}) {
-      await get('hub/template-delete', {templateId, idempotencyKey}, signal, true);
-    },
-    async deleteSubmission(submissionId, {signal, idempotencyKey}) {
-      await get('hub/submission-delete', {id: submissionId, idempotencyKey}, signal, true);
-    },
+    cancelSubmission: (submissionId, options) => mutate('hub/submission-cancel', { id: submissionId }, options),
+    retrySubmission: (submissionId, options) => mutate('hub/submission-retry', { id: submissionId }, options),
+    withdrawTemplate: (templateId, options) => mutate('hub/template-withdraw', { templateId }, options),
+    republishTemplate: (templateId, options) => mutate('hub/template-republish', { templateId }, options),
+    deleteTemplate: (templateId, options) => mutate('hub/template-delete', { templateId }, options),
+    deleteSubmission: (submissionId, options) => mutate('hub/submission-delete', { id: submissionId }, options),
   };
 }

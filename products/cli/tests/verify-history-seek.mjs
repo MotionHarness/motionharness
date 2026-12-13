@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
 import { createVerifier } from './verification-harness.mjs';
+import { openBrowserPage } from './native-harness.mjs';
 
 const root = resolve(process.argv[2] ?? '.tmp/history-seek-verification');
 await mkdir(root, { recursive: true });
@@ -36,10 +35,8 @@ try {
     ids.push(state.editHistory.at(-1).id);
   }
   const latestRevision = state.document.revision;
-  browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } }), errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.goto(session.url + '/?lang=en');
+  let page, errors;
+  ({ browser, page, errors } = await openBrowserPage(null, { viewport: { width: 1440, height: 1050 }, url: session.url + '/?lang=en' }));
   await page.getByRole('heading', { name: 'MotionHarness Studio', exact: true }).waitFor();
   await page.locator('[data-telemetry-id="dock.history"]').click();
   await page.getByRole('button', { name: `Undo to edit ${ids[0]}`, exact: true }).click();

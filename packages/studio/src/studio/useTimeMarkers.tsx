@@ -29,8 +29,8 @@ type Options = {
 };
 const noHiddenInstances:readonly string[]=[];
 const noPendingMarkers:NonNullable<Options['pendingMarkers']>=[];
-export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,contextKey, document, schema, composition, session, selected, locked, label, pause, seek, error, command,reveal,enabled=true,hiddenTimelineInstances=noHiddenInstances}:Options) {
-  const marker=useMarkerInteraction({document,buildId:session.read().buildId,contextKey:contextKey??document.rootInstanceId,
+export function useProMarkerInteraction({contextKey,document,schema,composition,session,selected,locked,label,pause,seek,error,command,reveal,enabled=true}:Omit<Options,'draft'|'pendingMarkers'|'open'|'hiddenTimelineInstances'>) {
+  return useMarkerInteraction({document,buildId:session.read().buildId,contextKey:contextKey??document.rootInstanceId,
     model:{list:document=>studioMarkerData(document,schema),
       update:(document,markers)=>editCompositionMarkers(document,schema,{operation:'upsert',markers,expectedRevision:document.revision}),
       drag:(document,selection,mode)=>createMarkerDragModel(document,schema,selection,composition,mode)},
@@ -38,6 +38,9 @@ export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,conte
     selected,locked,enabled,label,pause,seek,getTime:()=>session.read().playback.time,error,command,
     onCreate:(marker,location,at)=>{if(marker.intent?.kind==='pro-edit')return;const instanceId=markerLayerInstanceId(marker);if(instanceId&&document.instances[instanceId])reveal?.({instanceId,...(location.target?.kind==='parameter'?{parameter:location.target.parameter}:{})},at);},
   });
+}
+
+export function useTimeMarkerLanes(marker:ReturnType<typeof useProMarkerInteraction>,{draft,pendingMarkers=noPendingMarkers,open,contextKey,document,schema,session,locked,pause,seek,command,reveal,enabled=true,hiddenTimelineInstances=noHiddenInstances}:Pick<Options,'draft'|'pendingMarkers'|'open'|'contextKey'|'document'|'schema'|'session'|'locked'|'pause'|'seek'|'command'|'reveal'|'enabled'|'hiddenTimelineInstances'>) {
   const {displaySelection,showTimeline,selectMarker,showMarker,leaveMarker,drag,moving,markerCreation}=marker;
   const timeMarkers=useMemo(()=>pendingMarkers.length?[...marker.timeMarkers,...pendingMarkers.filter(item=>!document.timeMarkers?.[item.id])]:marker.timeMarkers,[marker.timeMarkers,pendingMarkers,document]);
   const displayMarkers=useMemo(()=>pendingMarkers.length?[...marker.displayMarkers,...pendingMarkers.filter(item=>!document.timeMarkers?.[item.id])]:marker.displayMarkers,[marker.displayMarkers,pendingMarkers,document]);
@@ -69,4 +72,8 @@ export function useTimeMarkers({draft,pendingMarkers=noPendingMarkers,open,conte
   const renderCompactMarkers=(view:TimelineGeometry)=>renderMarkers(compactMarkers,view,true);
   return {...marker,timeMarkers,displayMarkers,addFocusedMarker,renderMarkerLane,renderCompactMarkers,
     renderProjectMarkers:showTimeline&&(draft||timeMarkers.some(marker=>marker.start!==undefined))?(view:TimelineGeometry,visible?:ReadonlySet<string>)=>renderMarkerLane(view,undefined,visible):undefined};
+}
+
+export function useTimeMarkers(options:Options) {
+  return useTimeMarkerLanes(useProMarkerInteraction(options),options);
 }

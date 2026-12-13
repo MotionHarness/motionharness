@@ -5,9 +5,9 @@ const mocks=vi.hoisted(()=>({prepare:vi.fn()}));
 vi.mock('@motionharness/core/standard-preview',()=>({createStandardPreview:(_node:any,_base:any,state:any,callbacks:any)=>({
   setTarget(target:any){void mocks.prepare(target.time,()=>true).then((presented:boolean)=>{if(presented)callbacks.presented({...target,id:1,buildId:state.buildId,generation:state.generation});});},invalidate(){},dispose:async()=>{},
 })}));
-afterEach(()=>{window.dispatchEvent(new Event('pagehide'));vi.unstubAllGlobals();vi.useRealTimers();document.head.replaceChildren();document.body.replaceChildren();});
+afterEach(() => { window.dispatchEvent(new Event('pagehide')); document.head.replaceChildren(); document.body.replaceChildren(); });
 it.each(['commit','source-change'])('Standard seek waits for a committed frame: %s',async outcome=>{
-  vi.useFakeTimers();vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});vi.stubGlobal('requestAnimationFrame',()=>0);Object.defineProperty(navigator,'sendBeacon',{value:vi.fn(),configurable:true});
+  vi.useFakeTimers();vi.stubGlobal('requestAnimationFrame',()=>0);Object.defineProperty(navigator,'sendBeacon',{value:vi.fn(),configurable:true});
   document.head.innerHTML='<meta name="mh-api" content="/api"><meta name="mh-base" content="/base"><meta name="mh-client" content="test">';document.body.innerHTML='<div id="root"></div>';
   const config={version:3,projectType:'standard',runtimeVersion:1,entry:'scene.js',width:320,height:180,duration:4,fps:30} as const;
   const state={projectType:'standard',schema:config,buildId:'b',generation:'1',styles:[],sourceCurrent:true,document:{version:2,projectType:'standard',revision:1,settings:{width:320,height:180,duration:4,fps:30},audio:[]}};

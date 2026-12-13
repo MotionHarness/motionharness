@@ -3,10 +3,7 @@ import {test} from 'node:test';
 import {join} from 'node:path';
 import {mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {chromium} from 'playwright-core';
-import {PNG} from 'pngjs';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,readPng,sessionApi} from './native-harness.mjs';
 
 const control = (page, id) => page.locator(`[data-telemetry-id="${id}"]`);
 const screenshots = fileURLToPath(new URL('../../../.tmp/native-tests/standard-workspace-screenshots/', import.meta.url));
@@ -21,7 +18,7 @@ async function assertVisiblePlayhead(page) {
   const line=page.locator('.studio-standard-playhead'), rect=await line.boundingBox();
   const x=Math.round(rect.x+rect.width/2-bounds.x);
   const ink=await line.evaluate(node=>getComputedStyle(node).backgroundColor.match(/\d+/g).map(Number));
-  const pixels=PNG.sync.read(await ruler.screenshot({scale:'css'})), y=3;
+  const pixels=await readPng(await ruler.screenshot({scale:'css'})), y=3;
   let matches=0;
   for(let dx=-5;dx<=5;dx++) {
     const offset=(y*pixels.width+x+dx)*4;
@@ -39,23 +36,11 @@ async function projectMenu(page, item, group) {
 }
 
 async function workspace(t, name) {
-  const f = await nativeFixture(t, name), directory = join(f.root, 'project');
-  await f.run('new', directory);
-  const session = await f.run('open', directory);
-  const browser = await chromium.launch({executablePath:findBrowserExecutable(), headless:true});
-  t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width:1280, height:800}, locale:'zh-CN'});
-  const errors = [];
-  page.on('pageerror', error => errors.push(String(error)));
-  const request = async (path, body) => {
-    const response = await fetch(`${session.sessionUrl}/api/${path}`, body === undefined ? {} : {
-      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
-    });
-    const value = await response.json();
-    assert(response.ok, JSON.stringify(value));
-    return value;
-  };
-  await page.goto(session.url);
+  const f = await nativeFixture(t, name);
+  const session = await f.standardProject('project'), directory = session.directory;
+  const { page, errors } = await openBrowserPage(t, { viewport: { width: 1280, height: 800 }, locale: 'zh-CN', url: session.url });
+  const api = sessionApi(session);
+  const request = (path, body) => body === undefined ? api.get(`/${path}`) : api.post(`/${path}`, body);
   await page.locator('[data-studio-shell][data-mode="standard"]').waitFor();
   await page.locator('[data-preview-current="true"]').first().waitFor();
   return {f, page, request, errors, directory};
@@ -89,7 +74,7 @@ test('floating glass stays stable on marker hover and only blurs its backdrop', 
       return {x,y,width:40,height:4};
     },offsetY);
     const sample=async()=>{
-      const im=PNG.sync.read(await page.screenshot({clip,scale:'css'}));
+      const im=await readPng(await page.screenshot({clip,scale:'css'}));
       const row=Array.from({length:im.width},(_,x)=>im.data[(2*im.width+x)*4]);
       return {row,mean:row.reduce((sum,v)=>sum+v,0)/row.length,contrast:Math.max(...row)-Math.min(...row)};
     };
@@ -118,7 +103,7 @@ test('floating glass stays stable on marker hover and only blurs its backdrop', 
     return {x:x+4,y:y+6,width:40,height:4};
   });
   try {
-    const pixels=PNG.sync.read(await page.screenshot({clip,scale:'css'}));
+    const pixels=await readPng(await page.screenshot({clip,scale:'css'}));
     const row=Array.from({length:pixels.width},(_,x)=>pixels.data[(pixels.width+x)*4]);
     assert(Math.max(...row)-Math.min(...row)>200,'the dock must not blur floating controls into its backdrop');
   } finally {

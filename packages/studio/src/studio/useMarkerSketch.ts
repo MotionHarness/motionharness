@@ -1,4 +1,4 @@
-import {useCallback,useMemo,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {
  DEFAULT_SKETCH_STROKE_COLOR,
  DEFAULT_SKETCH_TEXT_COLOR,
@@ -49,10 +49,6 @@ const MAX_HISTORY = 80;
 const NOTES_BURST_MS = 450;
 const EMPTY_LIVE: MarkerSketchLiveState = {};
 const round = (v: number) => Math.round(v * 10) / 10;
-
-export function isDrawTool(tool: MarkerDrawTool): boolean {
- return tool !== 'pick';
-}
 
 function snapSegmentPoint(from: MarkerSketchPoint, to: MarkerSketchPoint, bounds: { width: number; height: number }): MarkerSketchPoint {
  const dx = to[0] - from[0];
@@ -745,4 +741,18 @@ export function holdSketchFrame(playhead: SketchPlayhead, sketch: { heldFrame():
   playhead.seek(held);
   void sketch.requestExit(() => { sketch.reset(); playhead.seek(time); });
  });
+}
+
+export function useHoldSketchFrame(
+ playhead: SketchPlayhead,
+ sketch: Pick<MarkerSketchController, 'heldFrame' | 'requestExit' | 'reset' | 'editingMarker' | 'tool'>,
+ deps: readonly unknown[],
+) {
+ const ref = useRef(sketch);
+ ref.current = sketch;
+ useEffect(() => holdSketchFrame(playhead, {
+  heldFrame: () => ref.current.heldFrame(),
+  requestExit: proceed => ref.current.requestExit(proceed),
+  reset: () => ref.current.reset(ref.current.editingMarker ? 'pick' : ref.current.tool),
+ }), deps);
 }

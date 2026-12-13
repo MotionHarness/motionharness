@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
-import { readFile, readdir, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { resolve, relative, join, dirname } from 'node:path';
 import { build, type Plugin } from 'vite';
 import { validateProjectConfig, type StandardConfig } from '@motionharness/project-format';
 import { importPath } from './host-path.js';
-import { prebuiltHostImport, prebuiltHostPrefix, type ReactCompositionBuild } from './composition.js';
+import { collectCssFiles, digestProjectSources, prebuiltHostImport, prebuiltHostsPlugin, type ReactCompositionBuild } from './composition.js';
 
 export async function buildStandardProject(options: {
   projectRoot: string; directory: string; config: StandardConfig;
@@ -15,22 +14,9 @@ export async function buildStandardProject(options: {
   prebuiltHosts?: boolean;
 }): Promise<ReactCompositionBuild & {standardAudioMutable:boolean}> {
   if (validateProjectConfig(options.config) !== 'standard') throw new Error('Expected a Standard project');
-  const root = resolve(options.projectRoot), hash = createHash('sha256');
+  const root = resolve(options.projectRoot);
   const diagnostics = options.performance ?? true;
-  if (diagnostics) hash.update('MH_PERF=1');
-  async function digest(directory: string) {
-    for (const item of (await readdir(directory, { withFileTypes: true })).sort((a,b) => a.name.localeCompare(b.name))) {
-      if (['node_modules', '.git', '.mh', '.tmp'].includes(item.name)) continue;
-      const path = join(directory, item.name);
-      if (item.isDirectory()) await digest(path);
-      else if (item.isFile() && item.name !== 'document.json') {
-        const bytes = await readFile(path);
-        hash.update(JSON.stringify([importPath(relative(root, path)), bytes.length])); hash.update(bytes);
-      }
-    }
-  }
-  await digest(root);
-  const buildId = hash.digest('hex');
+  const buildId = await digestProjectSources(root, diagnostics ? 'MH_PERF=1' : '');
   const sourceRoots = [root, await realpath(root).catch(() => root)];
   let standardAudioMutable=true;
   const configs=new Set(sourceRoots.map(base=>importPath(join(base,'mh.json')).toLowerCase()));
@@ -49,10 +35,7 @@ export async function buildStandardProject(options: {
       ...options.define,
       __MH_PERF__: String(diagnostics),
     },
-    plugins: [audioDependencies(),{
-      name: 'mh-prebuilt-hosts', enforce: 'pre',
-      resolveId(id) { return id.startsWith(prebuiltHostPrefix) ? { id: id.slice(prebuiltHostPrefix.length), external: true } : undefined; },
-    },{
+    plugins: [audioDependencies(), prebuiltHostsPlugin(), {
       name: 'mh-standard-host',
       resolveId(id) { if (id.startsWith('mh:standard:')) return `\0${id}`; },
       load(id) {
@@ -98,14 +81,6 @@ globalThis.__mhMount.catch(() => {});`;
           } } },
     },
   });
-  const styles: string[] = [];
-  async function collect(directory: string) {
-    for (const item of await readdir(directory, { withFileTypes: true })) {
-      const path = join(directory,item.name);
-      if (item.isDirectory()) await collect(path);
-      else if (item.name.endsWith('.css')) styles.push(importPath(relative(options.directory,path)));
-    }
-  }
-  await collect(options.directory);
+  const styles = await collectCssFiles(options.directory);
   return { buildId, directory: options.directory, styles: styles.sort(), assets: [], standardAudioMutable };
 }

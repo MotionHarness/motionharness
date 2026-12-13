@@ -1,5 +1,4 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { defineComponent, defineComposition, discoverComposition, field } from "@motionharness/sdk";
@@ -8,7 +7,7 @@ import { createCompositionDocument, evaluateInstanceValues } from "@motionharnes
 import { applyCompositionBatch, type CompositionOperation } from "@motionharness/core/composition-commands";
 import { EffectStackPanel } from "../src/components/effects/EffectStackPanel.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
-afterEach(()=>{cleanup();Reflect.deleteProperty(document,"elementFromPoint");});
+afterEach(() => { Reflect.deleteProperty(document,"elementFromPoint"); });
 it("pins drag order to the starting document and refuses a changed context",async()=>{
  const stack=[createEffect({type:"blur"},"a"),createEffect({type:"shadow"},"b")],edit=vi.fn(async()=>{});
  const props={label:"效果",assets:[],locked:false,stack,evaluated:stack,contextKey:"one",version:{expectedRevision:1,expectedBuildId:"build"},edit,preview:vi.fn()};

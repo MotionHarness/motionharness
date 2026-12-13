@@ -1,21 +1,14 @@
+mod common;
 use serde_json::{json, Value};
 use mh_edit_kernel::{commands, component, document, selection, undo};
 
 fn fixture() -> (Value, Value, String) {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../products/cli/tests/fixtures/domain-contract.json"
-    )).unwrap();
-    let mut schema = vectors["schema"].clone();
-    schema["settings"]["duration"] = json!(4);
-    let document = document::create(&schema, &json!({})).unwrap();
-    let root = document["rootInstanceId"].as_str().unwrap().to_owned();
-    (schema, document, root)
+    common::fixture_with_duration(4)
 }
 
 fn paste(document: &Value, schema: &Value, keyframes: Value, time: f64) -> anyhow::Result<Value> {
-    commands::apply(document, schema, "keyframes/selection", &json!({
-        "operation": "paste", "keyframes": keyframes, "time": time,
-        "expectedRevision": document["revision"]
+    common::try_apply(document, schema, "keyframes/selection", json!({
+        "operation": "paste", "keyframes": keyframes, "time": time
     }))
 }
 

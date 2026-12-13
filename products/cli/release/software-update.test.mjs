@@ -2,67 +2,39 @@ import { repository } from '../../../scripts/repository.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { compatible, coUpdateBridge, restoreBridge } from './software-update.mjs';
 import { PROGRESS_COPY, PROGRESS_PHASE_STEP, PROGRESS_STEPS, browserPortAllowed, compareVersions, isEligibleUpdate, normalizeChannel, progressPage, replaceInstallation, studioPreferences, studioTheme, treeHash } from './software-update.mjs';
+import { createMockNpmRegistry, execute, isolatedNpmEnv, packCliPackages, readJson, tempDir } from './test-helpers.mjs';
 
-const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 const workerSource = fileURLToPath(new URL('./software-update.mjs', import.meta.url));
 const entryName = '@motionharness/cli', platformId = `${process.platform}-${process.arch}`, platformName = `@motionharness/cli-${platformId}`;
 const supported = { skip: !['darwin-arm64', 'darwin-x64', 'linux-x64'].includes(platformId), timeout: 90000 };
-const json = async path => JSON.parse(await readFile(path, 'utf8'));
-function execute(program, args, env, cwd) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] }); let stdout = '', stderr = '';
-    child.stdout.on('data', bytes => stdout += bytes); child.stderr.on('data', bytes => stderr += bytes);
-    child.once('error', reject); child.once('close', code => code === 0 ? resolve(stdout.trim()) : reject(new Error(`Subprocess failed (${code}): ${stderr}`)));
-  });
-}
+const json = readJson;
 async function waitFor(read, predicate, timeout = 20000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) { const value = await read().catch(() => undefined); if (value && predicate(value)) return value; await new Promise(resolve => setTimeout(resolve, 50)); }
   throw new Error('Timed out waiting for update state');
 }
 async function fixture(t) {
-  const base = join(workspace, '.tmp/software-update-tests'); await mkdir(base, { recursive: true });
-  const directory = await mkdtemp(join(base, 'npm-'));
-  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const directory = await tempDir(t, 'software-update-tests', 'npm-');
   const prefix = join(directory, 'prefix with spaces'), updates = join(directory, 'updates');
-  await mkdir(updates); await writeFile(join(directory, 'npmrc'), '');
-  const packages = new Map(), requests = [];
-  const server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname); requests.push(path);
-    for (const [name, versions] of packages) {
-      for (const item of versions) if (path === '/' + item.filename) { res.end(item.bytes); return; }
-      if (path === '/' + name) {
-        res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ name, 'dist-tags': { latest: versions.at(-1).manifest.version }, versions: Object.fromEntries(versions.map(item => [item.manifest.version, { ...item.manifest,
-          dist: { tarball: `http://127.0.0.1:${server.address().port}/${item.filename}`, integrity: item.integrity } }])) })); return;
-      }
-    }
-    res.writeHead(404).end('{}');
-  });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
-  const env = { ...process.env, CI: 'true', npm_config_prefix: prefix, npm_config_cache: join(directory, 'cache'),
-    npm_config_registry: `http://127.0.0.1:${server.address().port}/`, npm_config_userconfig: join(directory, 'npmrc'), npm_config_globalconfig: join(directory, 'global-npmrc'),
-    MH_TELEMETRY_ENDPOINT: '', TMPDIR: directory };
-  for (const name of Object.keys(env)) if (/^NPM_CONFIG_/i.test(name) && name !== name.toLowerCase()) delete env[name];
+  await mkdir(updates);
+  const { url, packages, requests } = await createMockNpmRegistry(t);
+  const env = await isolatedNpmEnv(directory, { prefix, registryUrl: url, extra: { TMPDIR: directory } });
   const run = (program, args, cwd = directory) => execute(program, args, env, cwd);
-  for (const version of ['1.0.0', '1.1.0']) for (const name of [entryName, platformName]) {
-    const folder = join(directory, name.replaceAll('/', '-') + version); await mkdir(join(folder, 'bin'), { recursive: true });
-    const manifest = { name, version, type: 'module', ...(name === entryName ? { engines: { node: '>=22.15.0' }, bin: { mh: 'bin/mh' }, optionalDependencies: { [platformName]: version } } : { os: [process.platform], cpu: [process.arch] }) };
-    await writeFile(join(folder, 'package.json'), JSON.stringify(manifest));
-    if (name === entryName) {
-      for (const [source, target] of [['npm-entry.mjs', 'mh'], ['npm-launcher.mjs', 'npm-resolve.mjs'], ['windows-update.mjs', 'windows-update.mjs']]) await cp(new URL(source, import.meta.url), join(folder, 'bin', target));
-    } else {
+  await packCliPackages({
+    root: directory,
+    versions: ['1.0.0', '1.1.0'],
+    packages,
+    run,
+    writeBinary: async (folder, version) => {
       await writeFile(join(folder, 'bin/MotionHarness'), `#!/usr/bin/env node
 const version=${JSON.stringify(version)};
 const args=process.argv.slice(2);
@@ -80,13 +52,8 @@ else if(args[0]==='open'&&args[1]!=='--help'&&process.env.MH_NO_BROWSER!=='1')pr
 else if(args[0]==='open')console.log(JSON.stringify({url:process.env.MH_UPDATE_TEST_REOPEN_URL,api:'/api'}));
 else process.exitCode=1;
 `, { mode: 0o755 });
-    }
-    await chmod(join(folder, name === entryName ? 'bin/mh' : 'bin/MotionHarness'), 0o755);
-    const [packed] = JSON.parse(await run('npm', ['pack', '--json', '--ignore-scripts', folder, '--pack-destination', directory]));
-    const bytes = await readFile(join(directory, packed.filename));
-    const item = { manifest, filename: packed.filename, bytes, integrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64') };
-    packages.set(name, [...packages.get(name) ?? [], item]);
-  }
+    },
+  });
   await run('npm', ['install', '--global', `${entryName}@1.0.0`, '--ignore-scripts', '--include=optional', '--no-audit', '--no-fund']);
   const entry = join(prefix, 'lib/node_modules', entryName), packageJson = join(entry, 'package.json');
   const worker = join(directory, 'standalone-worker.mjs');
@@ -323,14 +290,15 @@ test('failed new executable startup restores the previous version and reopens sa
 test('automatic installation completes without a browser when all project sessions are closed', supported, async t => runHandoff(t, { automatic: true }));
 
 test('a copied standalone update worker loads without any source-tree modules', async t => {
-  const base = join(workspace, '.tmp/software-update-isolation');
-  await mkdir(base, { recursive: true });
-  const directory = await mkdtemp(join(base, 'worker-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await tempDir(t, 'software-update-isolation', 'worker-');
   const worker = join(directory, 'a/b/c/worker.mjs');
   await mkdir(dirname(worker), { recursive: true });
-  await writeFile(worker, (await readFile(workerSource, 'utf8')).replace("'__MH_RELEASE_REPOSITORY__'", JSON.stringify(repository)));
-  const result = await execute(process.execPath, ['--input-type=module', '-e', `const worker = await import(${JSON.stringify(pathToFileURL(worker).href)}); if(worker.compareVersions('1.1.0','1.0.0') !== 1) throw new Error('standalone worker did not load');`], process.env, directory);
+  const { createNetworkBall } = await import('../../../packages/ui/src/lib/network-ball.js');
+  const compiledWorker = (await readFile(workerSource, 'utf8'))
+    .replace("'__MH_RELEASE_REPOSITORY__'", JSON.stringify(repository))
+    .replace("'__MH_NETWORK_BALL__'", JSON.stringify(createNetworkBall.toString()));
+  await writeFile(worker, compiledWorker);
+  const result = await execute(process.execPath, ['--input-type=module', '-e', `const worker = await import(${JSON.stringify(pathToFileURL(worker).href)}); if(worker.compareVersions('1.1.0','1.0.0') !== 1 || !worker.progressPage('a'.repeat(64),'tab').includes('function createNetworkBall(')) throw new Error('standalone worker did not load');`], process.env, directory);
   assert.equal(result, '');
 });
 

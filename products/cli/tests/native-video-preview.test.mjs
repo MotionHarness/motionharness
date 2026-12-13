@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { access, copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { PNG } from 'pngjs';
-import { execute, nativeFixture } from './native-harness.mjs';
+import { execute, nativeBinary, nativeFixture, readPng, readPngPixel } from './native-harness.mjs';
 
 test('optional saved-media playback completes silently without touching a Studio or changing the file', {timeout:90000}, async t=>{
  const f=await nativeFixture(t,'file-playback');
@@ -39,8 +37,7 @@ test('cancelling a running file playback closes its isolated browser and preserv
   const f=await nativeFixture(t,'file-playback-cancel'),file=join(f.root,'long.wav'),project=join(f.root,'inspection');
   await execute(process.env.MH_FFMPEG??'ffmpeg',['-v','error','-nostdin','-f','lavfi','-i','sine=duration=20','-c:a','pcm_s16le',file],f.env,f.root);
   const original=await readFile(file),scratch=join(project,'.tmp/previews');
-  const binary=process.env.MH_NATIVE_TEST_BINARY||fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
-  const child=spawn(binary,['preview','--file',file,'--check-playback','--project',project],{env:f.env,stdio:['ignore','pipe','pipe']});
+  const child=spawn(nativeBinary,['preview','--file',file,'--check-playback','--project',project],{env:f.env,stdio:['ignore','pipe','pipe']});
   let stderr='';child.stderr.on('data',chunk=>stderr+=chunk);child.stdout.resume();
   const done=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',(code,signal)=>resolve({code,signal}));});
   t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await done.catch(()=>{});});
@@ -146,7 +143,7 @@ test('saved-video preview reads the encoded file without opening a project', { t
   for (const rotation of rotated) {
     const output = join(f.root, `rotated-${rotation.angle}.png`);
     const image = await f.run('preview', '--file', rotation.file, '--time', '0.2', '--output', output, '--project', project);
-    const decoded = PNG.sync.read(await readFile(output));
+    const decoded = await readPng(output);
     assert.equal(image.width, rotation.width); assert.equal(image.height, rotation.height);
     assert.equal(decoded.width, image.width); assert.equal(decoded.height, image.height);
   }
@@ -159,11 +156,11 @@ test('saved-video preview reads the encoded file without opening a project', { t
   };
   const rotationBatch = await manifestOf(await f.run('preview', '--file', rotated[0].file, '--times', '[0.2,1.2]', '--contact-sheet', '--project', project));
   for (const frame of rotationBatch.frames) {
-    const decoded = PNG.sync.read(await readFile(frame.output));
+    const decoded = await readPng(frame.output);
     assert.equal(frame.width, decoded.width); assert.equal(frame.height, decoded.height);
     assert.equal(frame.width, 48); assert.equal(frame.height, 64);
   }
-  const rotatedSheet = PNG.sync.read(await readFile(rotationBatch.contactSheet.output));
+  const rotatedSheet = await readPng(rotationBatch.contactSheet.output);
   assert.equal(rotationBatch.contactSheet.width, rotatedSheet.width);
   assert.equal(rotationBatch.contactSheet.height, rotatedSheet.height);
 
@@ -176,15 +173,11 @@ test('saved-video preview reads the encoded file without opening a project', { t
   const receipt = await manifestOf(brief);
   assert.deepEqual(receipt.requestedTimes, [1.2, 0.2, 1.2]);
   assert.equal(receipt.manifest, join(directory, 'manifest.json'));
-  const pixel = async file => {
-    const image = PNG.sync.read(await readFile(file));
-    return [...image.data.subarray((10 * image.width + 10) * 4, (10 * image.width + 10) * 4 + 3)];
-  };
-  assert((await pixel(single))[0] > 240);
-  assert((await pixel(receipt.frames[0].output))[2] > 240);
-  assert((await pixel(receipt.frames[1].output))[0] > 240);
+  assert((await readPngPixel(single, 10, 10))[0] > 240);
+  assert((await readPngPixel(receipt.frames[0].output, 10, 10))[2] > 240);
+  assert((await readPngPixel(receipt.frames[1].output, 10, 10))[0] > 240);
   assert.deepEqual(await readFile(receipt.frames[0].output), await readFile(receipt.frames[2].output));
-  const sheet = PNG.sync.read(await readFile(receipt.contactSheet.output));
+  const sheet = await readPng(receipt.contactSheet.output);
   assert.equal(sheet.width, 960); assert.equal(sheet.height, 784);
   let dark = 0;
   for (let y = 0; y < 32; y++) for (let x = 0; x < 120; x++) {
@@ -193,7 +186,7 @@ test('saved-video preview reads the encoded file without opening a project', { t
   }
   assert(dark > 20);
   const singleSheet = await manifestOf(await preview('--times', '[0.2]', '--contact-sheet'));
-  assert.equal(PNG.sync.read(await readFile(singleSheet.contactSheet.output)).width, 480);
+  assert.equal((await readPng(singleSheet.contactSheet.output)).width, 480);
 
   const partial = join(f.root, 'partial');
   await assert.rejects(preview('--times', '[0.2,1.99]', '--contact-sheet', '--output-dir', partial), /No decoded video frame/);

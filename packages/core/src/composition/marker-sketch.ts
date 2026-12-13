@@ -221,11 +221,6 @@ export function hitTestSketchItem(item: MarkerSketchItem, x: number, y: number, 
  return x >= item.x - pad && x <= item.x + box.width + pad && y >= item.y - pad && y <= item.y + box.height + pad;
 }
 
-export function sketchTexts(sketch?: MarkerSketch): string[] {
- if (!sketch?.items.length) return [];
- return sketch.items.flatMap(item => item.kind === 'text' ? [item.text] : []);
-}
-
 export function sketchPointCount(sketch?: MarkerSketch): number {
  if (!sketch?.items.length) return 0;
  let total = 0;
@@ -258,19 +253,23 @@ export function drawMarkerOverlay(
  },
 ): void {
  const ratio = width > 0 ? canvasWidth / width : 1;
+ const applyStroke = (colorValue: string, strokeWidth: number, fill = false) => {
+  const lw = Math.max(1.25, strokeWidth * ratio);
+  context.strokeStyle = colorValue;
+  if (fill) context.fillStyle = colorValue;
+  context.lineWidth = lw;
+  context.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  context.shadowBlur = Math.max(2, lw * 0.6);
+  context.shadowOffsetY = Math.max(0.5, lw * 0.15);
+  return lw;
+ };
  if (sketch?.items.length) {
   for (const item of sketch.items) {
    context.save();
    context.lineCap = 'round';
    context.lineJoin = 'round';
    if (item.kind === 'pen') {
-    const lw = Math.max(1.25, item.strokeWidth * ratio);
-    context.strokeStyle = item.color;
-    context.fillStyle = item.color;
-    context.lineWidth = lw;
-    context.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    context.shadowBlur = Math.max(2, lw * 0.6);
-    context.shadowOffsetY = Math.max(0.5, lw * 0.15);
+    const lw = applyStroke(item.color, item.strokeWidth, true);
     if (item.points.length === 1) {
      context.beginPath();
      context.arc(item.points[0][0] * ratio, item.points[0][1] * ratio, lw / 2, 0, Math.PI * 2);
@@ -288,29 +287,16 @@ export function drawMarkerOverlay(
      context.stroke();
     }
    } else if (item.kind === 'line') {
-    const lw = Math.max(1.25, item.strokeWidth * ratio);
-    const fx = item.from[0] * ratio, fy = item.from[1] * ratio;
-    const tx = item.to[0] * ratio, ty = item.to[1] * ratio;
-    context.strokeStyle = item.color;
-    context.lineWidth = lw;
-    context.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    context.shadowBlur = Math.max(2, lw * 0.6);
-    context.shadowOffsetY = Math.max(0.5, lw * 0.15);
+    applyStroke(item.color, item.strokeWidth);
     context.beginPath();
-    context.moveTo(fx, fy);
-    context.lineTo(tx, ty);
+    context.moveTo(item.from[0] * ratio, item.from[1] * ratio);
+    context.lineTo(item.to[0] * ratio, item.to[1] * ratio);
     context.stroke();
    } else if (item.kind === 'arrow') {
-    const lw = Math.max(1.25, item.strokeWidth * ratio);
+    const lw = applyStroke(item.color, item.strokeWidth, true);
     const from: MarkerSketchPoint = [item.from[0] * ratio, item.from[1] * ratio];
     const to: MarkerSketchPoint = [item.to[0] * ratio, item.to[1] * ratio];
     const head = arrowHeadGeometry(from, to, lw);
-    context.strokeStyle = item.color;
-    context.fillStyle = item.color;
-    context.lineWidth = lw;
-    context.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    context.shadowBlur = Math.max(2, lw * 0.6);
-    context.shadowOffsetY = Math.max(0.5, lw * 0.15);
     if (head.len > 1) {
      context.beginPath();
      context.moveTo(from[0], from[1]);
@@ -324,12 +310,7 @@ export function drawMarkerOverlay(
      context.fill();
     }
    } else if (item.kind === 'rect') {
-    const lw = Math.max(1.25, item.strokeWidth * ratio);
-    context.strokeStyle = item.color;
-    context.lineWidth = lw;
-    context.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    context.shadowBlur = Math.max(2, lw * 0.6);
-    context.shadowOffsetY = Math.max(0.5, lw * 0.15);
+    applyStroke(item.color, item.strokeWidth);
     const rx = item.x * ratio, ry = item.y * ratio, rw = item.width * ratio, rh = item.height * ratio;
     const radius = Math.min(8 * ratio, rw / 4, rh / 4);
     context.beginPath();
@@ -337,22 +318,9 @@ export function drawMarkerOverlay(
     else context.rect(rx, ry, rw, rh);
     context.stroke();
    } else if (item.kind === 'ellipse') {
-    const lw = Math.max(1.25, item.strokeWidth * ratio);
-    context.strokeStyle = item.color;
-    context.lineWidth = lw;
-    context.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    context.shadowBlur = Math.max(2, lw * 0.6);
-    context.shadowOffsetY = Math.max(0.5, lw * 0.15);
+    applyStroke(item.color, item.strokeWidth);
     context.beginPath();
-    context.ellipse(
-     (item.x + item.width / 2) * ratio,
-     (item.y + item.height / 2) * ratio,
-     Math.max(0.5, (item.width / 2) * ratio),
-     Math.max(0.5, (item.height / 2) * ratio),
-     0,
-     0,
-     Math.PI * 2,
-    );
+    context.ellipse((item.x + item.width / 2) * ratio, (item.y + item.height / 2) * ratio, Math.max(0.5, (item.width / 2) * ratio), Math.max(0.5, (item.height / 2) * ratio), 0, 0, Math.PI * 2);
     context.stroke();
    } else if (item.kind === 'text') {
     const fontSize = Math.max(10, item.fontSize * ratio);

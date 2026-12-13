@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import { useRef, useState } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { useViewportGestures } from "../src/studio/useViewportGestures.js";
 import { createViewportGestures } from '../src/studio/viewport-gestures.js';
 import { domWorkScene } from '../src/studio/work-scene-dom.js';
@@ -9,10 +8,6 @@ import {
   applyViewportOperation,
   type ViewportOperation,
 } from "../src/studio/viewport.js";
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
 function Fixture({ changed }: { changed(operation: ViewportOperation): void }) {
   const stage = useRef<HTMLDivElement>(null),
     [viewport, setViewport] = useState({ x: 0, y: 0, scale: 1 });
@@ -91,8 +86,7 @@ it('Cmd+wheel uses the same zoom and line units as Ctrl+wheel',()=>{
 });
 
 it('leaves scrolling and pinching over the whole note to its own controls',()=>{
- vi.stubGlobal('PointerEvent',class extends MouseEvent {pointerId=1;});
- const changed=vi.fn();render(<Fixture changed={changed}/>);const note=screen.getByTestId('note-background');
+  const changed=vi.fn();render(<Fixture changed={changed}/>);const note=screen.getByTestId('note-background');
  expect(fireEvent.wheel(note,{deltaX:40,deltaY:80})).toBe(true);
  expect(fireEvent.wheel(note,{ctrlKey:true,deltaY:-80})).toBe(true);
  expect(fireEvent(note,new Event('gesturestart',{bubbles:true,cancelable:true}))).toBe(true);

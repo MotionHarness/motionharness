@@ -3,12 +3,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use tokio::sync::oneshot;
 
-pub fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
-}
+pub use mh_edit_kernel::now;
 pub async fn wait_for_browser(studios: &tokio::sync::Mutex<Studios>, cancel: &tokio_util::sync::CancellationToken, url: &str, timeout: std::time::Duration) -> Result<Value> {
     let wait = async {
         loop {
@@ -501,6 +496,24 @@ impl Studios {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::attachment;
+
+    fn report_ok(studios: &mut Studios, payload: &Value, at: u64) -> Result<Value> {
+        studios.report(payload, at, |_, _| Ok(()))
+    }
+    fn control_ok(
+        studios: &mut Studios,
+        payload: &Value,
+        at: u64,
+    ) -> Result<(String, String, oneshot::Receiver<std::result::Result<Value, String>>)> {
+        studios.control(payload, at, |_, _| Ok(()))
+    }
+    fn register_ready(studios: &mut Studios, id: &str, at: u64, revision: u64) -> Result<()> {
+        studios.register(id, at)?;
+        report_ok(studios, &json!({"clientId": id, "state": {"revision": revision}}), at + 1)?;
+        Ok(())
+    }
+
     #[test]
     fn work_conditions_keep_all_three_fields_and_the_view_revision_separate() -> Result<()> {
         let project = json!({"buildId":"source", "generation":"2", "document":{"revision":7}});
@@ -524,9 +537,9 @@ mod tests {
     async fn successful_ack_must_still_match_the_current_work() -> Result<()> {
         let mut studios = Studios::default();
         studios.register("tab", 1)?;
-        studios.report(&json!({"clientId":"tab","state":{"revision":1,"buildId":"old","generation":"1","documentRevision":0}}), 2, |_, _| Ok(()))?;
-        let (_, id, done) = studios.control(&json!({"operation":{"type":"playback"},"expectedBuildId":"old","expectedGeneration":"1"}),3,|_,_|Ok(()))?;
-        studios.report(&json!({"clientId":"tab","state":{"revision":2,"buildId":"new","generation":"2","documentRevision":0},"ack":{"id":id}}),4,|_,_|bail!("Work changed before acknowledgement"))?;
+        report_ok(&mut studios, &json!({"clientId":"tab","state":{"revision":1,"buildId":"old","generation":"1","documentRevision":0}}), 2)?;
+        let (_, id, done) = control_ok(&mut studios, &json!({"operation":{"type":"playback"},"expectedBuildId":"old","expectedGeneration":"1"}), 3)?;
+        studios.report(&json!({"clientId":"tab","state":{"revision":2,"buildId":"new","generation":"2","documentRevision":0},"ack":{"id":id}}), 4, |_, _| bail!("Work changed before acknowledgement"))?;
         assert_eq!(done.await?.unwrap_err(), "Work changed before acknowledgement");
         studios.assert_idle()?;
         Ok(())
@@ -535,10 +548,10 @@ mod tests {
     fn control_admission_requires_view_generation_and_document_to_follow_prepared_work() -> Result<()> {
         let mut studios = Studios::default();
         studios.register("tab", 1)?;
-        studios.report(&json!({"clientId":"tab","state":{"revision":1,"buildId":"same","generation":"1","documentRevision":0}}),2,|_,_|Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"tab","state":{"revision":1,"buildId":"same","generation":"1","documentRevision":0}}), 2)?;
         let prepared=json!({"buildId":"same","generation":"2","document":{"revision":0}});
         assert!(!studios.ready_for_work("tab",&prepared)?);
-        studios.report(&json!({"clientId":"tab","state":{"revision":2,"buildId":"same","generation":"2","documentRevision":0}}),3,|_,_|Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"tab","state":{"revision":2,"buildId":"same","generation":"2","documentRevision":0}}), 3)?;
         assert!(studios.ready_for_work("tab",&prepared)?);
         assert!(!studios.ready_for_work("tab",&json!({"buildId":"same","generation":"2","document":{"revision":1}}))?);
         Ok(())
@@ -547,10 +560,10 @@ mod tests {
     async fn timeout_diagnostics_distinguish_delivery_and_browser_progress() -> Result<()> {
         let mut studios = Studios::default();
         studios.register("tab", 1)?;
-        studios.report(&json!({"clientId":"tab","state":{"revision":1,"buildId":"b","generation":"2","playback":{"time":1}}}),2,|_,_|Ok(()))?;
-        let (_,id,done)=studios.control(&json!({"operation":{"type":"playback"}}),3,|_,_|Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"tab","state":{"revision":1,"buildId":"b","generation":"2","playback":{"time":1}}}), 2)?;
+        let (_,id,done)=control_ok(&mut studios, &json!({"operation":{"type":"playback"}}), 3)?;
         assert_eq!(studios.diagnostics("tab",4)["delivered"],false);
-        studios.report(&json!({"clientId":"tab","state":{"revision":2,"buildId":"b","generation":"2","playback":{"time":1}},"visibility":"hidden","control":{"id":id,"phase":"waiting-frame"}}),5,|_,_|Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"tab","state":{"revision":2,"buildId":"b","generation":"2","playback":{"time":1}},"visibility":"hidden","control":{"id":id,"phase":"waiting-frame"}}), 5)?;
         let details=studios.diagnostics("tab",8);
         assert_eq!(details["phase"],"waiting-frame");assert_eq!(details["visibility"],"hidden");assert_eq!(details["delivered"],true);assert_eq!(details["heartbeatAgeMs"],3);
         let error=studios.timeout("tab",&id);
@@ -564,7 +577,7 @@ mod tests {
         let cancel = tokio_util::sync::CancellationToken::new();
         let url = "http://127.0.0.1/studio/";
         studios.lock().await.register_capture("capture", now())?;
-        studios.lock().await.report(&json!({"clientId":"capture","state":{"revision":0}}), now(), |_, _| Ok(()))?;
+        report_ok(&mut *studios.lock().await, &json!({"clientId":"capture","state":{"revision":0}}), now())?;
         let error = wait_for_browser(&studios, &cancel, url, std::time::Duration::from_millis(10)).await.unwrap_err();
         assert!(error.to_string().contains(url));
         assert!(error.to_string().contains("no controllable Studio"));
@@ -572,7 +585,7 @@ mod tests {
         studios.lock().await.register("work", now())?;
         let report = async {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            studios.lock().await.report(&json!({"clientId":"work","state":{"revision":0}}), now(), |_, _| Ok(()))
+            report_ok(&mut *studios.lock().await, &json!({"clientId":"work","state":{"revision":0}}), now())
         };
         let (ready, reported) = tokio::join!(wait_for_browser(&studios, &cancel, url, std::time::Duration::from_secs(1)), report);
         reported?;
@@ -585,7 +598,7 @@ mod tests {
     fn browser_open_reuses_interactive_pages_and_preserves_ambiguity() -> Result<()> {
         let mut studios = Studios::default();
         studios.register_capture("capture", 1)?;
-        studios.report(&json!({"clientId":"capture","state":{"revision":0}}), 2, |_, _| Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"capture","state":{"revision":0}}), 2)?;
         assert_eq!(studios.request_browser(3)?["status"], "opened");
         assert_eq!(studios.request_browser(4)?["status"], "opening");
         studios.browser_open_failed(3);
@@ -593,7 +606,7 @@ mod tests {
         assert_eq!(studios.request_browser(30_005)?["status"], "opened");
         studios.register("work", 30_006)?;
         assert_eq!(studios.request_browser(30_007)?["status"], "opening");
-        studios.report(&json!({"clientId":"work","state":{"revision":0}}), 30_008, |_, _| Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"work","state":{"revision":0}}), 30_008)?;
         assert_eq!(studios.request_browser(30_009)?, json!({"status":"reused","clientId":"work","visibility":null}));
         studios.register("second", 30_010)?;
         assert_eq!(studios.request_browser(30_011)?["status"], "multiple");
@@ -601,8 +614,7 @@ mod tests {
         assert_eq!(studios.request_browser(30_012)?["status"], "reused");
         studios.release("work");
         assert_eq!(studios.request_browser(30_013)?["status"], "opened");
-        studios.register("reopened", 30_014)?;
-        studios.report(&json!({"clientId":"reopened","state":{"revision":0}}), 30_015, |_, _| Ok(()))?;
+        register_ready(&mut studios, "reopened", 30_014, 0)?;
         studios.release("reopened");
         assert_eq!(studios.request_browser(30_016)?["status"], "opened", "a connected then closed page clears the launch reservation");
         Ok(())
@@ -611,61 +623,59 @@ mod tests {
     fn capture_reattachment_does_not_become_an_implicit_control_target() -> Result<()> {
         let mut studios = Studios::default();
         studios.register_capture("capture", 1)?;
-        let attachment = json!({"clientId":"capture","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
-        studios.attach(&attachment, 2)?;
-        studios.report(&json!({"clientId":"capture","attachmentId":attachment["attachmentId"],"state":{"revision":0}}), 3, |_, _| Ok(()))?;
+        let attached = attachment("capture", 1);
+        studios.attach(&attached, 2)?;
+        report_ok(&mut studios, &json!({"clientId":"capture","attachmentId":attached["attachmentId"],"state":{"revision":0}}), 3)?;
         let input = json!({"operation":{"type":"playback"}});
-        assert!(studios.control(&input, 4, |_, _| Ok(())).is_err());
-        studios.register("work", 4)?;
-        studios.report(&json!({"clientId":"work","state":{"revision":0}}), 5, |_, _| Ok(()))?;
-        assert_eq!(studios.control(&input, 6, |_, _| Ok(()))?.0, "work");
+        assert!(control_ok(&mut studios, &input, 4).is_err());
+        register_ready(&mut studios, "work", 4, 0)?;
+        assert_eq!(control_ok(&mut studios, &input, 6)?.0, "work");
         let explicit = json!({"clientId":"capture","operation":{"type":"playback"}});
-        assert_eq!(studios.control(&explicit, 7, |_, _| Ok(()))?.0, "capture");
+        assert_eq!(control_ok(&mut studios, &explicit, 7)?.0, "capture");
         Ok(())
     }
     #[test]
     fn software_update_resumption_survives_suspension_expiry_and_reattachment() -> Result<()> {
         let mut studios = Studios::default();
-        let mut attachment = json!({"clientId":"sleeping","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
-        studios.attach(&attachment, 1)?;
-        studios.report(&json!({"clientId":"sleeping","attachmentId":attachment["attachmentId"],"state":{"revision":0,"locked":true}}), 2, |_, _| Ok(()))?;
+        let attached = attachment("sleeping", 1);
+        studios.attach(&attached, 1)?;
+        report_ok(&mut studios, &json!({"clientId":"sleeping","attachmentId":attached["attachmentId"],"state":{"revision":0,"locked":true}}), 2)?;
         studios.resume_software_update();
         assert_eq!(studios.list(30000)?[0]["connected"], false);
-        let report = json!({"clientId":"sleeping","attachmentId":attachment["attachmentId"],"state":{"revision":0,"locked":true}});
+        let report = json!({"clientId":"sleeping","attachmentId":attached["attachmentId"],"state":{"revision":0,"locked":true}});
         let first = studios.report(&report, 30001, |_, _| bail!("Export is running"))?;
         assert_eq!(first["command"]["operation"]["phase"], "resume");
         let second = studios.report(&report, 60000, |_, _| bail!("Work changed"))?;
         assert_ne!(first["command"]["id"], second["command"]["id"]);
         assert_eq!(second["command"]["expiresAt"], 70000);
-        attachment["attachmentEpoch"] = json!(2);
-        attachment["attachmentId"] = json!(uuid::Uuid::new_v4().to_string());
-        studios.attach(&attachment, 60001)?;
-        let mut report = json!({"clientId":"sleeping","attachmentId":attachment["attachmentId"],"state":{"revision":0,"locked":true}});
+        let attached = attachment("sleeping", 2);
+        studios.attach(&attached, 60001)?;
+        let mut report = json!({"clientId":"sleeping","attachmentId":attached["attachmentId"],"state":{"revision":0,"locked":true}});
         let resumed = studios.report(&report, 60002, |_, _| bail!("Work changed"))?;
         assert_eq!(resumed["command"]["operation"]["phase"], "resume");
         report["ack"] = json!({"id":resumed["command"]["id"]});
         report["state"]["locked"] = json!(false);
-        assert!(studios.report(&report, 60003, |_, _| Ok(()))?["command"].is_null());
+        assert!(report_ok(&mut studios, &report, 60003)?["command"].is_null());
         Ok(())
     }
     #[test]
     fn updates_require_every_retained_view_to_be_ready_and_recent() -> Result<()> {
         let mut studios = Studios::default();
-        let attachment = json!({"clientId":"first","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
-        studios.attach(&attachment, 0)?;
+        let attached = attachment("first", 1);
+        studios.attach(&attached, 0)?;
         assert!(studios.update_clients(1).is_err());
-        studios.report(&json!({"clientId":"first","attachmentId":attachment["attachmentId"],"state":{"revision":0}}), 1, |_, _| Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"first","attachmentId":attached["attachmentId"],"state":{"revision":0}}), 1)?;
         assert_eq!(studios.update_clients(2)?, vec!["first"]);
         assert!(studios.update_clients(16000).is_err());
-        studios.release_request(&attachment)?;
+        studios.release_request(&attached)?;
         assert!(studios.update_clients(16000)?.is_empty());
         Ok(())
     }
     #[test]
     fn any_live_tab_renews_one_grace_period_and_suspended_tabs_eventually_expire() -> Result<()> {
         let mut studios = Studios::default();
-        let first = json!({"clientId":"first","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
-        let second = json!({"clientId":"second","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
+        let first = attachment("first", 1);
+        let second = attachment("second", 1);
         studios.attach(&first, 0)?;
         studios.attach(&second, 0)?;
         let grace = SESSION_RETENTION.as_millis() as u64;
@@ -673,7 +683,7 @@ mod tests {
         assert!(studios.retained(grace - 1));
         assert!(!studios.connected(much_later));
         assert!(!studios.retained(much_later));
-        studios.report(&json!({"clientId":"second","attachmentId":second["attachmentId"],"state":{"revision":0}}), much_later, |_, _| Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"second","attachmentId":second["attachmentId"],"state":{"revision":0}}), much_later)?;
         studios.release_request(&first)?;
         assert!(studios.retained(much_later));
         studios.release_request(&second)?;
@@ -687,30 +697,13 @@ mod tests {
     #[tokio::test]
     async fn control_completes_only_after_the_addressed_browser_acknowledges() -> Result<()> {
         let mut studios = Studios::default();
-        studios.register("first", 0)?;
-        studios.report(
-            &json!({"clientId":"first","state":{"revision":1}}),
-            1,
-            |_, _| Ok(()),
-        )?;
-        let (_, id, mut completion) = studios.control(
-            &json!({"operation":{"type":"playback"},"expectedRevision":1}),
-            2,
-            |_, _| Ok(()),
-        )?;
+        register_ready(&mut studios, "first", 0, 1)?;
+        let (_, id, mut completion) = control_ok(&mut studios, &json!({"operation":{"type":"playback"},"expectedRevision":1}), 2)?;
         assert!(completion.try_recv().is_err());
         assert!(studios.assert_idle().is_err());
-        let response = studios.report(
-            &json!({"clientId":"first","state":{"revision":1}}),
-            3,
-            |_, _| Ok(()),
-        )?;
+        let response = report_ok(&mut studios, &json!({"clientId":"first","state":{"revision":1}}), 3)?;
         assert_eq!(response["command"]["id"], id);
-        studios.report(
-            &json!({"clientId":"first","state":{"revision":2},"ack":{"id":id}}),
-            4,
-            |_, _| Ok(()),
-        )?;
+        report_ok(&mut studios, &json!({"clientId":"first","state":{"revision":2},"ack":{"id":id}}), 4)?;
         assert_eq!(completion.await?.unwrap()["state"]["revision"], 2);
         studios.assert_idle()?;
         Ok(())
@@ -719,28 +712,13 @@ mod tests {
     async fn ambiguous_targets_stale_views_and_close_do_not_silently_run_commands() -> Result<()> {
         let mut studios = Studios::default();
         for id in ["first", "second"] {
-            studios.register(id, 0)?;
-            studios.report(&json!({"clientId":id,"state":{"revision":1}}), 1, |_, _| {
-                Ok(())
-            })?;
+            register_ready(&mut studios, id, 0, 1)?;
         }
-        assert!(studios
-            .control(&json!({"operation":{}}), 2, |_, _| Ok(()))
-            .is_err());
-        let (_, _, completion) = studios.control(
-            &json!({"clientId":"first","operation":{}}),
-            2,
-            |_, _| Ok(()),
-        )?;
+        assert!(control_ok(&mut studios, &json!({"operation":{}}), 2).is_err());
+        let (_, _, completion) = control_ok(&mut studios, &json!({"clientId":"first","operation":{}}), 2)?;
         studios.release("first");
         assert!(completion.await?.is_err());
-        assert!(studios
-            .control(
-                &json!({"clientId":"second","operation":{}}),
-                16002,
-                |_, _| Ok(())
-            )
-            .is_err());
+        assert!(control_ok(&mut studios, &json!({"clientId":"second","operation":{}}), 16002).is_err());
         studios.close();
         assert!(studios.list(16003).is_err());
         Ok(())
@@ -749,7 +727,7 @@ mod tests {
     fn inactive_views_remain_identifiable_without_becoming_control_targets() -> Result<()> {
         let mut studios=Studios::default();
         studios.register("old",0)?;
-        studios.report(&json!({"clientId":"old","visibility":"hidden","state":{"revision":0,"playback":{"error":"audio not started"}}}),1,|_,_|Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"old","visibility":"hidden","state":{"revision":0,"playback":{"error":"audio not started"}}}), 1)?;
         let reused=studios.request_browser(2)?;
         assert_eq!(reused["visibility"],"hidden");
         let listed=studios.list(16002)?;
@@ -757,7 +735,7 @@ mod tests {
         assert_eq!(listed[0]["heartbeatAgeMs"],16001);assert_eq!(listed[0]["state"]["playback"]["error"],"audio not started");
         assert!(studios.selected_client(&json!({}),16002).is_err());
         studios.register("new",16002)?;
-        studios.report(&json!({"clientId":"new","visibility":"visible","state":{"revision":0}}),16003,|_,_|Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"new","visibility":"visible","state":{"revision":0}}), 16003)?;
         assert_eq!(studios.selected_client(&json!({}),16004)?,"new");
         assert!(studios.selected_client(&json!({"clientId":"old"}),16004).is_err());
         Ok(())
@@ -765,28 +743,28 @@ mod tests {
     #[tokio::test]
     async fn attachments_register_multiple_views_and_fence_reconnected_commands() -> Result<()> {
         let mut studios = Studios::default();
-        let first = json!({"clientId":"first","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
-        let second = json!({"clientId":"second","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
+        let first = attachment("first", 1);
+        let second = attachment("second", 1);
         for input in [&first, &second] {
             studios.attach(input, 0)?;
-            studios.report(&json!({"clientId":input["clientId"],"attachmentId":input["attachmentId"],"state":{"revision":2}}), 1, |_, _| Ok(()))?;
+            report_ok(&mut studios, &json!({"clientId":input["clientId"],"attachmentId":input["attachmentId"],"state":{"revision":2}}), 1)?;
         }
         assert_eq!(studios.list(2)?.as_array().unwrap().len(), 2);
-        let (_, _, old_command) = studios.control(&json!({"clientId":"first","operation":{}}), 2, |_, _| Ok(()))?;
-        let next = json!({"clientId":"first","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":2});
+        let (_, _, old_command) = control_ok(&mut studios, &json!({"clientId":"first","operation":{}}), 2)?;
+        let next = attachment("first", 2);
         studios.attach(&next, 3)?;
         assert!(!studios.accepts_build_lease("first", first["attachmentId"].as_str()));
         assert!(!studios.accepts_build_lease("first", None));
         assert!(studios.accepts_build_lease("first", next["attachmentId"].as_str()));
         assert!(old_command.await?.is_err());
-        studios.report(&json!({"clientId":"first","attachmentId":next["attachmentId"],"state":{"revision":0}}), 4, |_, _| Ok(()))?;
-        let (_, command, mut completion) = studios.control(&json!({"clientId":"first","operation":{}}), 5, |_, _| Ok(()))?;
+        report_ok(&mut studios, &json!({"clientId":"first","attachmentId":next["attachmentId"],"state":{"revision":0}}), 4)?;
+        let (_, command, mut completion) = control_ok(&mut studios, &json!({"clientId":"first","operation":{}}), 5)?;
         assert!(!studios.release_request(&first)?);
         assert!(studios.attach(&first, 6).is_err());
-        assert!(studios.report(&json!({"clientId":"first","attachmentId":first["attachmentId"],"state":{"revision":99},"ack":{"id":command}}), 6, |_, _| Ok(())).is_err());
+        assert!(report_ok(&mut studios, &json!({"clientId":"first","attachmentId":first["attachmentId"],"state":{"revision":99},"ack":{"id":command}}), 6).is_err());
         assert!(completion.try_recv().is_err());
         studios.attach(&next, 6)?;
-        let result = studios.report(&json!({"clientId":"first","attachmentId":next["attachmentId"],"state":{"revision":1},"ack":{"id":command}}), 7, |_, _| Ok(()))?;
+        let result = report_ok(&mut studios, &json!({"clientId":"first","attachmentId":next["attachmentId"],"state":{"revision":1},"ack":{"id":command}}), 7)?;
         assert!(result["command"].is_null());
         assert_eq!(completion.await?.unwrap()["state"]["revision"], 1);
         assert!(studios.release_request(&next)?);
@@ -798,12 +776,10 @@ mod tests {
     #[test]
     fn release_before_attach_prevents_a_delayed_request_from_reviving_a_view() -> Result<()> {
         let mut studios = Studios::default();
-        let request = json!({"clientId":"detached","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
+        let request = attachment("detached", 1);
         assert!(studios.release_request(&request)?);
         assert!(studios.attach(&request, 0).is_err());
-        let mut next = request.clone();
-        next["attachmentEpoch"] = json!(2);
-        next["attachmentId"] = json!(uuid::Uuid::new_v4().to_string());
+        let next = attachment("detached", 2);
         studios.attach(&next, 1)?;
         assert!(studios.connected(1));
         assert!(!studios.release_request(&request)?);

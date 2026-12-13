@@ -1,8 +1,7 @@
-// @vitest-environment jsdom
 import {useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {beforeEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {basicTransformParameters,defineComponent,defineComposition,discoverComposition,field,type InstanceReference} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
 import {CanvasStage} from '../src/studio/CanvasStage.js';
@@ -16,23 +15,7 @@ vi.mock('../src/studio/canvas-geometry.js',async importOriginal=>({
  assertLayerGeometry:()=>{},
 }));
 
-beforeEach(()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
- vi.stubGlobal('DOMMatrixReadOnly',class{a=1;b=0;c=0;d=1;is2D=true;});
- vi.stubGlobal('PointerEvent',class extends MouseEvent{
-  pointerId:number;
-  constructor(type:string,init:PointerEventInit){super(type,init);this.pointerId=init.pointerId??1;}
- });
- vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,100,80));
- vi.spyOn(HTMLElement.prototype,'getClientRects').mockImplementation(function(this:HTMLElement){return [this.getBoundingClientRect()] as unknown as DOMRectList;});
- for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture']){
-  Object.defineProperty(HTMLElement.prototype,name,{configurable:true,value:vi.fn(()=>false)});
- }
-});
-afterEach(()=>{
- cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();
- for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])delete (HTMLElement.prototype as unknown as Record<string,unknown>)[name];
-});
+beforeEach(() => { vi.stubGlobal('DOMMatrixReadOnly',class{a=1;b=0;c=0;d=1;is2D=true;}); vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,100,80)); vi.spyOn(HTMLElement.prototype,'getClientRects').mockImplementation(function(this:HTMLElement){return [this.getBoundingClientRect()] as unknown as DOMRectList;}); });
 
 const Box=defineComponent({id:'box',parameters:basicTransformParameters(),component:()=>null});
 const Root=defineComponent({id:'root',parameters:{a:field.component({label:'A',component:Box}),b:field.component({label:'B',component:Box})},component:()=>null});

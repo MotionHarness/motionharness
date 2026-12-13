@@ -47,10 +47,8 @@
  [data-slot="button-group"][data-variant="joined"][data-orientation="vertical"]>:first-child{border-radius:var(--mh-ui-control-radius) var(--mh-ui-control-radius) 0 0}
  [data-slot="button-group"][data-variant="joined"][data-orientation="vertical"]>:last-child{border-radius:0 0 var(--mh-ui-control-radius) var(--mh-ui-control-radius)}
  [data-slot="button-group"][data-variant="joined"]>:first-child:last-child{border-radius:var(--mh-ui-control-radius)}
- [data-slot="button-group"][data-variant="joined"]>[data-slot="button"]:active:not(:disabled){background:linear-gradient(var(--mh-ui-control-bottom),var(--mh-ui-control-top));box-shadow:inset 0 1px 3px var(--mh-ui-recess-shadow);transform:none}
  [data-slot="button-group"][data-variant="joined"]>[data-slot="button"][aria-pressed="true"]:active:not(:disabled){background:var(--mh-ui-control-selected)}
  [data-slot="button-group"][data-variant="joined"]>[data-slot="button"]:focus-visible{z-index:1;outline-offset:-2px}
- [data-slot="button"][data-variant="outline"][aria-pressed="true"]{color:var(--mh-ui-control-selected-text);border-color:var(--mh-ui-focus);background:var(--mh-ui-control-selected);box-shadow:inset 0 1px 3px var(--mh-ui-recess-shadow)}
  [data-slot="slider"][data-appearance="fader"],[data-slot="range-input"]{--mh-ui-cap-width:12px;--mh-ui-cap-height:12px;--mh-ui-cap-radius:50%;--mh-ui-cap-edge:transparent;--mh-ui-cap-surface:var(--mh-ui-foreground);--mh-ui-cap-shadow:0 0 0 3px var(--mh-ui-background)}
  [data-appearance="fader"]:is([data-slot="slider"],[data-slot="range-input"]){--mh-ui-cap-width:20px;--mh-ui-cap-height:12px;--mh-ui-cap-radius:5px;--mh-ui-cap-edge:var(--mh-ui-fader-edge);--mh-ui-cap-surface:var(--mh-ui-fader-surface);--mh-ui-cap-shadow:var(--mh-ui-fader-cap-shadow)}
  [data-slot="slider"][data-appearance="fader"] [data-slot="slider-thumb"]{position:relative;width:var(--mh-ui-cap-width);height:var(--mh-ui-cap-height);border:1px solid var(--mh-ui-cap-edge);border-radius:var(--mh-ui-cap-radius);background:var(--mh-ui-cap-surface);box-shadow:var(--mh-ui-cap-shadow)}

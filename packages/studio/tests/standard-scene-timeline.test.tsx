@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
-import {act,cleanup,fireEvent,render,renderHook,waitFor,within} from '@testing-library/react';
+import { act, fireEvent, render, renderHook, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import {useMemo,type ComponentProps} from 'react';
 import {createStandardAudioLayout} from '../src/standard/audio-layout.js';
@@ -24,13 +23,7 @@ function SceneTimeline({audioTracks,editAudio,deleteAudio,cancelDelete,...props}
  return <StudioThemeProvider persist={false}><div className="studio-transport"><TimelineTransport state={{duration:props.view.duration,time:0,playing:false}} timeline={props.view} fps={30} locked={props.locked} playback={()=>{}} operation={props.operation}
   audioControls={editor.hasAudio?<StandardAudioControls editor={editor} audio={audio} revision={props.state.document.revision} locked={props.locked}/>:undefined}/></div><TimelineView {...props} audioLayout={audioLayout} audio={audio} editor={editor}/></StudioThemeProvider>;
 }
-beforeEach(()=>{
- vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId=1;});
- vi.stubGlobal('ResizeObserver',class {observe(){}unobserve(){}disconnect(){}});
- vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0));
- vi.stubGlobal('cancelAnimationFrame',clearTimeout);
- vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(100);
-});
+beforeEach(() => { vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0)); vi.stubGlobal('cancelAnimationFrame',clearTimeout); vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(100); });
 it('uses scaled screen coordinates and the final release position, without changing another use',async()=>{
  const {state,tracks,view}=fixture(),editAudio=vi.fn(async()=>{});
  const ui=render(<SceneTimeline state={state} audioTracks={tracks} view={view} locked={false} seek={()=>{}} operation={()=>{}} markers={null} editAudio={editAudio}/>);
@@ -197,7 +190,6 @@ it('cancels an active drag when the audio is relocked',async()=>{
  expect(editAudio).not.toHaveBeenCalled();
  expect((ui.container.querySelector('[data-audio-clip="0"] [data-edge="end"]') as HTMLButtonElement).disabled).toBe(true);
 });
-afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();});
 it.each([false,true])('clears a reordered selection while preserving the shared unlock (reference IDs: %s)',identified=>{
  const {state}=fixture();
  const audio=[{src:'hit.wav',start:0,...(identified?{referenceId:'first'}:{})},{src:'hit.wav',start:2,...(identified?{referenceId:'second'}:{})}];

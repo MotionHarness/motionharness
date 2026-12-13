@@ -211,6 +211,7 @@
  .studio-save-status[data-tone="warn"]>i{background:var(--studio-warn)}
  .studio-save-status[data-tone="warn"]{color:var(--studio-warn)}
  .studio-save-check{display:none}
+ @container studio-workspace (max-width:760px){[data-save-complete]>.studio-save-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.studio-save-check{display:inline;font-size:14px}}
  @keyframes studio-save-pulse{50%{opacity:.3}}
  @media (prefers-reduced-motion: reduce){.studio-save-status[data-tone="busy"]>i,.studio-symbol[data-writing],.studio-symbol[data-writing] *{animation:none!important}}
 }

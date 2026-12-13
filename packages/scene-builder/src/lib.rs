@@ -35,7 +35,7 @@ pub const BUILDER_VERSION: &str = "rust-rolldown-4";
 pub const DEFAULT_RUNTIME_ENTRY_VERSION: &str = "core-frame-session-v1";
 static BUILDER_VERSION_CSTR: &[u8] = b"rust-rolldown-4\0";
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneBuildRequest {
     pub version: u32,
@@ -1049,23 +1049,12 @@ mod tests {
         let out_ok = dir.path().join("out-ok");
         let manifest = build_scene(&SceneBuildRequest {
             version: 1,
-            mode: None,
             project_root: project.clone(),
-            diagnostics_root: None,
             directory: out_ok.clone(),
-            symbol: None,
-            diagnostics: None,
             core_dist_dir: Some(core_dist.clone()),
-            host_entries: None,
-            scene_entries: None,
-            prebuilt_hosts: false,
-            external_runtime: None,
             cache_key: Some("cache-key-1".into()),
             source_hash: Some("source-hash-1".into()),
-            runtime_entry_version: None,
-            typechecker_path: None,
-            skip_typecheck: false,
-            performance: false,
+            ..Default::default()
         })
         .await?;
         assert_eq!(manifest["version"], 1);
@@ -1079,23 +1068,10 @@ mod tests {
         fs::write(project.join("vite.config.js"), "export default {};\n")?;
         let err = build_scene(&SceneBuildRequest {
             version: 1,
-            mode: None,
             project_root: project,
-            diagnostics_root: None,
             directory: dir.path().join("out-compat"),
-            symbol: None,
-            diagnostics: None,
             core_dist_dir: Some(core_dist),
-            host_entries: None,
-            scene_entries: None,
-            prebuilt_hosts: false,
-            external_runtime: None,
-            cache_key: None,
-            source_hash: None,
-            runtime_entry_version: None,
-            typechecker_path: None,
-            skip_typecheck: false,
-            performance: false,
+            ..Default::default()
         })
         .await
         .unwrap_err();
@@ -1142,23 +1118,10 @@ export default function() {
         let out = dir.path().join("out");
         let manifest = build_scene(&SceneBuildRequest {
             version: 1,
-            mode: None,
             project_root: project,
-            diagnostics_root: None,
             directory: out.clone(),
-            symbol: None,
-            diagnostics: None,
             core_dist_dir: Some(core_dist),
-            host_entries: None,
-            scene_entries: None,
-            prebuilt_hosts: false,
-            external_runtime: None,
-            cache_key: None,
-            source_hash: None,
-            runtime_entry_version: None,
-            typechecker_path: None,
-            skip_typecheck: false,
-            performance: false,
+            ..Default::default()
         })
         .await?;
         assert_eq!(manifest["builder"], "rust-rolldown");
@@ -1190,13 +1153,8 @@ export default function() {
         let out = dir.path().join("out");
         let manifest = build_scene(&SceneBuildRequest {
             version: 1,
-            mode: None,
             project_root: project,
-            diagnostics_root: None,
             directory: out.clone(),
-            symbol: None,
-            diagnostics: None,
-            core_dist_dir: None,
             host_entries: Some(BTreeMap::from([
                 ("frame".into(), "../../prebuilt/standard/frame.js".into()),
                 ("studio".into(), "../../prebuilt/standard/studio.js".into()),
@@ -1204,13 +1162,7 @@ export default function() {
             ])),
             scene_entries: Some(vec!["frame".into(), "studio/runtime".into()]),
             prebuilt_hosts: true,
-            external_runtime: None,
-            cache_key: None,
-            source_hash: None,
-            runtime_entry_version: None,
-            typechecker_path: None,
-            skip_typecheck: false,
-            performance: false,
+            ..Default::default()
         })
         .await?;
         assert_eq!(manifest["entries"]["frame"], "frame.js");
@@ -1267,21 +1219,8 @@ export default function() {
             version: 1,
             mode: Some("platform".into()),
             project_root: project,
-            diagnostics_root: None,
             directory: out.clone(),
-            symbol: None,
-            diagnostics: None,
-            core_dist_dir: None,
-            host_entries: None,
-            scene_entries: None,
-            prebuilt_hosts: false,
-            external_runtime: None,
-            cache_key: None,
-            source_hash: None,
-            runtime_entry_version: None,
-            typechecker_path: None,
-            skip_typecheck: false,
-            performance: false,
+            ..Default::default()
         })
         .await?;
         let imports = result["imports"].as_object().context("Missing imports map")?;

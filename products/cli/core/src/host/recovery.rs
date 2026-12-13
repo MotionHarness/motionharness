@@ -9,7 +9,7 @@ mod tests {
     };
     use anyhow::{Context, Result};
     use serde_json::json;
-    use std::{fs, path::PathBuf};
+    use std::fs;
 
     #[test]
     fn export_document_check_rejects_replaced_changed_and_missing_bytes() -> Result<()> {
@@ -69,9 +69,7 @@ mod tests {
 
     #[test]
     fn activation_replays_each_durable_prefix_without_overwriting_offline_edits() -> Result<()> {
-        let temporary =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/recovery-tests");
-        fs::create_dir_all(&temporary)?;
+        let temporary = crate::test_support::tmp_base("recovery-tests")?;
         let paths = [
             "mh.json",
             "document.json",

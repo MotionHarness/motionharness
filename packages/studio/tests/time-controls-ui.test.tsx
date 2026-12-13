@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {useState} from 'react';
 import {defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
@@ -8,7 +7,6 @@ import {applyCompositionBatch} from '@motionharness/core/composition-commands';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {ParameterGroup} from '../src/components/parameters/ParameterGroup.js';
 import {TimeRemapPanel} from '../src/components/timeline/TimeRemapPanel.js';
-afterEach(cleanup);
 const schema=discoverComposition(defineComposition({id:'time-ui',duration:3,width:100,height:100,fps:30,component:defineComponent({id:'root',parameters:{},component:()=>null})}));
 it('keeps time separate from content and commits percentage edits through one versioned batch',async()=>{
  const commit=vi.fn();function Harness(){const [doc,setDoc]=useState(()=>createCompositionDocument(schema));return <StudioThemeProvider><ParameterGroup label="Root" instanceId={doc.rootInstanceId} onReset={async()=>{}} timeControls={<TimeRemapPanel document={doc} schema={schema} instanceId={doc.rootInstanceId} locked={false} commit={async(operations,revision)=>{commit(operations,revision);setDoc(applyCompositionBatch(doc,schema,{operations,expectedRevision:revision}));}}/>}><p>Content</p></ParameterGroup></StudioThemeProvider>;}

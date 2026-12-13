@@ -16,7 +16,7 @@ impl ExportPerformance {
         let assets_hash = files::hash(serde_json::to_string(&assets).unwrap().as_bytes());
         Self { started, frames: BTreeMap::new(), report: json!({
             "format":"MH_EXPORT_PERFORMANCE_V1", "id":id,
-            "createdAt":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs().to_string(),
+            "createdAt":crate::platform::unix_seconds().to_string(),
             "status":"running", "context":{"project":snapshot["document"]["title"].as_str().or(snapshot["schema"]["id"].as_str()), "sourceHash":snapshot["sourceHash"], "documentHash":snapshot["documentHash"], "buildId":snapshot["buildId"], "assetsHash":assets_hash,"assetsHashScheme":"sorted-source-assets-v1","sourceAssets":assets},
             "environment":environment,"request":plan["request"],"expectedFrames":plan["frameCount"],"stages":{},"frames":[],
             "clock":"totalMs and host stages use host monotonic time; per-frame timestamps use page recorder origin. Nested stages and encode latency overlap. File-picker and download time excluded."

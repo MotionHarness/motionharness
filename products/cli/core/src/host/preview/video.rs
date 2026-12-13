@@ -6,21 +6,8 @@ use tokio_util::sync::CancellationToken;
 mod playback;
 
 pub fn run(options: &Value, project: &Path) -> Result<Value> {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    runtime.block_on(async {
-        let cancel = CancellationToken::new();
-        let work = inspect(options, project, &cancel);
-        tokio::pin!(work);
-        tokio::select! {
-            biased;
-            signal = crate::platform::termination() => {
-                signal?;
-                cancel.cancel();
-                let _ = work.await;
-                bail!("Media inspection cancelled");
-            },
-            result = &mut work => result.map(|result| cli_view(&result)),
-        }
+    crate::platform::run_cancellable("Media inspection cancelled", |cancel| async move {
+        inspect(options, project, &cancel).await.map(|result| cli_view(&result))
     })
 }
 

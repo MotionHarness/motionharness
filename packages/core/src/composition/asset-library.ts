@@ -5,9 +5,6 @@ export interface AssetLibraryEntry { reference: AssetReference; label: string; t
 export type AssetLibrary = Record<string, AssetLibraryEntry>;
 export interface AssetUsage { kind: 'parameter' | 'effect' | 'default' | 'font' | 'source' | 'marker'; reference: MarkerAttachment; instanceId?: string; componentId?: string; parameter?: string; effectId?: string; name?: string; family?: string;markerId?:string }
 export interface AssetLibraryRequest { operation: 'put' | 'rename' | 'tags' | 'remove' | 'replace'; assetId?: string; reference?: AssetReference; label?: string; tags?: string[]; replacement?: AssetReference; expectedRevision: number }
-export function validateAssetLibrary(library: unknown): asserts library is AssetLibrary {
-  kernelCall({ operation: 'validateLibrary', library });
-}
 export function compositionAssetUsages(document: CompositionDocument, schema: CompositionSchema, sourceAssets: readonly AssetReference[] = []): AssetUsage[] {
   return kernelCall({ operation: 'assetUsages', document, schema, sources: sourceAssets });
 }

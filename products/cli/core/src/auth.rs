@@ -6,22 +6,18 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use url::Url;
 
 const CLIENT_ID: &str = "mh-cli";
 const MAX_FILE: u64 = 64 * 1024;
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
 fn after_interval(interval: u64) -> u64 {
-    now().saturating_add(interval).saturating_add(1)
+    crate::platform::unix_seconds()
+        .saturating_add(interval)
+        .saturating_add(1)
 }
 
 #[derive(Debug)]
@@ -191,14 +187,10 @@ struct Token {
 fn origin(value: &str) -> Result<Url> {
     let url = Url::parse(value).context("Invalid MotionHarness server address")?;
     ensure!(
-        url.host_str().is_some()
-            && url.username().is_empty()
-            && url.password().is_none()
+        crate::platform::is_https_or_http_hosts(&url, &["localhost"])
             && url.path() == "/"
             && url.query().is_none()
-            && url.fragment().is_none()
-            && (url.scheme() == "https"
-                || (url.scheme() == "http" && url.host_str() == Some("localhost"))),
+            && url.fragment().is_none(),
         "MotionHarness server must be an HTTPS origin, or HTTP localhost for local development"
     );
     Ok(url)
@@ -206,12 +198,7 @@ fn origin(value: &str) -> Result<Url> {
 fn verification_uri(value: &str) -> Result<()> {
     let url = Url::parse(value).map_err(|_| failure("invalid_response", 0))?;
     ensure!(
-        url.host_str().is_some()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.fragment().is_none()
-            && (url.scheme() == "https"
-                || (url.scheme() == "http" && url.host_str() == Some("localhost"))),
+        crate::platform::is_https_or_http_hosts(&url, &["localhost"]) && url.fragment().is_none(),
         failure("invalid_response", 0)
     );
     Ok(())
@@ -286,6 +273,9 @@ impl Api {
             )
             .into()
         })
+    }
+    fn session(&self, token: &str) -> Result<Session> {
+        self.request("/auth/cli/session", Some(token), None, false)
     }
 }
 
@@ -426,15 +416,7 @@ impl Files {
         Ok(pending)
     }
     fn write(&self, path: &Path, value: &impl Serialize) -> Result<()> {
-        let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
-        file.write_all(&serde_json::to_vec(value)?)?;
-        file.as_file().sync_all()?;
-        #[cfg(unix)]
-        file.persist(path).map_err(|e| e.error)?;
-        #[cfg(windows)]
-        crate::platform::windows::replace_file(file.path(),path)?;
-        crate::platform::sync_directory(path.parent().unwrap())?;
-        Ok(())
+        mh_project_store::files::atomic_write(path, &serde_json::to_vec(value)?)
     }
     fn remove(&self, path: &Path) -> Result<()> {
         match fs::remove_file(path) {
@@ -464,25 +446,38 @@ fn show_pending(pending: &Pending, browser: bool) -> Result<serde_json::Value> {
         "next":"Open the MotionHarness website, sign in if needed, and confirm the code. Resume with mh auth wait."}),
     )
 }
+enum SavedSession {
+    None,
+    Active(Session),
+    Invalid,
+}
+fn check_saved(api: &Api, files: &Files) -> Result<SavedSession> {
+    let Some(saved) = files.saved()? else {
+        return Ok(SavedSession::None);
+    };
+    match api.session(&saved.access_token) {
+        Ok(session) => Ok(SavedSession::Active(session)),
+        Err(e)
+            if e.downcast_ref::<Failure>()
+                .is_some_and(|e| e.status == 401 && e.code == "invalid_token") =>
+        {
+            files.remove(&files.credential)?;
+            Ok(SavedSession::Invalid)
+        }
+        Err(e) => Err(e),
+    }
+}
 fn status(api: &Api) -> Result<serde_json::Value> {
     let files = Files::open(&api.server)?;
-    if let Some(saved) = files.saved()? {
-        match api.request::<Session>("/auth/cli/session", Some(&saved.access_token), None, false) {
-            Ok(session) => return show_session(session),
-            Err(e)
-                if e.downcast_ref::<Failure>()
-                    .is_some_and(|e| e.status == 401 && e.code == "invalid_token") =>
-            {
-                files.remove(&files.credential)?;
-                return Ok(
-                    json!({"status":"signed_out","reason":"revoked_or_expired"}),
-                );
-            }
-            Err(e) => return Err(e),
+    match check_saved(api, &files)? {
+        SavedSession::Active(session) => return show_session(session),
+        SavedSession::Invalid => {
+            return Ok(json!({"status":"signed_out","reason":"revoked_or_expired"}));
         }
+        SavedSession::None => {}
     }
     if let Some(pending) = files.pending()? {
-        if pending.expires_at > now() {
+        if pending.expires_at > crate::platform::unix_seconds() {
             return show_pending(&pending, false);
         }
         return Ok(
@@ -494,25 +489,11 @@ fn status(api: &Api) -> Result<serde_json::Value> {
 fn begin_login(api: &Api, name: Option<String>, browser: bool) -> Result<serde_json::Value> {
     {
         let files = Files::open(&api.server)?;
-        if let Some(saved) = files.saved()? {
-            match api.request::<Session>(
-                "/auth/cli/session",
-                Some(&saved.access_token),
-                None,
-                false,
-            ) {
-                Ok(session) => return show_session(session),
-                Err(e)
-                    if e.downcast_ref::<Failure>()
-                        .is_some_and(|e| e.status == 401 && e.code == "invalid_token") =>
-                {
-                    files.remove(&files.credential)?
-                }
-                Err(e) => return Err(e),
-            }
+        if let SavedSession::Active(session) = check_saved(api, &files)? {
+            return show_session(session);
         }
         let mut pending = files.pending()?;
-        if let Some(expired) = pending.as_ref().filter(|p| p.expires_at <= now()) {
+        if let Some(expired) = pending.as_ref().filter(|p| p.expires_at <= crate::platform::unix_seconds()) {
             cancel(api, expired)?;
             files.remove(&files.pending)?;
             pending = None;
@@ -561,7 +542,7 @@ fn begin_login(api: &Api, name: Option<String>, browser: bool) -> Result<serde_j
                 user_code: codes.user_code,
                 verification_uri: codes.verification_uri,
                 verification_uri_complete: codes.verification_uri_complete,
-                expires_at: now() + codes.expires_in,
+                expires_at: crate::platform::unix_seconds() + codes.expires_in,
                 interval: codes.interval,
                 next_poll_at: after_interval(codes.interval),
             };
@@ -583,7 +564,7 @@ fn wait(api: &Api, once: bool) -> Result<serde_json::Value> {
                 }
                 bail!("No pending authorization; run mh auth login first");
             };
-            let current_time = now();
+            let current_time = crate::platform::unix_seconds();
             if pending.expires_at <= current_time {
                 cancel(api, &pending)?;
                 files.remove(&files.pending)?;
@@ -750,7 +731,7 @@ pub(crate) fn while_token_current<T>(server:&Url, token:&str, operation:impl FnO
 }
 
 pub(crate) fn token_identity(server: &Url, token: &str) -> Result<(String,String)> {
-    let session: Session = Api::new(server.clone()).request("/auth/cli/session", Some(token), None, false)?;
+    let session = Api::new(server.clone()).session(token)?;
     session.validate()?;
     Ok((session.user.id,session.credential.id))
 }

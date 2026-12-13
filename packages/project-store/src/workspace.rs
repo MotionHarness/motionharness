@@ -253,26 +253,11 @@ impl Snapshot {
 }
 
 pub fn lock_identity(bytes: &[u8]) -> Result<String> {
-    fn canonical(value: Value) -> Value {
-        match value {
-            Value::Object(values) => {
-                let mut pairs = values.into_iter().collect::<Vec<_>>();
-                pairs.sort_by(|left, right| left.0.encode_utf16().cmp(right.0.encode_utf16()));
-                Value::Object(
-                    pairs
-                        .into_iter()
-                        .map(|(key, value)| (key, canonical(value)))
-                        .collect(),
-                )
-            }
-            Value::Array(values) => Value::Array(values.into_iter().map(canonical).collect()),
-            value => value,
-        }
-    }
     let mut docs = Vec::new();
     for document in serde_yaml::Deserializer::from_slice(bytes) {
-        let value = Value::deserialize(document)?;
-        docs.push(canonical(value));
+        let mut value = Value::deserialize(document)?;
+        value.sort_all_objects();
+        docs.push(value);
     }
     let normalized = match docs.len() {
         0 => Value::Null,

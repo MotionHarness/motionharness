@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {act,cleanup,fireEvent,render,renderHook,waitFor} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import {useMarkerAttachments} from '../src/studio/useMarkerAttachments.js';
 import {prepareMarkerAttachment,type MarkerAttachmentDraft} from '../src/studio/marker-attachments.js';
 import {PointNote,type AgentNote} from '../src/components/agent/AgentInput.js';
@@ -8,13 +7,7 @@ import {StudioThemeProvider} from '../src/lib/theme.js';
 
 vi.mock('../src/studio/marker-attachments.js',async original=>({...await original<object>(),prepareMarkerAttachment:vi.fn()}));
 const draft=(url?:string):MarkerAttachmentDraft=>({file:new File(['a'],'reference.txt'),kind:'file',...(url?{url}:{})});
-beforeEach(()=>{
- vi.mocked(prepareMarkerAttachment).mockReset().mockImplementation(async file=>({file,kind:'file'}));
- vi.stubGlobal('URL',class extends URL{static revokeObjectURL=vi.fn();});
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.stubGlobal('matchMedia',()=>({matches:true}));
-});
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+beforeEach(() => { vi.mocked(prepareMarkerAttachment).mockReset().mockImplementation(async file=>({file,kind:'file'})); vi.stubGlobal('URL',class extends URL{static revokeObjectURL=vi.fn();}); vi.stubGlobal('matchMedia',()=>({matches:true})); });
 
 it('releases partial previews when a later file fails, then retries the entire batch',async()=>{
  const first=new File(['a'],'first.png'),second=new File(['b'],'second.txt');

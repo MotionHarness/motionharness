@@ -107,17 +107,9 @@ pub fn state_directory(purpose: &'static str, variable: &str, default: impl FnOn
     Ok(entry)
 }
 
-pub fn is_link(metadata: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_attributes() & 0x400 != 0
-    }
-    #[cfg(unix)]
-    {
-        metadata.is_symlink()
-    }
-}
+pub use mh_project_store::platform::{
+    is_link, lock_contended, portable_path, process_alive, sync_directory, validate_relative,
+};
 
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn ownership_hint(path: &Path, account: &str) -> String {
@@ -133,39 +125,26 @@ pub fn private_directory(path: &Path) -> Result<()> {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(path)
-            .with_context(|| format!("Cannot create private directory {}", path.display()))?;
-        let stat = fs::symlink_metadata(path)?;
-        if !stat.is_dir() || stat.uid() != unsafe { libc::geteuid() } || stat.mode() & 0o077 != 0 {
-            bail!(
-                "Directory must be private and owned by this user: {}",
-                path.display()
-            );
-        }
-        Ok(())
+        mh_project_store::platform::private_directory(path)
     }
 }
 
+#[cfg(unix)]
+pub use mh_project_store::platform::lock_file;
+
+#[cfg(windows)]
 pub fn lock_file(path: &Path) -> Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
     let mut options = OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(0x00200000);
-    }
-    let file = options.open(path).with_context(|| format!("Cannot open lock file {}", path.display()))?;
+    options
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .custom_flags(0x00200000);
+    let file = options
+        .open(path)
+        .with_context(|| format!("Cannot open lock file {}", path.display()))?;
     validate_lock_file(path, file)
 }
 
@@ -176,48 +155,40 @@ pub fn lock_file_in_private_directory(path: &Path) -> Result<File> {
     lock_file(path)
 }
 
+pub fn acquire_private_lock(
+    path: &Path,
+    deadline: std::time::Instant,
+    timeout_message: &str,
+    check_cancel: impl Fn() -> Result<()>,
+) -> Result<File> {
+    use fs2::FileExt;
+    let file = lock_file_in_private_directory(path)
+        .with_context(|| format!("Open lock {}", path.display()))?;
+    loop {
+        check_cancel()?;
+        match file.try_lock_exclusive() {
+            Ok(()) => return Ok(file),
+            Err(error)
+                if lock_contended(&error) || error.kind() == std::io::ErrorKind::Interrupted =>
+            {
+                if std::time::Instant::now() >= deadline {
+                    bail!("{timeout_message}");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+#[cfg(windows)]
 fn validate_lock_file(path: &Path, file: File) -> Result<File> {
     let metadata = file.metadata()?;
     if !metadata.is_file() || is_link(&metadata) {
         bail!("Invalid private lock: {}", path.display());
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if metadata.uid() != unsafe { libc::geteuid() }
-            || metadata.mode() & 0o077 != 0
-            || metadata.nlink() != 1
-        {
-            bail!("Invalid private lock");
-        }
-    }
-    #[cfg(windows)]
     windows::validate_private_handle(&file)?;
     Ok(file)
-}
-
-pub fn process_alive(pid: u32) -> bool {
-    #[cfg(windows)]
-    {
-        windows::process_alive(pid)
-    }
-    #[cfg(unix)]
-    {
-        (unsafe { libc::kill(pid as i32, 0) }) == 0
-            || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
-    }
-}
-
-pub fn lock_contended(error: &std::io::Error) -> bool {
-    error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
-}
-
-pub fn sync_directory(path: &Path) -> Result<()> {
-    #[cfg(unix)]
-    File::open(path)?.sync_all()?;
-    #[cfg(windows)]
-    let _ = path;
-    Ok(())
 }
 
 pub fn move_new_file(source: &Path, target: &Path) -> Result<bool> {
@@ -438,33 +409,6 @@ pub fn trash_directory(path: &Path) -> Result<()> {
     }
 }
 
-pub fn portable_path(path: &Path) -> Result<String> {
-    Ok(path
-        .to_str()
-        .context("Path must be UTF-8")?
-        .replace(std::path::MAIN_SEPARATOR, "/"))
-}
-
-pub fn validate_relative(path: &str) -> Result<()> {
-    #[cfg(windows)]
-    for part in path.split('/') {
-        let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
-        if part.ends_with([' ', '.'])
-            || part.chars().any(|c| c < ' ' || "<>:\"|?*".contains(c))
-            || ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str())
-            || stem.strip_prefix("COM").or_else(||stem.strip_prefix("LPT"))
-                .is_some_and(|suffix|["1","2","3","4","5","6","7","8","9","¹","²","³"].contains(&suffix))
-        {
-            bail!(
-                "Filename cannot be written on Windows: {path}. Rename the file before importing."
-            );
-        }
-    }
-    #[cfg(unix)]
-    let _ = path;
-    Ok(())
-}
-
 pub fn termination() -> impl std::future::Future<Output = Result<i32>> {
     #[cfg(unix)]
     {
@@ -598,6 +542,47 @@ pub fn resource_mode(file: &File, mode: u32) -> Result<()> {
     #[cfg(windows)]
     let _ = (file, mode);
     Ok(())
+}
+
+pub fn run_cancellable<T, F, Fut>(cancel_message: &str, work: F) -> Result<T>
+where
+    F: FnOnce(tokio_util::sync::CancellationToken) -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let fut = work(cancel.clone());
+        tokio::pin!(fut);
+        tokio::select! {
+            biased;
+            signal = termination() => {
+                signal?;
+                cancel.cancel();
+                let _ = fut.await;
+                bail!("{cancel_message}");
+            },
+            result = &mut fut => result,
+        }
+    })
+}
+
+pub fn unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+pub fn is_https_or_http_hosts(url: &url::Url, http_hosts: &[&str]) -> bool {
+    url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && (url.scheme() == "https"
+            || (url.scheme() == "http"
+                && url.host_str().is_some_and(|host| http_hosts.contains(&host))))
 }
 
 pub fn utc_timestamp() -> String {

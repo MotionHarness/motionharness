@@ -529,34 +529,31 @@ where
         )?;
         write_receipt(staging.path(), &receipt)?;
 
-        let parent =
-            cap_std::fs::Dir::open_ambient_dir(category_dir, cap_std::ambient_authority())
-                .context("Open managed asset parent for seed publish")?;
-        let source_name = staging
-            .path()
-            .file_name()
-            .context("Missing seed staging directory name")?;
-        match fs_util::rename_new(&parent, source_name, OsStr::new(&spec.entry_name)) {
-            Ok(()) => {
-                let _ = staging.keep();
-                return Ok(Some(target.to_path_buf()));
-            }
-            Err(error)
-                if error.kind() == io::ErrorKind::AlreadyExists
-                    && is_ready(target)
-                    && verify_installed_target(target, spec, verify, cancel).is_ok() =>
-            {
-                return Ok(Some(target.to_path_buf()));
-            }
-            Err(error) => {
-                return Err(AssetError::Other(anyhow::Error::new(error).context(format!(
-                    "Publish hardlinked seed cache {}",
-                    spec.entry_name
-                ))));
-            }
-        }
+        publish_staging(category_dir, staging, target, spec, is_ready, verify, cancel, "Publish hardlinked seed cache")?;
+        return Ok(Some(target.to_path_buf()));
     }
     Ok(None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn publish_staging(
+    category_dir: &Path,
+    staging: tempfile::TempDir,
+    target: &Path,
+    spec: &AssetSpec,
+    is_ready: &impl Fn(&Path) -> bool,
+    verify: &impl Fn(&Path) -> Result<()>,
+    cancel: &AtomicBool,
+    label: &str,
+) -> Result<(), AssetError> {
+    let parent = cap_std::fs::Dir::open_ambient_dir(category_dir, cap_std::ambient_authority())
+        .context("Open managed asset cache parent")?;
+    let source_name = staging.path().file_name().context("Missing staging directory name")?;
+    match fs_util::rename_new(&parent, source_name, OsStr::new(&spec.entry_name)) {
+        Ok(()) => { let _ = staging.keep(); Ok(()) }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && is_ready(target) && verify_installed_target(target, spec, verify, cancel).is_ok() => Ok(()),
+        Err(error) => Err(AssetError::Other(anyhow::Error::new(error).context(format!("{label} {}", spec.entry_name)))),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -740,34 +737,9 @@ where
         );
         write_receipt(staging.path(), &receipt)?;
 
-        let parent =
-            cap_std::fs::Dir::open_ambient_dir(&category_dir, cap_std::ambient_authority())
-                .context("Open managed asset cache parent")?;
-        let source_name = staging
-            .path()
-            .file_name()
-            .context("Missing staging directory name")?;
-        match fs_util::rename_new(&parent, source_name, OsStr::new(&spec.entry_name)) {
-            Ok(()) => {
-                let _ = staging.keep();
-                let _ = fs::remove_file(&part_path);
-                return Ok(target);
-            }
-            Err(error)
-                if error.kind() == io::ErrorKind::AlreadyExists
-                    && is_ready(&target)
-                    && verify_installed_target(&target, spec, &verify, cancel).is_ok() =>
-            {
-                let _ = fs::remove_file(&part_path);
-                return Ok(target);
-            }
-            Err(error) => {
-                return Err(AssetError::Other(anyhow::Error::new(error).context(format!(
-                    "Publish verified managed asset cache {}",
-                    spec.entry_name
-                ))));
-            }
-        }
+        publish_staging(&category_dir, staging, &target, spec, &is_ready, &verify, cancel, "Publish verified managed asset cache")?;
+        let _ = fs::remove_file(&part_path);
+        return Ok(target);
     }
 
     Err(last_error.unwrap_or_else(|| {

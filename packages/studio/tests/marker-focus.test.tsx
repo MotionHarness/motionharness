@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import {useState,useSyncExternalStore} from 'react';
-import {act,cleanup,fireEvent,render,waitFor} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {UiProvider} from '@motionharness/ui/provider';
 import {defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
@@ -10,9 +9,7 @@ import {createStudioSession,type StudioOperation} from '../src/studio/session.js
 import {createPlaybackController} from '../src/studio/playback.js';
 import {useTimeMarkers} from '../src/studio/useTimeMarkers.js';
 import {useStudioShortcuts} from '../src/studio/useStudioShortcuts.js';
-import {TimeEditingToolbar} from '../src/components/timeline/TimeEditingToolbar.js';
 
-afterEach(cleanup);
 const Child=defineComponent({id:'child',parameters:{x:field.number({label:'X',default:0,animatable:true,defaultAnimation:{keyframes:[{time:0,value:0},{time:1,value:1}]}})},component:()=>null});
 const schema=discoverComposition(defineComposition({id:'marker-focus',width:100,height:100,duration:3,fps:30,
  component:defineComponent({id:'root',parameters:{child:field.component({label:'Child',component:Child})},component:()=>null})}));
@@ -69,7 +66,7 @@ it('creates layer or timeline markers from the toolbar and M using current inten
   const markers=useTimeMarkers({document:doc,schema,session,selected:view.selection.markers,locked:false,label:'AI 标记',pause:()=>f.playback.dispatch({type:'pause'}),seek:time=>f.playback.dispatch({type:'seek',time}),error,
    command:async body=>{command(body);document=editCompositionMarkers(document,schema,{...body,expectedRevision:document.revision} as any);session.sync(document,schema,'build');setDoc(document);return {document};}});
   useStudioShortcuts({locked:false,addMarker:()=>void markers.addFocusedMarker(),toggle:()=>session.dispatch({type:'playback',operation:{type:session.read().playback.playing?'pause':'play'}}),step:direction=>session.dispatch({type:'timeline',operation:{type:'step',direction}})});
-  return <UiProvider><div tabIndex={0} data-testid="canvas"/><TimeEditingToolbar markerLayerName={view.markerInstanceId?'Child':undefined} locked={false} addingMarker={markers.addingMarker} creationColor={markers.creationColor} pointActive={false} onPointActiveChange={()=>{}} retimeOpen={false} hasRetimeTarget={false} addMarker={()=>void markers.addFocusedMarker()} openMarkerSettings={()=>{}} closeRetime={()=>{}} addSpeedPoint={()=>{}}/><output>{markers.markerEditor?.focusNotes?'notes':''}</output></UiProvider>;
+  return <UiProvider><div tabIndex={0} data-testid="canvas"/><button type="button" title={view.markerInstanceId?'在播放头给「Child」添加 AI 标记（M）':'在播放头给时间线添加 AI 标记（M）'} onClick={()=>void markers.addFocusedMarker()}>AI 标记</button><output>{markers.markerEditor?.focusNotes?'notes':''}</output></UiProvider>;
  }
  const ui=render(<App/>),button=ui.getByRole('button',{name:'AI 标记'}),canvas=ui.getByTestId('canvas');
  act(()=>{session.dispatch({type:'playback',operation:{type:'seek',time:.8}});session.dispatch({type:'select',instances:[id]});});

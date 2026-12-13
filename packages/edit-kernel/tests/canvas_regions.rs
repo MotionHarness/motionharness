@@ -1,10 +1,7 @@
-use mh_edit_kernel::{commands,document};
-use serde_json::{json,Value};
-
-fn fixture()->(Value,Value){
- let vectors:Value=serde_json::from_str(include_str!("../../../products/cli/tests/fixtures/domain-contract.json")).unwrap();
- let schema=vectors["schema"].clone();let document=document::create(&schema,&json!({})).unwrap();(schema,document)
-}
+mod common;
+use common::fixture;
+use mh_edit_kernel::commands;
+use serde_json::json;
 #[test]
 fn pixel_regions_round_trip_and_change_the_instruction_version(){
  let (schema,doc)=fixture();

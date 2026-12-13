@@ -18,7 +18,7 @@ test('Turbo resolves actual new package builds before their checks', () => {
   assert.equal(result.status, 0, result.stderr);
   const graph = JSON.parse(result.stdout), tasks = new Map(graph.tasks.map(task => [task.taskId, task]));
   assert.equal(tasks.size, graph.tasks.length);
-  for (const name of ['core', 'builder', 'renderer', 'studio', 'project-format']) {
+  for (const name of ['core', 'builder', 'studio', 'project-format']) {
     assert(tasks.get(`@motionharness/${name}#test:run`).dependencies.includes(`@motionharness/${name}#build`));
   }
   assert(tasks.get('@motionharness/core#build').dependencies.includes('@motionharness/sdk#build'));

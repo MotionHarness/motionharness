@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture, selectExportFormat } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage, selectExportFormat, sessionApi } from './native-harness.mjs';
 
 test('Standard keeps new panels and state through delayed replies, and export can continue in the background', { timeout: 120000 }, async t => {
   const fixture = await nativeFixture(t, 'standard-ui');
@@ -11,16 +9,16 @@ test('Standard keeps new panels and state through delayed replies, and export ca
   const created = await fixture.run('new', project);
   assert.equal(created.projectType, 'standard');
   const session = await fixture.run('open', project);
-  const browser = await chromium.launch({ executablePath: findBrowserExecutable(), headless: true });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, locale:'zh-CN' });
-  const errors = []; page.on('pageerror', error => errors.push(String(error)));
-  await page.addInitScript(()=>{window.showSaveFilePicker=undefined;});
-  await page.goto(session.url);
+  const { page, errors } = await openBrowserPage(t, {
+    viewport: { width: 1360, height: 900 },
+    locale: 'zh-CN',
+    initScript: () => { window.showSaveFilePicker = undefined; },
+    url: session.url,
+  });
   await page.waitForSelector('main[data-preview-current="true"]');
-  const api=session.sessionUrl+'/api';
-  await fixture.until(async()=>{const value=await(await fetch(api+'/studio/sessions')).json();return value.sessions.some(session=>session.state?.playback);},'Studio report');
-  const navigate=async operation=>{const response=await fetch(api+'/studio/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation})});const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));return result;};
+  const api = sessionApi(session);
+  await fixture.until(async () => (await api.get('/studio/sessions')).sessions.some(session => session.state?.playback), 'Studio report');
+  const navigate = operation => api.post('/studio/control', { operation });
   const positioned=await navigate({type:'playback',operation:{type:'seek',time:1.25}});
   assert.equal(positioned.state.playback.time,1.25);
   const stepped=await navigate({type:'timeline',operation:{type:'step',direction:1}});

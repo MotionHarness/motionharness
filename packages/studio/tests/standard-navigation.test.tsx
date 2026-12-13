@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { act, fireEvent, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {t} from '@motionharness/core/i18n';
@@ -16,17 +15,8 @@ vi.mock('../src/components/moments/OpeningBall.js',()=>({OpeningBall:()=> <canva
 vi.mock('@motionharness/core/standard-preview',()=>({createStandardPreview:(_node:unknown,_base:unknown,state:any,callbacks:any)=>({
   setTarget(target:any){callbacks.presented({...target,id:1,buildId:state.buildId,generation:state.generation});},invalidate(){},dispose:async()=>{},
 })}));
-beforeEach(()=>{
-  mocks.previewPlayback.sequential=false;mocks.previewPlayback.slow=false;
-  vi.useFakeTimers();vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});vi.stubGlobal('requestAnimationFrame',()=>0);
-  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(400);
-  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(200);
-  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,400,200));
-  Object.defineProperty(navigator,'sendBeacon',{value:vi.fn(),configurable:true});
-  document.head.innerHTML='<meta name="mh-api" content="/api"><meta name="mh-base" content="/base"><meta name="mh-client" content="test">';
-  document.body.innerHTML='<div id="root"></div>';
-});
-afterEach(()=>{act(()=>window.dispatchEvent(new Event('pagehide')));vi.restoreAllMocks();vi.unstubAllGlobals();vi.useRealTimers();document.head.replaceChildren();document.body.replaceChildren();mocks.workspace=undefined;mocks.playback=undefined;});
+beforeEach(() => { mocks.previewPlayback.sequential=false; mocks.previewPlayback.slow=false; vi.useFakeTimers(); vi.stubGlobal('requestAnimationFrame',()=>0); vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(400); vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(200); vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,400,200)); Object.defineProperty(navigator,'sendBeacon',{value:vi.fn(),configurable:true}); document.head.innerHTML='<meta name="mh-api" content="/api"><meta name="mh-base" content="/base"><meta name="mh-client" content="test">'; document.body.innerHTML='<div id="root"></div>'; });
+afterEach(() => { act(()=>window.dispatchEvent(new Event('pagehide'))); document.head.replaceChildren(); document.body.replaceChildren(); mocks.workspace=undefined; mocks.playback=undefined; });
 async function mount(){
   const config={version:3,projectType:'standard',runtimeVersion:1,entry:'scene.js',width:400,height:200,duration:10,fps:30} as const;
   const state={projectType:'standard',schema:config,buildId:'b',generation:'1',styles:[],sourceCurrent:true,
@@ -115,7 +105,7 @@ it('uses shared timeline keyboard zoom, single-frame stepping and browser zoom g
 });
 
 it('the mounted Standard monitor uses cursor-anchored zoom and cancels hand drags with Escape',async()=>{
- await mount();vi.stubGlobal('PointerEvent',class extends MouseEvent {pointerId=1;pointerType='mouse';});
+ await mount();
  const monitor=document.querySelector<HTMLElement>('.standard-monitor')!,stage=document.querySelector<HTMLElement>('.standard-stage')!;
  Object.assign(monitor,{setPointerCapture:vi.fn(),hasPointerCapture:()=>false});
  const view=()=>({x:parseFloat(stage.style.left),y:parseFloat(stage.style.top),scale:parseFloat(stage.style.width)/400});

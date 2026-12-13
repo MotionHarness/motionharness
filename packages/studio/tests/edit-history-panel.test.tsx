@@ -1,8 +1,6 @@
-// @vitest-environment jsdom
-import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {ProjectHistoryPanel} from '../src/components/history/ProjectHistoryPanel.js';
-afterEach(cleanup);
 const actions={locked:false,create:vi.fn(async()=>{}),restore:vi.fn(async()=>{})};
 it('interleaves edits and checkpoints by time, preserving undo state and separate identities',async()=>{
  const base={source:'ui' as const,label:'修改参数',parameters:['字号'],undone:false,current:false};

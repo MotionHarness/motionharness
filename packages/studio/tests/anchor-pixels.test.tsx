@@ -1,12 +1,11 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ParameterField } from '../src/components/parameters/ParameterField.js';
 import { MultiParameterPanel } from '../src/components/parameters/MultiParameterPanel.js';
 import { defineComponent, defineComposition, discoverComposition, field, type InstanceReference } from '@motionharness/sdk';
 import { createCompositionDocument } from '@motionharness/core/composition';
 import type { CompositionOperation } from '@motionharness/core/composition-commands';
-afterEach(() => { cleanup(); document.querySelectorAll('[data-anchor-test]').forEach(node => node.remove()); });
+afterEach(() => { document.querySelectorAll('[data-anchor-test]').forEach(node => node.remove()); });
 
 it('stores the edited pixel distance directly, including points outside the layer', async () => {
   const commit = vi.fn(async () => {});

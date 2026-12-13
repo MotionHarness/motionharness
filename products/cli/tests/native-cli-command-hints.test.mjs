@@ -3,9 +3,8 @@ import { test } from 'node:test';
 import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execute, nativeFixture } from './native-harness.mjs';
+import { execute, nativeBinary, nativeFixture } from './native-harness.mjs';
 
-const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
 const sdk = process.env.MH_NATIVE_TEST_SDK || fileURLToPath(new URL('../../sdk', import.meta.url));
 const standardSource = "export default function({root}) { root.style.background='#11bb77'; return {prepareFrame() {},dispose() {}}; }\n";
 const proSource = "import {defineComponent,defineComposition} from '@motionharness/sdk';\n"
@@ -26,7 +25,7 @@ async function createProject(f, kind) {
       ? join(f.root, (await stat(sdk)).isDirectory() ? 'sdk' : 'sdk.tgz') : sdk;
     args.push('--type', 'pro', '--sdk', 'file:' + localSdk, '--no-install');
   }
-  const created = JSON.parse(await execute(binary, args, f.env, f.root));
+  const created = JSON.parse(await execute(nativeBinary, args, f.env, f.root));
   if (kind === 'standard') {
     const config = JSON.parse(await readFile(join(project, created.config), 'utf8'));
     Object.assign(config, { width: 64, height: 48, fps: 10, duration: 0.2 });
@@ -53,14 +52,14 @@ for (const kind of ['standard', 'pro']) {
     assert.equal((await stat(join(project, created.config))).isFile(), true);
     assert.equal((await stat(join(project, created.entry))).isFile(), true);
     assert.equal((await f.run('daemon', 'status')).running, false, 'creation only initializes files');
-    const preview = JSON.parse(await execute(binary, ['preview', '--project', project, '--times', '[0]', '--contact-sheet'], f.env, outside));
+    const preview = JSON.parse(await execute(nativeBinary, ['preview', '--project', project, '--times', '[0]', '--contact-sheet'], f.env, outside));
     assert.equal(preview.complete, true);
     assert.equal(preview.frames.length, 1);
     assert.equal(preview.frames[0].time, 0);
     const output = join(project, '.tmp', 'output.mp4');
-    const rendered = JSON.parse(await execute(binary, ['render', output, '--project', project], f.env, outside));
+    const rendered = JSON.parse(await execute(nativeBinary, ['render', output, '--project', project], f.env, outside));
     assert.equal(rendered.saved, true);
-    const media = JSON.parse(await execute(binary, ['preview', '--file', output], f.env, outside));
+    const media = JSON.parse(await execute(nativeBinary, ['preview', '--file', output], f.env, outside));
     assert.equal(media.width, 64);
     assert.equal(media.height, 48);
     assert.equal(media.fps, 10);
@@ -81,7 +80,7 @@ test('render conflict retry preserves export inputs, output format and existing 
   const expected = join(project, '.tmp', "revision's $HOME-" + (process.platform === 'win32' ? '3' : '4') + '.mp4');
   const options = { start: 0.1, duration: 0.1, width: 96, height: 64, fps: 10 };
   let retry;
-  await assert.rejects(execute(binary, ['render', output, '--project', project, '--json', JSON.stringify(options),
+  await assert.rejects(execute(nativeBinary, ['render', output, '--project', project, '--json', JSON.stringify(options),
     '--owner', "author's $HOME task", '--output-format', 'text'], f.env, outside), error => {
     assert.match(error.message, /Output already exists/);
     retry = error.message.split('Retry with a new output path:\n')[1]?.split('\n')[0].trim();
@@ -95,7 +94,7 @@ test('render conflict retry preserves export inputs, output format and existing 
   assert.equal(result.saved, true);
   assert.equal(await readFile(output, 'utf8'), 'existing output must remain unchanged');
   assert.equal((await stat(next)).isDirectory(), true);
-  const media = JSON.parse(await execute(binary, ['preview', '--file', expected], f.env, outside));
+  const media = JSON.parse(await execute(nativeBinary, ['preview', '--file', expected], f.env, outside));
   assert.equal(media.width, 96);
   assert.equal(media.height, 64);
   assert.equal(media.fps, 10);

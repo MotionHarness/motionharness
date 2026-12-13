@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import {useState} from 'react';
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -10,7 +9,7 @@ import {KeyframeContextMenu,type KeyframeMenuTarget} from '../src/components/tim
 import {keyframeClipboard} from '../src/studio/keyframe-clipboard.js';
 
 const schema=discoverComposition(defineComposition({id:'menu',width:100,height:100,duration:5,fps:30,component:defineComponent({id:'scene',parameters:{x:field.number({label:'X',default:0,animatable:true,defaultAnimation:{keyframes:[{time:1,value:2,easing:'ease-in'},{time:2,value:4}]}})},component:()=>null})}));
-afterEach(()=>{cleanup();keyframeClipboard.clear();});
+afterEach(() => { keyframeClipboard.clear(); });
 function setup(locked=false){
  const document=createCompositionDocument(schema),key={instanceId:document.rootInstanceId,parameter:'x',keyframeId:document.instances[document.rootInstanceId].tracks.x.keyframes[0].id};
  const target={x:20,y:20,keys:[key,key]},commit=vi.fn(),closed=vi.fn();

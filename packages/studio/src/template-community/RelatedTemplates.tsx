@@ -4,12 +4,11 @@ import {Button} from '@motionharness/ui/button';
 import {useCommunity} from './context.js';
 import {useResource} from './hooks.js';
 import type {CommunityClient, TemplateCard} from './model.js';
-import {shouldHandleClientNavigation} from './navigation.js';
-import {TemplateTile} from './shared.js';
+import {CommunityLink, TemplateTile} from './shared.js';
 import {purposeLabel, type TemplatePurpose, type TemplateStyle} from './taxonomy.js';
 
 export function RelatedTemplates({client, currentId, purpose, styles}: {client: CommunityClient; currentId: string; purpose?: TemplatePurpose; styles?: readonly TemplateStyle[]}) {
-  const {t, href, navigate} = useCommunity();
+  const {t} = useCommunity();
   const {resource} = useResource(useCallback(async (signal: AbortSignal) => {
     const items: TemplateCard[] = [];
     const seen = new Set([currentId]);
@@ -34,11 +33,7 @@ export function RelatedTemplates({client, currentId, purpose, styles}: {client: 
     <div className="hub-section-head">
       <h2 id="hub-related-heading"><Sparkles size={16} aria-hidden="true"/>{heading}</h2>
       <Button asChild variant="ghost" size="sm" data-telemetry-id="studio.community.detail.browse-related" className="hub-section-more">
-        <a data-telemetry-id="studio.community.detail.browse-related" href={href(morePath)} onClick={navigate ? event => {
-          if (!shouldHandleClientNavigation(event)) return;
-          event.preventDefault();
-          navigate(morePath);
-        } : undefined}>{t('浏览全部')}<ArrowRight size={14} aria-hidden="true"/></a>
+        <CommunityLink data-telemetry-id="studio.community.detail.browse-related" to={morePath}>{t('浏览全部')}<ArrowRight size={14} aria-hidden="true"/></CommunityLink>
       </Button>
     </div>
     <div className="hub-grid">{resource.value.items.map(item => <TemplateTile key={item.versionId} template={item}/>)}</div>

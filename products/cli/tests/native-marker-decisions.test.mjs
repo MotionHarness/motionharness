@@ -2,15 +2,12 @@ import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {execute,nativeFixture} from './native-harness.mjs';
+import {execute,nativeBinary,nativeFixture,openBrowserPage} from './native-harness.mjs';
 import {proSource} from './fixtures/pro-handoff-projects.mjs';
 
 const control=(page,id)=>page.locator('[data-telemetry-id="'+id+'"]');
 const light=page=>control(page,'markers.settings').locator('.studio-note-policy-light');
-const binary=process.env.MH_NATIVE_TEST_BINARY||fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
+const binary=nativeBinary;
 
 test('Agent marker reads and updates use the Studio retention policy across settings directories',{timeout:60000},async t=>{
  const f=await nativeFixture(t,'marker-retention-policy'),directory=join(f.root,'standard');
@@ -49,12 +46,10 @@ test('Agent marker reads and updates use the Studio retention policy across sett
 });
 
 test('Studio adds unpositioned notes, and one user policy governs both projects and Agent receipts',{timeout:120000},async t=>{
- const f=await nativeFixture(t,'marker-decisions'),directory=join(f.root,'standard');
+ const f=await nativeFixture(t,'marker-decisions');
  const run=(path,...args)=>f.run(...args,'--project',path);
- await f.run('new',directory);
- const standard=await f.run('open',directory),pro=await f.project('pro',proSource);
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const errors=[];
+ const standard=await f.standardProject('standard'),directory=standard.directory,pro=await f.project('pro',proSource);
+ const {browser,errors}=await openBrowserPage(t);
  const pageFor=async session=>{
   const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'});
   page.on('pageerror',error=>errors.push(String(error)));

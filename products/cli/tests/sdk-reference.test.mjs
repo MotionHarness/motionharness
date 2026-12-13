@@ -1,23 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { execute } from './native-harness.mjs';
+import { execute, nativeBinary, tempTestDir } from './native-harness.mjs';
 
-const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
 const env = { ...process.env, MH_TELEMETRY_ENDPOINT: '', MH_NO_UPDATE_NOTIFIER: '1' };
 
 async function inspectSymbol(project, symbol) {
-  const stdout = await execute(binary, ['skill', '--output-format', 'json', '--symbol', symbol, '--project', project], env);
+  const stdout = await execute(nativeBinary, ['skill', '--output-format', 'json', '--symbol', symbol, '--project', project], env);
   return JSON.parse(stdout);
 }
 
 async function installedSdk(t, declarations) {
-  const temporary = fileURLToPath(new URL('../../../.tmp/sdk-reference/', import.meta.url));
-  await mkdir(temporary, { recursive: true });
-  const root = await mkdtemp(join(temporary, 'lookup-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await tempTestDir(t, 'lookup-', 'sdk-reference');
   const sdk = join(root, 'installed-sdk'), project = join(root, 'project');
   await mkdir(join(sdk, 'dist'), { recursive: true });
   await mkdir(join(project, 'node_modules/@motionharness'), { recursive: true });
@@ -49,10 +44,7 @@ test('symbol lookup follows the project SDK symlink and never executes its runti
 });
 
 test('missing SDK guidance distinguishes an empty directory, a wrong directory and an uninstalled project', async t => {
-  const temporary = fileURLToPath(new URL('../../../.tmp/sdk-reference/', import.meta.url));
-  await mkdir(temporary, { recursive: true });
-  const root = await mkdtemp(join(temporary, 'guidance-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await tempTestDir(t, 'guidance-', 'sdk-reference');
   const empty = join(root, 'empty');
   await mkdir(empty);
   await assert.rejects(() => inspectSymbol(empty, '*'), error => {

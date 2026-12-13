@@ -5,7 +5,7 @@ import { deferred, enabledPolicy, json, telemetryHost } from './telemetry-fixtur
 
 const controllers: StudioTelemetryController[] = [];
 const create = () => { const controller = createStudioTelemetryController('/api'); controllers.push(controller); return controller; };
-afterEach(() => { for (const controller of controllers.splice(0)) controller.dispose(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); history.replaceState(null, '', '/'); });
+afterEach(() => { for (const controller of controllers.splice(0)) controller.dispose(); history.replaceState(null, '', '/'); });
 
 it('ignores a status response started before a newly committed disable', async () => {
   const host = telemetryHost(), stale = deferred<Response>(), controller = create(); await controller.refresh();

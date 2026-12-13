@@ -1,7 +1,7 @@
 import{validateCommunityConfig}from'./community-config.js';
 import type{CommunityConfig}from'./community-config.js';
 
-export const COMMUNITY_FETCH_TIMEOUT_MS=5000;
+const COMMUNITY_FETCH_TIMEOUT_MS=5000;
 function cacheKey(url:string):string{
  return `mh.studio.community.v1:${url}`;
 }

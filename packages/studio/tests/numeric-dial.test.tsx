@@ -1,9 +1,7 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { NumericEditor } from '../src/components/parameters/NumericEditor.js';
 import { ParameterField } from '../src/components/parameters/ParameterField.js';
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function pointer(target: HTMLElement, type: string, x: number, y = 100, shiftKey = false) {
   Object.assign(target, { setPointerCapture: vi.fn(), hasPointerCapture: () => type !== 'lostpointercapture', releasePointerCapture: vi.fn() });

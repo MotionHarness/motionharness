@@ -11,14 +11,6 @@ export function isNonSharedByteView(value: unknown): value is Uint8Array<ArrayBu
     return true;
   } catch { return false; }
 }
-export function dataRecord(value: unknown, allowed: readonly string[], context: string): Record<string, unknown> {
-  archiveCheck(value !== null && typeof value === "object" && !Array.isArray(value) &&
-    [Object.prototype, null].includes(Object.getPrototypeOf(value)), "invalid_writer_input", `${context} must be a plain object`);
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  archiveCheck(Reflect.ownKeys(value).every(key => typeof key === "string" && allowed.includes(key) &&
-    "value" in descriptors[key] && descriptors[key].enumerable), "invalid_writer_input", `${context} contains unsupported fields or accessors`);
-  return value as Record<string, unknown>;
-}
 export function snapshotJson(value: unknown, maxBytes: number): Json {
   let size = 0;
   const ancestors = new Set<object>();

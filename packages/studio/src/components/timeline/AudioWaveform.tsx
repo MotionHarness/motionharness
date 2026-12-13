@@ -1,16 +1,18 @@
-import {useContext,useMemo,useRef,useSyncExternalStore} from 'react';
+import {createContext,useContext,useMemo,useRef,useSyncExternalStore} from 'react';
 import type {AuthorComputed} from '../../studio/work-runtime.js';
 import type {CompositionSchema} from '@motionharness/sdk';
 import type {CompositionDocument} from '@motionharness/core/composition';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
 import {createAudioWaveformReader,readAudioWaveform} from '@motionharness/core/composition-audio';
 import type {TimelineGeometry} from './TimelineRanges.js';
-import {WaveformActualAmplitude,WaveformCanvas,type WaveformReader} from './WaveformCanvas.js';
+import {WaveformCanvas,type WaveformReader} from '@motionharness/ui/waveform';
 import {useStudioI18n} from '../../lib/i18n.js';
-import {animationDocument} from '../../studio/animation-document.js';
+import {animationDocument} from '@motionharness/core/composition-surface';
 import {audioWaveformCache} from '../../studio/audio-waveform-cache.js';
 import {sourceWaveformPeak,type DisplayAudioWaveform} from '../../studio/audio-waveform-computation.js';
 import type {WaveformPriority} from '../../studio/waveform-task-queue.js';
+
+export const WaveformActualAmplitude=createContext(false);
 
 type Drawn={instanceId:string;complete:boolean;reader:WaveformReader;sourcePeak:number;gain:number;range?:{start:number;end:number}};
 

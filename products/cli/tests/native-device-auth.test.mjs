@@ -2,13 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import { spawn, execFile } from 'node:child_process';
-import { chmod, link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { nativeBinary, tempTestDir } from './native-harness.mjs';
 
-const root = fileURLToPath(new URL('../../../', import.meta.url));
-const binary = process.env.MH_NATIVE_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
+const binary = process.env.MH_NATIVE_BINARY || nativeBinary;
 const deviceCode = 'D'.repeat(43);
 const accessToken = `mh_cli_${'A'.repeat(43)}`;
 const exec = promisify(execFile);
@@ -30,8 +29,7 @@ async function publicRead(path, enabled) {
   await aclCommand(path, `$acl=Get-Acl -LiteralPath $env:MH_TEST_ACL_PATH; $rule=[Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new('S-1-1-0'),[Security.AccessControl.FileSystemRights]::Read,[Security.AccessControl.AccessControlType]::Allow); $acl.${enabled ? 'AddAccessRule' : 'RemoveAccessRuleSpecific'}($rule); Set-Acl -LiteralPath $env:MH_TEST_ACL_PATH -AclObject $acl`);
 }
 async function fixture(t, responses = []) {
-  const parent = join(root, '.tmp/device-auth/native'); await mkdir(parent, { recursive: true });
-  const dir = await mkdtemp(join(parent, 'case-'));
+  const dir = await tempTestDir(null, 'case-', 'device-auth/native');
   const state = { approved: false, revoked: false, starts: 0, polls: [], logoutFails: false, logoutCalls: 0, cancels: 0, responses: [...responses] };
   const server = createServer(async (req, res) => {
     let input = ''; for await (const bytes of req) input += bytes;

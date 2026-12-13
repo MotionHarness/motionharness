@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {chmod,readFile,writeFile,mkdir,stat,rm} from 'node:fs/promises';
+import {chmod,readFile,writeFile,stat,rm} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {processSnapshot as processes,descendants,sameProcess} from './process-snapshot.mjs';
 import {nativeFixture,execute} from './native-harness.mjs';
-const binary=fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
 const sdk=fileURLToPath(new URL('../../sdk',import.meta.url));
 const cliRequire=createRequire(new URL('../package.json',import.meta.url));
 const typecheckerBinary=()=>join(dirname(cliRequire.resolve(`@typescript/typescript-${process.platform}-${process.arch}/package.json`)),'lib',process.platform==='win32'?'tsc.exe':'tsc');

@@ -3,9 +3,7 @@ import {test} from 'node:test';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage} from './native-harness.mjs';
 import {standardSource} from './fixtures/pro-handoff-projects.mjs';
 
 const control=(page,id)=>page.locator(`[data-telemetry-id="${id}"]`);
@@ -77,13 +75,11 @@ async function inspectExpansion(page,source,editor,name){
 
 test('Pro glass expands from its visible plate at the center, edges and below the point', {timeout:180000},async t=>{
  await mkdir(output,{recursive:true});t.diagnostic(`Artifacts: ${output}`);
- const f=await nativeFixture(t,'pro-marker-motion'),root=join(f.root,'standard');await f.run('new',root);
- await writeFile(join(root,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:640,height:360,duration:3,fps:30}));
- await writeFile(join(root,'src/scene.js'),standardSource);
- const opened=await f.run('open',root),args=['--project',root];
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN',reducedMotion:'no-preference'}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
- await page.goto(opened.url);await page.locator('[data-preview-current="true"]').first().waitFor();await f.run('studio','seek','1',...args);await control(page,'mode.pro').click();
+ const f=await nativeFixture(t,'pro-marker-motion');
+ const opened=await f.standardProject('standard',{config:{width:640,height:360,duration:3,fps:30},scene:standardSource});
+ const args=['--project',opened.directory];
+ const {page,errors}=await openBrowserPage(t,{viewport:{width:1280,height:800},locale:'zh-CN',reducedMotion:'no-preference',url:opened.url});
+ await page.locator('[data-preview-current="true"]').first().waitFor();await f.run('studio','seek','1',...args);await control(page,'mode.pro').click();
  const cases=[['center',320,180,1280],['left',8,180,1280],['right',632,180,1280],['below',320,8,1280],['flip',320,90,1280],['narrow',320,180,390],['mid-hover',320,180,1280]];
  const results=[];
  for(const [name,x,y,width] of cases){

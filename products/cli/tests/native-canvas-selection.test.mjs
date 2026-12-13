@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chromium} from 'playwright-core';
-import {PNG} from 'pngjs';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,readPng} from './native-harness.mjs';
 
 const source=`import {createContext,useContext,useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -34,11 +31,10 @@ test('native Studio keeps CSS 3D and surface selection separate from bound Layer
  const output=fileURLToPath(new URL('../../../.tmp/canvas-selection-browser/',import.meta.url));await mkdir(output,{recursive:true});
  const state=await(await fetch(project.url+project.api+'/state')).json();
  const report={status:'running',checks:[],errors:[],buildId:state.buildId};
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});
+ const {browser,page,errors}=await openBrowserPage(null,{viewport:{width:1600,height:1100},timeout:15000,formatError:error=>error.message,url:project.url+'/?lang=en'});
+ report.errors=errors;
  try{
-  const page=await browser.newPage({viewport:{width:1600,height:1100}});page.setDefaultTimeout(15000);
-  page.on('pageerror',error=>report.errors.push(error.message));
-  await page.goto(project.url+'/?lang=en');await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();
   const front=page.frameLocator('iframe[data-mh-composition-viewport]').locator('[data-mh-preview-buffer="visible"] [data-pick-name="Front"]');await front.waitFor();
   await page.waitForFunction(buildId=>document.querySelector('main')?.getAttribute('data-preview-build-id')===buildId,report.buildId);
   report.url=page.url();
@@ -110,7 +106,7 @@ test('native Studio keeps CSS 3D and surface selection separate from bound Layer
   report.checks.push('Escape cancels a frame-originated drag and releases its actual pointer capture');
   const after=join(f.root,'after.png');await run('preview','--time','0','--output',after);
   assert.deepEqual((await run('inspect','--view','full')).document,initial.document);assert.deepEqual((await run('inspect','--view','full')).editHistory,initial.editHistory);
-  assert.deepEqual(PNG.sync.read(await readFile(after)).data,PNG.sync.read(await readFile(before)).data);
+  assert.deepEqual((await readPng(after)).data,(await readPng(before)).data);
   report.checks.push('selection leaves document/history and authored preview pixels unchanged');
   await run('param','set',rootId,'composited','--value','true');
   await page.frameLocator('iframe[data-mh-composition-viewport]').locator('[data-mh-preview-buffer="visible"] [data-compositor-source][style*="opacity: 0"]').waitFor({state:'attached'});
@@ -130,7 +126,7 @@ test('native Studio keeps CSS 3D and surface selection separate from bound Layer
   await run('param','set',surfaceId,'drawingOnly','--value','true');
   await canvas.and(frameDocument.locator('[data-mh-render-only]')).waitFor();
   await run('preview','--time','0','--output',renderOnlyFrame);
-  assert.deepEqual(PNG.sync.read(await readFile(renderOnlyFrame)).data,PNG.sync.read(await readFile(originalSurfaceFrame)).data);
+  assert.deepEqual((await readPng(renderOnlyFrame)).data,(await readPng(originalSurfaceFrame)).data);
   await page.locator('[data-timeline-instance="'+surfaceId+'"]').getByText('WebGL surface',{exact:true}).click();await selected(surfaceId);
   await outline.locator('polygon').waitFor({state:'detached'});
   const passedPoint=await point(canvas);

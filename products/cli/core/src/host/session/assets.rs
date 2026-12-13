@@ -172,7 +172,7 @@ impl BrowserOriginal {
     }
 }
 
-fn byte_range(method: &Method, headers: &HeaderMap, size: u64) -> Result<Option<Range<u64>>, ()> {
+pub(crate) fn byte_range(method: &Method, headers: &HeaderMap, size: u64) -> Result<Option<Range<u64>>, ()> {
     if method != Method::GET || headers.contains_key(header::IF_RANGE) {
         return Ok(None);
     }

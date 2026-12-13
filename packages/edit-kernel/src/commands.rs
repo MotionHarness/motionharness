@@ -1,7 +1,7 @@
 use super::{animation, document, number, object, safe_integer, string, uuid, values};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn field<'a>(
     document: &Value,
@@ -14,28 +14,87 @@ pub(super) fn field<'a>(
         .get(name)
         .context("Unknown parameter")
 }
-pub(super) fn children(document: &Value, schema: &Value, id: &str) -> Result<Vec<String>> {
+pub(crate) fn field_children<'a>(field: &Value, value: &'a Value) -> Result<Vec<&'a str>> {
+    match field["kind"].as_str() {
+        Some("component") if !value.is_null() => Ok(vec![string(&value["$instance"])?]),
+        Some("component-list") if !value.is_null() => value
+            .as_array()
+            .context("Invalid component list")?
+            .iter()
+            .map(|item| string(&item["$instance"]))
+            .collect(),
+        _ => Ok(Vec::new()),
+    }
+}
+pub(crate) fn child_ids<'a>(document: &'a Value, schema: &Value, id: &str) -> Result<Vec<&'a str>> {
     let instance = &document["instances"][id];
-    let mut children = Vec::new();
+    let mut ids = Vec::new();
     for (name, field) in
         object(&schema["components"][string(&instance["componentId"])?]["parameters"])?
     {
-        if field["kind"] == "component" {
-            children.push(string(&instance["values"][name]["$instance"])?.into());
-        }
-        if field["kind"] == "component-list" {
-            for item in instance["values"][name]
-                .as_array()
-                .context("Invalid list")?
-            {
-                children.push(string(&item["$instance"])?.into());
-            }
+        if let Some(value) = instance["values"].get(name) {
+            ids.extend(field_children(field, value)?);
         }
     }
     for reference in crate::attached::references(instance) {
-        children.push(string(&reference["$instance"])?.into());
+        ids.push(string(&reference["$instance"])?);
     }
-    Ok(children)
+    Ok(ids)
+}
+pub(super) fn children(document: &Value, schema: &Value, id: &str) -> Result<Vec<String>> {
+    Ok(child_ids(document, schema, id)?
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
+}
+pub(crate) fn remove_instances(document: &mut Value, removed: &HashSet<String>) {
+    if removed.is_empty() {
+        return;
+    }
+    let instances = document["instances"].as_object_mut().unwrap();
+    for id in removed {
+        instances.shift_remove(id);
+    }
+    if let Some(order) = document.get_mut("layerOrder").and_then(Value::as_array_mut) {
+        order.retain(|item| !item.as_str().is_some_and(|id| removed.contains(id)));
+    }
+}
+pub(crate) fn remove_subtrees(
+    document: &mut Value,
+    schema: &Value,
+    mut pending: Vec<String>,
+) -> Result<()> {
+    let mut removed = HashSet::new();
+    while let Some(id) = pending.pop() {
+        if removed.insert(id.clone()) {
+            pending.extend(children(document, schema, &id)?);
+        }
+    }
+    remove_instances(document, &removed);
+    Ok(())
+}
+pub(crate) fn instantiate_list_item(
+    document: &mut Value,
+    schema: &Value,
+    field: &Value,
+    initial: &Value,
+    sibling_names: &[String],
+) -> Result<(String, String)> {
+    let component = string(&field["componentId"])?;
+    let mut created =
+        document::create_component(schema, Some(&document["settings"]), component, initial)?;
+    let root = string(&created["rootInstanceId"])?.to_owned();
+    created["instances"][&root]["timing"] =
+        field.get("timing").cloned().unwrap_or(json!({"start":0}));
+    let child_name = document::available_name(string(&field["label"])?, sibling_names, true);
+    created["instances"][&root]["name"] = json!(child_name);
+    for (id, instance) in object(&created["instances"])? {
+        if document["instances"].get(id).is_some() {
+            bail!("Instance identity collision");
+        }
+        document["instances"][id] = instance.clone();
+    }
+    Ok((root, child_name))
 }
 pub(super) fn owners(document: &Value, schema: &Value) -> Result<HashMap<String, String>> {
     let mut owners = HashMap::new();
@@ -492,24 +551,13 @@ pub(crate) fn edit_list(document: &mut Value, schema: &Value, request: &Value) -
             }
             values::parameter(field, value, name)?;
         }
-        let mut root_schema = schema.clone();
-        root_schema["rootComponentId"] = json!(component);
-        root_schema["settings"] = document["settings"].clone();
-        let mut created = document::create(&root_schema, &Value::Object(props))?;
-        let root = string(&created["rootInstanceId"])?.to_owned();
-        created["instances"][&root]["timing"] =
-            field.get("timing").cloned().unwrap_or(json!({"start":0}));
-        created["instances"][&root]["name"] = json!(document::available_name(
-            string(&field["label"])?,
+        let (root, _) = instantiate_list_item(
+            document,
+            schema,
+            &field,
+            &Value::Object(props),
             &sibling_names,
-            true
-        ));
-        for (id, instance) in object(&created["instances"])? {
-            if document["instances"].get(id).is_some() {
-                bail!("Instance identity collision");
-            }
-            document["instances"][id] = instance.clone();
-        }
+        )?;
         references.push(json!({"$instance":root}));
     } else {
         let id = crate::string_field(request, "instanceId")?;
@@ -520,19 +568,7 @@ pub(crate) fn edit_list(document: &mut Value, schema: &Value, request: &Value) -
         match operation {
             "remove" => {
                 references.remove(selected);
-                let mut pending = vec![id.to_owned()];
-                while let Some(id) = pending.pop() {
-                    pending.extend(children(document, schema, &id)?);
-                    document["instances"]
-                        .as_object_mut()
-                        .unwrap()
-                        .shift_remove(&id);
-                    if let Some(order) =
-                        document.get_mut("layerOrder").and_then(Value::as_array_mut)
-                    {
-                        order.retain(|item| item != &id);
-                    }
-                }
+                remove_subtrees(document, schema, vec![id.to_owned()])?;
             }
             "move" => {
                 if !safe_integer(&request["index"])

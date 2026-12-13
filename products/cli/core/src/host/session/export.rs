@@ -333,22 +333,6 @@ impl Session {
         let bytes = tokio::select! { result = to_bytes(request.into_body(), 1024 * 1024) => result?, _ = self.cancel.cancelled() => bail!("Session is closing") };
         let input: Value = serde_json::from_slice(&bytes)?;
         let runner = input["runner"].as_str().unwrap_or("");
-        if operation == "frame" {
-            let captured: Result<super::super::exports::CapturedFrame> = async {
-                let frame = self.exports.lock().await.capture_frame(id, runner, &input["frame"])?;
-                tokio::select! {
-                    result = frame => result.context("Export browser closed before capture")?,
-                    _ = self.cancel.cancelled() => Err(anyhow::anyhow!("Export capture cancelled")),
-                }
-            }.await;
-            if captured.is_err() && self.exports.lock().await.read(id)?["cancelRequested"] == true {
-                return Ok((StatusCode::CONFLICT, Json(json!({"error":"Export capture cancelled","cancelled":true}))).into_response());
-            }
-            let (png, metrics) = captured?;
-            let mut response = content("image/png", png);
-            response.headers_mut().insert("x-mh-frame-metrics", metrics.to_string().parse()?);
-            return Ok(response);
-        }
         let result = match operation {
             "performance" => { self.exports.lock().await.record_performance(id,runner,&input)?; json!({"recorded":true}) },
             "progress" => self.exports.lock().await.update(id, runner, &input)?,
@@ -567,70 +551,60 @@ impl Session {
 #[cfg(test)]
 mod finalization_tests {
     use super::*;
+    use crate::test_support::{export_snapshot, export_upload, tmp_base};
 
     #[test]
     fn failed_completion_journal_does_not_retain_a_finished_worker() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/export-cleanup-tests");
-        fs::create_dir_all(&temporary)?;
+        let temporary = tmp_base("export-cleanup-tests")?;
         for outcome in ["failed", "cancelled"] {
-        let root = tempfile::tempdir_in(&temporary)?;
-        let mut exports = super::super::super::exports::Exports::open(root.path(), root.path())?;
-        let state = exports.begin(json!({"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}}), &json!({"format":"png"}), &Value::Null, &json!({"kind":"user"}), super::super::super::exports::ExportInputs::default())?;
-        let id = state["id"].as_str().unwrap();
-        exports.claim(id, "runner")?;
-        let (path, _) = exports.begin_upload(id, "runner")?;
-        fs::write(&path, b"owned artifact")?;
-        exports.end_upload(id, Some(path.clone()))?;
-        if outcome == "cancelled" { exports.cancel(id, None)?; }
-        let journal = root.path().join(".mh/export-state.json");
-        let previous = fs::read(&journal)?;
-        fs::remove_file(&journal)?;
-        fs::create_dir(&journal)?;
-        let exporting = AtomicBool::new(true);
-        assert!(finish_supervised_export(&mut exports, &exporting, id, &json!({"status":outcome,"cleaned":true,"error":"renderer stopped"}), Ok(())).is_err());
-        assert!(!exporting.load(Ordering::SeqCst));
-        assert!(!exports.locked());
-        assert_eq!(exports.read(id)?["phase"], "failed");
-        assert_eq!(exports.read(id)?["saved"], false);
-        assert!(exports.read(id)?["error"].as_str().unwrap().contains("completion journal"));
-        assert!(!path.exists());
-        fs::remove_dir(&journal)?;
-        fs::write(&journal, previous)?;
-        let reopened = super::super::super::exports::Exports::open(root.path(), root.path())?;
-        assert!(reopened.artifact(id).is_err());
-        assert!(!reopened.locked());
+            let root = tempfile::tempdir_in(&temporary)?;
+            let mut exports = super::super::super::exports::Exports::open(root.path(), root.path())?;
+            let (id, path) = export_upload(&mut exports, export_snapshot(10), "png", "user", b"owned artifact")?;
+            if outcome == "cancelled" { exports.cancel(&id, None)?; }
+            let journal = root.path().join(".mh/export-state.json");
+            let previous = fs::read(&journal)?;
+            fs::remove_file(&journal)?;
+            fs::create_dir(&journal)?;
+            let exporting = AtomicBool::new(true);
+            assert!(finish_supervised_export(&mut exports, &exporting, &id, &json!({"status":outcome,"cleaned":true,"error":"renderer stopped"}), Ok(())).is_err());
+            assert!(!exporting.load(Ordering::SeqCst));
+            assert!(!exports.locked());
+            assert_eq!(exports.read(&id)?["phase"], "failed");
+            assert_eq!(exports.read(&id)?["saved"], false);
+            assert!(exports.read(&id)?["error"].as_str().unwrap().contains("completion journal"));
+            assert!(!path.exists());
+            fs::remove_dir(&journal)?;
+            fs::write(&journal, previous)?;
+            let reopened = super::super::super::exports::Exports::open(root.path(), root.path())?;
+            assert!(reopened.artifact(&id).is_err());
+            assert!(!reopened.locked());
         }
         Ok(())
     }
 
     #[test]
     fn successful_render_requires_a_durable_completion_and_retains_failed_cleanup() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/export-cleanup-tests");
-        fs::create_dir_all(&temporary)?;
+        let temporary = tmp_base("export-cleanup-tests")?;
         for start_another in [false, true] {
             let root = tempfile::tempdir_in(&temporary)?;
             let mut exports = super::super::super::exports::Exports::open(root.path(), root.path())?;
-            let snapshot = json!({"recordPerformance":true,"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}});
-            let state = exports.begin(snapshot.clone(), &json!({"format":"png"}), &Value::Null, &json!({"kind":"user"}), super::super::super::exports::ExportInputs::default())?;
-            let id = state["id"].as_str().unwrap();
-            exports.claim(id, "runner")?;
-            let (path, _) = exports.begin_upload(id, "runner")?;
-            fs::write(&path, b"rendered successfully")?;
-            exports.end_upload(id, Some(path.clone()))?;
+            let mut snapshot = export_snapshot(10);
+            snapshot["recordPerformance"] = json!(true);
+            let (id, path) = export_upload(&mut exports, snapshot.clone(), "png", "user", b"rendered successfully")?;
             let journal = root.path().join(".mh/export-state.json");
             let previous = fs::read(&journal)?;
             fs::remove_file(&journal)?;
             fs::create_dir(&journal)?;
             let exporting = AtomicBool::new(true);
-            assert!(finish_supervised_export(&mut exports, &exporting, id, &json!({"status":"completed","cleaned":true}), Ok(())).is_err());
-            let state = exports.read(id)?;
+            assert!(finish_supervised_export(&mut exports, &exporting, &id, &json!({"status":"completed","cleaned":true}), Ok(())).is_err());
+            let state = exports.read(&id)?;
             assert_eq!(state["phase"], "failed");
             assert_eq!(state["saved"], false);
             assert!(state["error"].as_str().unwrap().contains("completion journal"));
             assert!(!exports.locked() && !exporting.load(Ordering::SeqCst));
-            assert!(exports.artifact(id).is_err());
-            assert_eq!(exports.job(id)?.artifact.as_ref(), Some(&path));
-            assert_eq!(exports.performance(id)?["status"], "failed");
+            assert!(exports.artifact(&id).is_err());
+            assert_eq!(exports.job(&id)?.artifact.as_ref(), Some(&path));
+            assert_eq!(exports.performance(&id)?["status"], "failed");
             assert_eq!(files::json(&root.path().join(".mh/exports").join(format!("{id}.performance.json")))?["status"], "failed");
 
             fs::remove_dir(&journal)?;
@@ -641,14 +615,14 @@ mod finalization_tests {
                 exports.begin(snapshot, &json!({"format":"png"}), &Value::Null, &json!({"kind":"user"}), super::super::super::exports::ExportInputs::default())?;
             }
             let reopened = super::super::super::exports::Exports::open(root.path(), root.path())?;
-            assert!(reopened.artifact(id).is_err());
+            assert!(reopened.artifact(&id).is_err());
             assert!(!reopened.locked());
-            assert!(files::json(&journal)?["pendingCleanup"].get(id).is_some());
+            assert!(files::json(&journal)?["pendingCleanup"].get(&id).is_some());
             fs::remove_dir(&path)?;
             fs::write(&path, b"owned leftover")?;
             let _recovered = super::super::super::exports::Exports::open(root.path(), root.path())?;
             assert!(!path.exists());
-            assert!(files::json(&journal)?["pendingCleanup"].get(id).is_none());
+            assert!(files::json(&journal)?["pendingCleanup"].get(&id).is_none());
         }
         Ok(())
     }

@@ -1,13 +1,9 @@
-use mh_edit_kernel::{animation, commands, document, selection, time_remap};
+mod common;
+use mh_edit_kernel::{animation, commands, selection, time_remap};
 use serde_json::{json, Value};
 
 fn fixture() -> (Value, Value, String, String) {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../products/cli/tests/fixtures/domain-contract.json"
-    ))
-    .unwrap();
-    let schema = vectors["schema"].clone();
-    let doc = document::create(&schema, &json!({})).unwrap();
+    let (schema, doc) = common::fixture();
     let root = doc["rootInstanceId"].as_str().unwrap().to_owned();
     let child = doc["instances"][&root]["values"]["child"]["$instance"]
         .as_str()

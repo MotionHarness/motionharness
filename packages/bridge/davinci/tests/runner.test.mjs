@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execute } from '../dist/runner.js';
-import { fixture, spec, adoptFixture } from './helpers.mjs';
+import { fixture, spec, adoptFixture, runnerRequest as envelope, stub, catalogBytes, bridgeMetadata } from './helpers.mjs';
 import { Store } from '../dist/core/store.js';
 import { ResolveAdapter } from '../dist/adapters/resolve.js';
 import { Bridge } from '../dist/core/bridge.js';
 import { OfxEntry } from '../dist/core/ofx-entry.js';
 import { digest } from '../dist/core/hash.js';
-const envelope = (f,operation,input={},workspace=f.bridge.store.root) => ({ operation, workspace, input, configRoot:join(f.root,'config'), componentRoot:join(f.root,'component'), cliPath:'/fixture/mh', workerMode:'manual' });
 
 test('task lookup recovers a lost acknowledgement by idempotency key without contacting Resolve', async t => {
   const f = await fixture(t);
@@ -84,30 +83,28 @@ test('an unknown send survives Studio reopening and blocks a new key until recon
 });
 
 test('full native selection refuses a changed timeline item before accepting a mutation', async t => {
-  const f = await fixture(t), original = ResolveAdapter.prototype.call;
-  t.after(() => { ResolveAdapter.prototype.call = original; });
+  const f = await fixture(t);
   const selection = { scope: { databaseId: f.binding.resolve.databaseId, projectId: f.binding.resolve.projectId }, timelineId: 'captured-timeline', itemId: 'captured-item', mediaPoolItemId: f.binding.resolve.mediaPoolItemId,
     bindingId: f.binding.id, sourceId: f.source.id };
-  ResolveAdapter.prototype.call = async operation => {
+  stub(t, ResolveAdapter.prototype, 'call', async operation => {
     assert.equal(operation, 'entry_target');
     return { ...selection, itemId: 'later-selected-item', metadata: {} };
-  };
+  });
   await assert.rejects(execute(envelope(f, 'restore', { bindingId: f.binding.id, artifactId: 'old-video', expectedRevision: 1, idempotencyKey: 'changed-entry', selection })), { code: 'VERSION_CONFLICT' });
   assert.equal(Object.keys((await f.bridge.store.read()).jobs).length, 0);
 });
 
 test('confirmed entry guards are compared with native state and are never refreshed during submission', async t => {
-  const f = await fixture(t), original = ResolveAdapter.prototype.call;
-  t.after(() => { ResolveAdapter.prototype.call = original; });
+  const f = await fixture(t);
   await f.bridge.store.mutate(catalog => { catalog.bindings[f.binding.id].artifactId = 'current-video'; });
   const selection = { scope: { databaseId: f.binding.resolve.databaseId, projectId: f.binding.resolve.projectId }, timelineId: 'captured-timeline', itemId: 'captured-item', mediaPoolItemId: f.binding.resolve.mediaPoolItemId,
     bindingId: f.binding.id, sourceId: f.source.id, artifactId: 'current-video', expectedMediaFingerprint: 'confirmed-old-state', expectedTimelineFingerprint: 'confirmed-timeline' };
   const operations = [];
-  ResolveAdapter.prototype.call = async operation => {
+  stub(t, ResolveAdapter.prototype, 'call', async operation => {
     operations.push(operation);
-    if (operation === 'entry_target') return { ...selection, metadata: { 'motionharness.bridge': JSON.stringify({ schemaVersion: 1, bindingId: f.binding.id, sourceId: f.source.id, artifactId: 'current-video' }) } };
+    if (operation === 'entry_target') return { ...selection, metadata: { 'motionharness.bridge': bridgeMetadata(f.binding, 'current-video') } };
     assert.equal(operation, 'media_identity'); return { fingerprint: 'changed-after-human-confirmation' };
-  };
+  });
   await assert.rejects(execute(envelope(f, 'restore', { bindingId: f.binding.id, artifactId: 'old-video', expectedRevision: 1, idempotencyKey: 'changed-confirmation', selection })), { code: 'VERSION_CONFLICT' });
   assert.deepEqual(operations, ['entry_target', 'media_identity']); assert.equal(Object.keys((await f.bridge.store.read()).jobs).length, 0);
 });
@@ -116,8 +113,7 @@ test('a lost synchronous relink reply replays its exact receipt without re-readi
   const f = await fixture(t), destination = join(f.root, 'relocated-source'); await mkdir(destination);
   const request = { sourceId: f.source.id, projectPath: destination, expectedRevision: f.source.revision, expectedContentVersion: f.source.observation.contentVersion, idempotencyKey: 'relink-lost-ack' };
   const receipt = await f.bridge.relink(request);
-  const original = ResolveAdapter.prototype.call; t.after(() => { ResolveAdapter.prototype.call = original; });
-  ResolveAdapter.prototype.call = async () => { throw new Error('A cached receipt must not inspect a changed native timeline'); };
+  stub(t, ResolveAdapter.prototype, 'call', async () => { throw new Error('A cached receipt must not inspect a changed native timeline'); });
   const selection = { scope: { databaseId: f.binding.resolve.databaseId, projectId: f.binding.resolve.projectId }, timelineId: 'old-timeline', itemId: 'old-item', mediaPoolItemId: f.binding.resolve.mediaPoolItemId,
     bindingId: f.binding.id, sourceId: f.source.id, expectedMediaFingerprint: 'old-media-fingerprint', expectedTimelineFingerprint: 'old-timeline-fingerprint' };
   assert.deepEqual(await execute(envelope(f, 'relink', { ...request, selection })), receipt);
@@ -125,21 +121,20 @@ test('a lost synchronous relink reply replays its exact receipt without re-readi
 });
 
 test('an accepted native mutation replays its exact task after identity changes without host calls or a new worker', async t => {
-  const f = await fixture(t), originalCall = ResolveAdapter.prototype.call, originalSubmit = Bridge.prototype.submit;
-  t.after(() => { ResolveAdapter.prototype.call = originalCall; Bridge.prototype.submit = originalSubmit; });
+  const f = await fixture(t), originalSubmit = Bridge.prototype.submit;
   await f.bridge.store.mutate(catalog => { catalog.bindings[f.binding.id].artifactId = 'current-video'; });
   const selection = { scope: { databaseId: f.binding.resolve.databaseId, projectId: f.binding.resolve.projectId }, timelineId: 'captured-timeline', itemId: 'captured-item', mediaPoolItemId: f.binding.resolve.mediaPoolItemId,
     bindingId: f.binding.id, sourceId: f.source.id, artifactId: 'current-video', expectedMediaFingerprint: 'confirmed-media', expectedTimelineFingerprint: 'confirmed-timeline' };
-  ResolveAdapter.prototype.call = async operation => {
-    if (operation === 'entry_target') return { ...selection, metadata: { 'motionharness.bridge': JSON.stringify({ schemaVersion: 1, bindingId: f.binding.id, sourceId: f.source.id, artifactId: 'current-video' }) } };
+  stub(t, ResolveAdapter.prototype, 'call', async operation => {
+    if (operation === 'entry_target') return { ...selection, metadata: { 'motionharness.bridge': bridgeMetadata(f.binding, 'current-video') } };
     if (operation === 'media_identity') return { fingerprint: 'confirmed-media' };
     assert.equal(operation, 'timeline'); return { fingerprint: 'confirmed-timeline' };
-  };
-  Bridge.prototype.submit = async function(...args) {
+  });
+  stub(t, Bridge.prototype, 'submit', async function(...args) {
     const submitted = await originalSubmit.apply(this, args);
     await this.store.mutate(catalog => { catalog.jobs[submitted.taskId].phase = 'completed'; });
     return submitted;
-  };
+  });
   const input = { bindingId: f.binding.id, artifactId: 'historical-video', expectedRevision: 1, idempotencyKey: 'native-lost-ack', selection };
   const accepted = await execute(envelope(f, 'restore', input));
   const receipt = (await f.bridge.store.read()).idempotency[input.idempotencyKey];
@@ -147,10 +142,10 @@ test('an accepted native mutation replays its exact task after identity changes 
   await f.bridge.store.mutate(catalog => { catalog.bindings[f.binding.id].artifactId = 'historical-video'; catalog.bindings[f.binding.id].revision++; });
   ResolveAdapter.prototype.call = async () => { throw new Error('Replay must not touch native state'); };
   Bridge.prototype.submit = async () => { throw new Error('Replay must not submit another job'); };
-  const before = await readFile(f.bridge.store.path('catalog.json'));
+  const before = await catalogBytes(f.bridge);
   const replayed = await execute({ ...envelope(f, 'restore', input), projectPath: f.project });
   assert.equal(replayed.taskId, accepted.taskId); assert.equal(replayed.phase, 'completed');
-  assert.deepEqual(await readFile(f.bridge.store.path('catalog.json')), before);
+  assert.deepEqual(await catalogBytes(f.bridge), before);
   await assert.rejects(execute(envelope(f, 'restore', { ...input, selection: { ...selection, itemId: 'different-item' } })), { code: 'IDEMPOTENCY_CONFLICT' });
   await assert.rejects(execute(envelope(f, 'restore', { ...input, artifactId: 'different-version' })), { code: 'IDEMPOTENCY_CONFLICT' });
   await assert.rejects(execute(envelope(f, 'apply', input)), { code: 'IDEMPOTENCY_CONFLICT' });
@@ -158,11 +153,10 @@ test('an accepted native mutation replays its exact task after identity changes 
 });
 
 test('an implicit update retry observes its originally frozen binding and never follows a new selection', async t => {
-  const f = await fixture(t), original = ResolveAdapter.prototype.call;
-  t.after(() => { ResolveAdapter.prototype.call = original; });
+  const f = await fixture(t);
   const submitted = await f.bridge.submit('update', { bindingId: f.binding.id, idempotencyKey: 'implicit-target' });
   await f.bridge.store.mutate(catalog => { catalog.jobs[submitted.taskId].phase = 'completed'; });
-  ResolveAdapter.prototype.call = async () => { throw new Error('An exact retry must not inspect the current selection'); };
+  stub(t, ResolveAdapter.prototype, 'call', async () => { throw new Error('An exact retry must not inspect the current selection'); });
   const result = await execute(envelope(f, 'update', { idempotencyKey: 'implicit-target' }));
   assert.equal(result.taskId, submitted.taskId); assert.equal(result.request.bindingId, f.binding.id);
 });
@@ -282,9 +276,9 @@ test('a pre-start recovery marker cannot override an existing journal or executi
 });
 
 function readOnlyConnections(t) {
-  const original = ResolveAdapter.prototype.call, calls = [];
-  ResolveAdapter.prototype.call = async function (operation) { calls.push(operation); assert.equal(operation, 'connection'); return { connected: false, reason: 'isolated runner fixture' }; };
-  t.after(() => { ResolveAdapter.prototype.call = original; }); return calls;
+  const calls = [];
+  stub(t, ResolveAdapter.prototype, 'call', async operation => { calls.push(operation); assert.equal(operation, 'connection'); return { connected: false, reason: 'isolated runner fixture' }; });
+  return calls;
 }
 test('mixed-source tasks are observable but cannot be cancelled or resumed from a partial source scope', async t => {
   const f = await fixture(t), other = join(f.root, 'project-b'), unrelated = join(f.root, 'project-c'); await mkdir(other); await mkdir(unrelated);
@@ -324,13 +318,12 @@ test('source render tasks survive selected-binding filters while foreign binding
 });
 
 test('OFX update freezes its path target and guards, then replays after the artifact becomes historical without host calls', async t => {
-  const f = await fixture(t), originalResolve = OfxEntry.prototype.resolve, originalHost = ResolveAdapter.prototype.call;
-  t.after(() => { OfxEntry.prototype.resolve = originalResolve; ResolveAdapter.prototype.call = originalHost; });
+  const f = await fixture(t);
   const ofxSource = { path: join(f.root, 'clicked-current.mov') };
   const target = { bindingId: f.binding.id, sourceId: f.source.id, artifactId: 'clicked-artifact', expectedRevision: 1, expectedMediaFingerprint: 'clicked-media' };
   let resolveCalls = 0;
-  OfxEntry.prototype.resolve = async input => { resolveCalls++; assert.deepEqual(input, ofxSource); return target; };
-  ResolveAdapter.prototype.call = async () => { throw new Error('OFX runner must not follow the current UI selection'); };
+  stub(t, OfxEntry.prototype, 'resolve', async input => { resolveCalls++; assert.deepEqual(input, ofxSource); return target; });
+  stub(t, ResolveAdapter.prototype, 'call', async () => { throw new Error('OFX runner must not follow the current UI selection'); });
   const request = { ofxSource, idempotencyKey: 'ofx-lost-response' };
   const accepted = await execute(envelope(f, 'update', request));
   assert.equal(resolveCalls, 1); assert.equal(accepted.request.bindingId, target.bindingId);
@@ -343,10 +336,10 @@ test('OFX update freezes its path target and guards, then replays after the arti
     catalog.bindings[f.binding.id].artifactId = 'new-artifact'; catalog.bindings[f.binding.id].revision++;
   });
   OfxEntry.prototype.resolve = async () => { throw new Error('The accepted path is historical; replay must not resolve it again'); };
-  const before = await readFile(f.bridge.store.path('catalog.json'));
+  const before = await catalogBytes(f.bridge);
   const replayed = await execute(envelope(f, 'update', request));
   assert.equal(replayed.taskId, accepted.taskId); assert.equal(replayed.phase, 'completed');
-  assert.deepEqual(await readFile(f.bridge.store.path('catalog.json')), before);
+  assert.deepEqual(await catalogBytes(f.bridge), before);
   for (const changes of [
     { ofxSource: { path: join(f.root, 'another.mov') } }, { bindingId: 'persistent-other-binding' },
     { expectedRevision: 2 }, { expectedMediaFingerprint: 'later-media' }, { expectedContentVersion: 'different-content' },
@@ -356,9 +349,8 @@ test('OFX update freezes its path target and guards, then replays after the arti
 });
 
 test('OFX runner refuses stale explicit targets and guards before creating any job', async t => {
-  const f = await fixture(t), originalResolve = OfxEntry.prototype.resolve;
-  t.after(() => { OfxEntry.prototype.resolve = originalResolve; });
-  OfxEntry.prototype.resolve = async () => ({ bindingId: f.binding.id, sourceId: f.source.id, artifactId: 'clicked-artifact', expectedRevision: 1, expectedMediaFingerprint: 'clicked-media' });
+  const f = await fixture(t);
+  stub(t, OfxEntry.prototype, 'resolve', async () => ({ bindingId: f.binding.id, sourceId: f.source.id, artifactId: 'clicked-artifact', expectedRevision: 1, expectedMediaFingerprint: 'clicked-media' }));
   const request = { ofxSource: { path: join(f.root, 'clicked-current.mov') }, idempotencyKey: 'ofx-changed' };
   for (const changed of [{ bindingId: 'persistent-other-binding' }, { sourceId: 'other-source' }, { expectedRevision: 2 }, { expectedMediaFingerprint: 'other-media' }]) {
     await assert.rejects(execute(envelope(f, 'update', { ...request, ...changed })), { code: 'VERSION_CONFLICT' });
@@ -367,15 +359,14 @@ test('OFX runner refuses stale explicit targets and guards before creating any j
 });
 
 test('OFX edit and status use the clicked source without following the later native selection', async t => {
-  const f = await fixture(t), originalResolve = OfxEntry.prototype.resolve, originalOpen = Bridge.prototype.openStudio, originalHost = ResolveAdapter.prototype.call;
-  t.after(() => { OfxEntry.prototype.resolve = originalResolve; Bridge.prototype.openStudio = originalOpen; ResolveAdapter.prototype.call = originalHost; });
+  const f = await fixture(t);
   const ofxSource = { path: join(f.root, 'clicked-current.mov') }, opened = [];
-  OfxEntry.prototype.resolve = async input => {
+  stub(t, OfxEntry.prototype, 'resolve', async input => {
     assert.deepEqual(input, ofxSource);
     return { bindingId: f.binding.id, sourceId: f.source.id, artifactId: 'clicked-artifact', expectedRevision: 1, expectedMediaFingerprint: 'clicked-media' };
-  };
-  Bridge.prototype.openStudio = async sourceId => { opened.push(sourceId); };
-  ResolveAdapter.prototype.call = async operation => { assert.equal(operation, 'connection'); return { connected: true }; };
+  });
+  stub(t, Bridge.prototype, 'openStudio', async sourceId => { opened.push(sourceId); });
+  stub(t, ResolveAdapter.prototype, 'call', async operation => { assert.equal(operation, 'connection'); return { connected: true }; });
   const edited = await execute(envelope(f, 'edit', { ofxSource }));
   assert.equal(edited.sourceId, f.source.id); assert.deepEqual(opened, [f.source.id]);
   const status = await execute(envelope(f, 'status', { ofxSource }));
@@ -384,9 +375,8 @@ test('OFX edit and status use the clicked source without following the later nat
 });
 
 test('OFX snapshots cannot mix with selection or reach other commands, including existing receipts', async t => {
-  const f = await fixture(t), originalResolve = OfxEntry.prototype.resolve;
-  t.after(() => { OfxEntry.prototype.resolve = originalResolve; });
-  OfxEntry.prototype.resolve = async () => { throw new Error('Invalid snapshot must fail before native resolution'); };
+  const f = await fixture(t);
+  stub(t, OfxEntry.prototype, 'resolve', async () => { throw new Error('Invalid snapshot must fail before native resolution'); });
   const ofxSource = { path: join(f.root, 'clicked-current.mov') };
   for (const operation of ['task', 'selection', 'send', 'relink', 'entry-prepare', 'restore', 'doctor']) {
     await assert.rejects(execute(envelope(f, operation, { ofxSource })), { code: 'INVALID_REQUEST' });

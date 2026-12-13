@@ -1,5 +1,4 @@
-// @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
@@ -13,7 +12,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.set(++nextFrame, callback); return nextFrame; });
   vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
 });
-afterEach(() => { cleanup(); document.body.replaceChildren();vi.unstubAllGlobals(); });
+afterEach(() => { document.body.replaceChildren(); });
 const flush = () => act(() => { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(callback => callback(16)); });
 function fixture(commit = vi.fn(async () => {})) {
   const child = defineComponent({ id: 'drag-child', parameters: { x: field.number({ label: 'X', default: 1 }) }, component: () => null });

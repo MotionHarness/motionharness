@@ -1,18 +1,10 @@
-// @vitest-environment jsdom
-import {cleanup,fireEvent,render,waitFor} from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import {useState} from 'react';
-import {afterEach,beforeAll,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type {ListedTimeMarker} from '@motionharness/core/composition-markers';
 import {NotesPanel} from '../src/components/notes/NotesPanel.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {StudioFeaturesProvider,studioFeatures} from '../src/studio/studio-features.js';
-
-beforeAll(()=>{
- if(!globalThis.ResizeObserver){
-  globalThis.ResizeObserver=class ResizeObserver{observe(){}unobserve(){}disconnect(){}};
- }
-});
-afterEach(()=>cleanup());
 
 function marker(overrides:Partial<Extract<ListedTimeMarker,{timeSpace:'project'}>>&{id:string}):ListedTimeMarker{
  const start=overrides.start??1;

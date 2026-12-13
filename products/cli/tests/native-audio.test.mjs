@@ -3,16 +3,13 @@ import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {nativeFixture} from './native-harness.mjs';
+import {testTone} from './synthetic-media.mjs';
 
-function wav(){
- const rate=48000,length=rate,buffer=Buffer.alloc(44+length*2);buffer.write('RIFF');buffer.writeUInt32LE(buffer.length-8,4);buffer.write('WAVEfmt ',8);buffer.writeUInt32LE(16,16);buffer.writeUInt16LE(1,20);buffer.writeUInt16LE(1,22);buffer.writeUInt32LE(rate,24);buffer.writeUInt32LE(rate*2,28);buffer.writeUInt16LE(2,32);buffer.writeUInt16LE(16,34);buffer.write('data',36);buffer.writeUInt32LE(length*2,40);
- for(let i=0;i<length;i++)buffer.writeInt16LE(Math.round(Math.sin(i*440*2*Math.PI/rate)*6000),44+i*2);return buffer;
-}
 const source=`import {createNarratedScene} from './NarratedScene';
 export default {...createNarratedScene({id:'audio',duration:1,cueTime:.5}),fps:10};`;
 test('native audio, time curves and markers survive edit, export and project packing',{timeout:180000},async t=>{
  const visualSource=await readFile(new URL('../skills/mh-author/pro/assets/narrated-scene.tsx',import.meta.url),'utf8');
- const f=await nativeFixture(t,'audio'),project=await f.project('project',source,{'voice.wav':wav(),'src/NarratedScene.tsx':visualSource}),path=project.directory;
+ const f=await nativeFixture(t,'audio'),project=await f.project('project',source,{'voice.wav':testTone({seconds:1,amplitude:6000}),'src/NarratedScene.tsx':visualSource}),path=project.directory;
  const run=(...args)=>f.run(...args,'--project',path),state=await run('inspect','--view','full'),root=state.document.rootInstanceId;
  const visuals=state.document.instances[root].values.visuals.$instance,heading=state.document.instances[visuals].values.heading.$instance,second=state.document.instances[visuals].values.second.$instance;
  const imported=await run('asset','import',join(path,'voice.wav')),asset=imported.reference;

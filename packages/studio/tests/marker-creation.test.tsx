@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
-import {act,cleanup,fireEvent,render,waitFor} from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import {useState,useSyncExternalStore} from 'react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {UiProvider} from '@motionharness/ui/provider';
 import {defineComponent,defineComposition,discoverComposition} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
@@ -15,8 +14,6 @@ import {TimeMarkerEditor} from '../src/components/timeline/TimeMarkerEditor.js';
 const root=defineComponent({id:'root',parameters:{},component:()=>null});
 const composition=defineComposition({id:'creation',component:root,width:100,height:100,duration:4,fps:30});
 const schema=discoverComposition(composition);
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}}));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 function deferred(){let resolve!:()=>void,reject!:(error:Error)=>void;const promise=new Promise<void>((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
 function fixture(wait:()=>Promise<void>){
  let saved=createCompositionDocument(schema);

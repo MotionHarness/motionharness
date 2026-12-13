@@ -2,8 +2,6 @@
   color-scheme: dark;
   --studio-neutral: 255 255 255;
   --studio-highlight: #fff;
-  --studio-marker-tint: 55%;
-  --studio-marker-ink: #f4f3ee;
   --studio-orange-label: #ffb187;
   --studio-accent-text: var(--studio-orange);
   --studio-error-text: #ff8a7c;
@@ -14,7 +12,6 @@
   --studio-bg: #17181a;
   --studio-plane: #1d1e21;
   --studio-raised-2: #25262a;
-  --studio-raised-3: #2d2e33;
   --studio-line: rgba(255, 255, 255, .075);
   --studio-line-2: rgba(255, 255, 255, .11);
   --studio-line-3: rgba(255, 255, 255, .18);
@@ -40,7 +37,6 @@
   --studio-spring: cubic-bezier(.3, 1.4, .5, 1);
   --studio-fast: 120ms;
   --studio-base: 200ms;
-  --studio-slow: 380ms;
   --studio-radius: 6px;
   --studio-radius-inner: 4px;
   --studio-radius-float: 12px;
@@ -50,11 +46,8 @@
   --studio-glass-dense:var(--mh-ui-glass-dense);
   --studio-glass-caption:var(--mh-ui-glass-caption);
   --studio-glass-text-shadow:var(--mh-ui-glass-text-shadow);
-  --studio-marker-edge-ink: #f5f8ff;
   --studio-glass-edge:var(--mh-ui-glass-edge);
-  --studio-thread:var(--mh-ui-thread);
   --studio-marker-confirm-light: drop-shadow(0 0 9px rgb(255 106 26 / .9));
-  --studio-glass-sheen:var(--mh-ui-glass-sheen);
   --studio-glass-lift:var(--mh-ui-glass-lift);
 }
 [data-studio-chrome], [data-studio-shell] {
@@ -67,18 +60,12 @@
   --studio-control-bottom: var(--mh-ui-control-bottom);
   --studio-control-edge: var(--mh-ui-control-edge);
   --studio-control-highlight: var(--mh-ui-control-highlight);
-  --studio-control-hover-bottom: var(--mh-ui-control-hover-bottom);
-  --studio-control-hover-edge: var(--mh-ui-control-hover-edge);
-  --studio-control-hover-top: var(--mh-ui-control-hover-top);
   --studio-control-shadow: var(--mh-ui-control-shadow);
   --studio-control-top: var(--mh-ui-control-top);
   --studio-danger: var(--mh-ui-danger);
   --studio-focus: var(--studio-orange-hot);
   --studio-foreground: var(--studio-ink);
   --studio-hover: rgba(255, 255, 255, .055);
-  --studio-knob-bottom: var(--mh-ui-knob-bottom);
-  --studio-knob-edge: var(--mh-ui-knob-edge);
-  --studio-knob-top: var(--mh-ui-knob-top);
   --studio-muted: var(--studio-dim);
   --studio-panel: var(--studio-plane);
   --studio-popover: #222327;
@@ -93,12 +80,9 @@
   --studio-shadow: 0 24px 64px rgba(0, 0, 0, .6);
   --studio-title: #f3f4f6;
   --studio-selected-row: rgba(255, 106, 26, .09);
-  --studio-export-edge: var(--studio-line-2);
   --studio-export-shadow: rgba(0, 0, 0, .7);
-  --studio-export-header: transparent;
   --studio-monitor-background: var(--studio-void);
   --studio-preview-background: var(--studio-void);
-  --studio-progress: var(--studio-orange);
   --studio-property-surface: var(--studio-plane);
   --studio-track-background: rgba(255, 255, 255, .03);
   --studio-track-edge: var(--studio-line);
@@ -109,32 +93,12 @@
   --studio-key-active-edge: #ffdfb5;
   --studio-curve-edge: var(--studio-line-2);
   --studio-curve-background: #141517;
-  --studio-creation-surface: var(--studio-raised-2);
-  --studio-chrome-warm: var(--studio-ink-2);
   --studio-chrome-tool: var(--studio-ink-2);
-  --studio-chrome-tool-label: var(--studio-dim);
-  --studio-chrome-time: var(--studio-dim);
   --studio-chrome-view: var(--studio-dim);
   --studio-chrome-key: var(--studio-orange-hot);
-  --studio-chrome-hint: var(--studio-faint);
-  --studio-chrome-zoom: var(--studio-dim);
-  --studio-chrome-control-bg: rgba(255, 255, 255, .035);
   --studio-chrome-control-edge: var(--studio-line-2);
-  --studio-range-selection: var(--studio-orange);
-  --studio-range-highlight: #9aa6b4;
-  --studio-range-hover: #c1cad5;
-  --studio-range-prominent: #59636f;
-  --studio-range-recessive: #414b57;
-  --studio-range-edge: #8b99a9;
-  --studio-marker-selected-stroke: var(--studio-orange);
   --studio-adjust-accent: var(--studio-orange);
   --studio-adjust-glow: rgba(255, 106, 26, .35);
-  --studio-adjust-grip: var(--studio-faint);
-  --studio-wave-ink: 233 235 239;
-  --studio-waveform: rgb(var(--studio-wave-ink) / .38);
-  --studio-meter-safe: var(--studio-ok);
-  --studio-meter-caution: var(--studio-warn);
-  --studio-meter-clip: var(--studio-danger);
 }
 
 :is([data-studio-shell],[data-studio-chrome])[data-studio-theme="light"] {
@@ -146,13 +110,10 @@
   --studio-bg: #f7f7f6;
   --studio-plane: #fff;
   --studio-raised-2: #eff0f1;
-  --studio-raised-3: #e1e3e5;
   --studio-line: rgb(var(--studio-neutral) / .13);
   --studio-line-2: rgb(var(--studio-neutral) / .19);
   --studio-line-3: rgb(var(--studio-neutral) / .32);
   --studio-highlight: #17191c;
-  --studio-marker-tint: 35%;
-  --studio-marker-ink: var(--studio-highlight);
   --studio-ink: #24262a;
   --studio-ink-2: #464a51;
   --studio-dim: #555a61;
@@ -173,11 +134,8 @@
   --studio-glass-dense:var(--mh-ui-glass-dense);
   --studio-glass-caption:var(--mh-ui-glass-caption);
   --studio-glass-text-shadow:var(--mh-ui-glass-text-shadow);
-  --studio-marker-edge-ink: #101923;
   --studio-glass-edge:var(--mh-ui-glass-edge);
-  --studio-thread:var(--mh-ui-thread);
   --studio-marker-confirm-light: drop-shadow(0 0 3px rgb(184 95 39 / .45));
-  --studio-glass-sheen:var(--mh-ui-glass-sheen);
   --studio-glass-lift:var(--mh-ui-glass-lift);
   --studio-input-well: #f4f4f3;
   --studio-stone-filter: grayscale(1) contrast(.25) brightness(1.55);
@@ -195,12 +153,4 @@
   --studio-key-edge: #99400d;
   --studio-key-active: #ff9c48;
   --studio-key-active-edge: #732e08;
-  --studio-chrome-control-bg: var(--studio-recess);
-  --studio-range-highlight: #b3b9c1;
-  --studio-range-hover: #a2a9b2;
-  --studio-range-prominent: #c1c6cc;
-  --studio-range-recessive: #d4d8dc;
-  --studio-range-edge: #9299a2;
-  --studio-wave-ink: 70 80 94;
-  --studio-waveform: rgb(var(--studio-wave-ink) / .8);
 }

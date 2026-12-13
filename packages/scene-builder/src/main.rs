@@ -10,23 +10,11 @@ async fn main() -> Result<()> {
     }
     let manifest = build_scene(&SceneBuildRequest {
         version: 1,
-        mode: None,
         project_root: PathBuf::from(&args[0]),
-        diagnostics_root: None,
         directory: PathBuf::from(&args[1]),
-        symbol: None,
-        diagnostics: None,
         core_dist_dir: Some(PathBuf::from(&args[2])),
-        host_entries: None,
-        scene_entries: None,
-        prebuilt_hosts: false,
-        external_runtime: None,
-        cache_key: None,
-        source_hash: None,
-        runtime_entry_version: None,
         typechecker_path: args.get(4).map(PathBuf::from),
-        skip_typecheck: false,
-        performance: false,
+        ..Default::default()
     })
     .await?;
     fs::write(&args[3], serde_json::to_vec_pretty(&manifest)?)?;

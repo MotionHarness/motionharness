@@ -1,27 +1,22 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
 
 for(const type of ['standard','pro'])test(`${type}: range drafts follow visible zoom, preview without saving and roundtrip through VMG`,{timeout:240000},async t=>{
  const f=await nativeFixture(t,`marker-range-${type}`);
- const create=async(name,duration)=>{
-  if(type==='pro')return f.project(name,`import {defineComponent,defineComposition} from '@motionharness/sdk';
-export default defineComposition({id:'range',width:320,height:180,duration:${duration},fps:30,component:defineComponent({id:'root',parameters:{},component:()=> <div style={{width:320,height:180,background:'#234567'}}>Range preview</div>})});`);
-  const directory=join(f.root,name);await f.run('new',directory);
-  await writeFile(join(directory,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration,fps:30}));
-  await writeFile(join(directory,'src/scene.js'),`export default function({root}){const scene=document.createElement('div');Object.assign(scene.style,{width:'100%',height:'100%',background:'#234567'});scene.textContent='Range preview';root.append(scene);return {prepareFrame(){},dispose(){scene.remove();}};}`);
-  return {directory,...await f.run('open',directory)};
- };
- const session=await create('long',30),api=session.sessionUrl+'/api';
- const state=()=>fetch(api+'/state').then(response=>response.json());
+ const create=(name,duration)=>type==='pro'
+  ? f.project(name,`import {defineComponent,defineComposition} from '@motionharness/sdk';
+export default defineComposition({id:'range',width:320,height:180,duration:${duration},fps:30,component:defineComponent({id:'root',parameters:{},component:()=> <div style={{width:320,height:180,background:'#234567'}}>Range preview</div>})});`)
+  : f.standardProject(name,{
+     config:{width:320,height:180,duration,fps:30},
+     scene:`export default function({root}){const scene=document.createElement('div');Object.assign(scene.style,{width:'100%',height:'100%',background:'#234567'});scene.textContent='Range preview';root.append(scene);return {prepareFrame(){},dispose(){scene.remove();}};}`,
+    });
+ const session=await create('long',30),api=sessionApi(session);
+ const state=api.state,post=(route,body)=>api.post('/'+route,body);
  let current=await state();
- const post=async(route,body)=>{const response=await fetch(api+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const value=await response.json();assert(response.ok,JSON.stringify(value));return value;};
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1440,height:1000},locale:'zh-CN',reducedMotion:'reduce'}),errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const {page,errors}=await openBrowserPage(t,{viewport:{width:1440,height:1000},locale:'zh-CN',reducedMotion:'reduce',formatError:error=>error.message});
  const evidence=process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR;
  const snapshot=async name=>{if(evidence){await mkdir(evidence,{recursive:true});await page.screenshot({path:join(evidence,`${type}-range-${name}.png`)});}};
  const ready=async(url,lang='zh-CN')=>{await page.goto(url+'?lang='+lang);await page.locator('main[data-preview-current="true"]').waitFor();const toggle=page.locator('.studio-timeline-toggle:visible');if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();};

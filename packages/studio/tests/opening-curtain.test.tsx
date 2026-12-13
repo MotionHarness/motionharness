@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {act,cleanup,fireEvent,render} from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {OpeningCurtain} from '../src/components/moments/OpeningCurtain.js';
 import {MonitorStatus} from '../src/components/canvas/MonitorStatus.js';
@@ -19,11 +18,7 @@ vi.mock('../src/components/moments/OpeningBall.js',()=>({
  },
 }));
 
-afterEach(()=>{
- lastOpeningBallProps=undefined;
- cleanup();
- vi.useRealTimers();
-});
+afterEach(() => { lastOpeningBallProps=undefined; });
 
 it('keeps one centred ball until the first frame arrives, then reveals and finishes once settled',()=>{
  vi.useFakeTimers();

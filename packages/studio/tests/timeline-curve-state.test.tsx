@@ -1,42 +1,12 @@
-// @vitest-environment jsdom
 import { createRef } from 'react';
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { defineAudioComponent, defineComponent, defineComposition, discoverComposition, field, type InstanceReference } from '@motionharness/sdk';
-import { applyCompositionBatch } from '@motionharness/core/composition-commands';
-import { createCompositionDocument } from '@motionharness/core/composition';
 import { Studio, type StudioHandle } from '../src/studio/CompositionStudio.js';
-import { createProjectSession, type ProjectSession, type ProjectState } from '../src/studio/project-session.js';
-import { createOperationTransport } from '../src/studio/transport.js';
-import { directRuntime } from './fixtures/work-runtime.js';
+import { createEmbeddedProjectFixture, installTimelineLayoutMocks } from './helpers/composition.js';
 
 const referenceAudio = 'UklGRoQAAABXQVZFZm10IBAAAAABAAEAgLsAAAB3AQACABAAZGF0YWAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
-const projects: ProjectSession[] = [];
-beforeEach(() => {
-  vi.stubGlobal('PointerEvent', class extends MouseEvent { pointerId = 1; });
-  for (const proto of [HTMLElement.prototype, SVGElement.prototype]) for (const name of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture']) Object.defineProperty(proto, name, { configurable: true, value: vi.fn(() => false) });
-  vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue({x:0,y:0,left:0,top:0,right:1200,bottom:800,width:1200,height:800,toJSON:()=>({})});
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: Promise.resolve(), load: async () => [], check: () => true, add() {}, delete() {} } });
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-    return this.classList.contains('studio-timeline-scroll') ? 180 : 800;
-  });
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(10000);
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const top = this.classList.contains('studio-timeline-rows') ? 32 - (this.closest('.studio-timeline-scroll')?.scrollTop ?? 0) : 0;
-    return { x: 0, y: top, left: 0, top, right: 1200, bottom: top + 800, width: 1200, height: 800, toJSON: () => ({}) };
-  });
-  const computedStyle = window.getComputedStyle;
-  vi.spyOn(window, 'getComputedStyle').mockImplementation(element => {
-    const style = computedStyle(element);
-    if (element.classList.contains('studio-timeline-scroll')) Object.defineProperty(style, 'overflowY', { value: 'auto' });
-    return style;
-  });
-});
-afterEach(() => { cleanup(); projects.splice(0).forEach(project => project.dispose()); vi.restoreAllMocks(); vi.unstubAllGlobals(); for(const proto of [HTMLElement.prototype,SVGElement.prototype]) for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture']) delete (proto as any)[name]; delete (HTMLElement.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView; });
+beforeEach(() => { installTimelineLayoutMocks({ withSvgRect: true }); });
 
 function fixture(standard: boolean, animated = false, count = 4, withAudio = false) {
   const Box = defineComponent({ id: 'box', parameters: animated ? {
@@ -50,15 +20,11 @@ function fixture(standard: boolean, animated = false, count = 4, withAudio = fal
     boxes: field.componentList({ label: 'Boxes', component: Box, initialItems: Array.from({ length: count }, () => ({})) }),
   }, component: () => null, ...(standard ? { controls: { quick: { label: 'Quick', placement: 'standard' as const, parameters: [], component: () => <p>Quick controls</p> } } } : {}) });
   const composition = defineComposition({ id: 'canvas-navigation', component: Root, width: 1200, height: 800, duration: 30, fps: 30 });
-  const schema = discoverComposition(composition), document = createCompositionDocument(schema);
-  let state: ProjectState = { document, schema, buildId: 'test', generation: '1', styles: [], assets: [], sourceAssets: [], sourceCurrent: true, history: { revision: 0, cursor: null, entries: [] } };
-  const calls: {path: string; body?: any}[] = [];
-  const project = createProjectSession({ id: 'canvas-navigation', pollInterval: 60000,
-    transport: createOperationTransport(async <T,>(path: string, body?: unknown) => { calls.push({path, body}); if(path==='batch'){state={...state,document:applyCompositionBatch(state.document,schema,body as Parameters<typeof applyCompositionBatch>[2])};return state as T;} return (path.startsWith('state') ? state : path === 'studio/report' ? { command: null } : {}) as T; }),
-    content: { loadBuild: async () => ({ runtime: directRuntime(composition), activate() {}, dispose() {} }), assetUrl: () => 'data:audio/wav;base64,' + referenceAudio, downloadProject: async () => new Blob(), exportArtifactUrl: () => '' },
+  const built = createEmbeddedProjectFixture({
+    id: 'canvas-navigation', buildId: 'test', pollInterval: 60000, composition, schema: discoverComposition(composition),
+    assetUrl: () => 'data:audio/wav;base64,' + referenceAudio,
   });
-  projects.push(project);
-  return { project, document, calls, ids: (document.instances[document.rootInstanceId].values.boxes as InstanceReference[]).map(ref => ref.$instance) };
+  return { project: built.project, document: built.document, calls: built.calls as { path: string; body?: any }[], ids: (built.document.instances[built.document.rootInstanceId].values.boxes as InstanceReference[]).map(ref => ref.$instance) };
 }
 
 function timelineOf(container: HTMLElement) { return container.querySelector<HTMLElement>('.studio-timeline-mode > fieldset .studio-timeline')!; }

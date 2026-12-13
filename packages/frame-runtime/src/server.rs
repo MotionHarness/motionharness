@@ -106,6 +106,23 @@ impl ArtifactServer {
         guard.originals_root = originals_root;
     }
 
+    pub(crate) async fn ensure_mounted(
+        slot: &mut Option<Self>,
+        artifact: &mh_project_store::protocol::BuildArtifactManifest,
+        originals_root: Option<&Path>,
+    ) -> Result<String> {
+        if slot.is_none() {
+            *slot = Some(Self::start().await?);
+        }
+        let server = slot.as_ref().unwrap();
+        server.mount_build(
+            artifact.build_id.clone(),
+            artifact.directory.clone(),
+            originals_root.map(Path::to_path_buf),
+        );
+        Ok(server.base_url().to_owned())
+    }
+
     pub fn clear(&self) {
         let mut guard = self.state.write().unwrap();
         guard.builds.clear();
@@ -148,26 +165,39 @@ fn safe_relative(relative: &str) -> Option<PathBuf> {
     }
 }
 
-fn mime_type_for(path: &Path, bytes: &[u8]) -> &'static str {
-    match path.extension().and_then(|ext| ext.to_str()) {
+pub fn mime_type_for(path: &Path, bytes: &[u8]) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
         Some("js" | "mjs") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("json" | "map") => "application/json; charset=utf-8",
         Some("html") => "text/html; charset=utf-8",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("csv") => "text/csv; charset=utf-8",
         Some("wasm") => "application/wasm",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
+        Some("apng") => "image/apng",
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("webp") => "image/webp",
         Some("gif") => "image/gif",
         Some("avif") => "image/avif",
+        Some("ico") => "image/x-icon",
         Some("woff2") => "font/woff2",
         Some("woff") => "font/woff",
         Some("ttf") => "font/ttf",
         Some("otf") => "font/otf",
         Some("wav") => "audio/wav",
         Some("mp3") => "audio/mpeg",
+        Some("ogg") => "audio/ogg",
+        Some("aac") => "audio/aac",
+        Some("m4a") => "audio/mp4",
+        Some("flac") => "audio/flac",
         Some("mp4") => "video/mp4",
+        Some("mov") => "video/quicktime",
         Some("webm") => "video/webm",
         Some("glb") => "model/gltf-binary",
         Some("gltf") => "model/gltf+json",

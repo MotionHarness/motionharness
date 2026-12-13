@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
 
 const scene=`export default ({root})=>{
  const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;root.append(canvas);
@@ -24,20 +22,23 @@ const composition=`import {useLayoutEffect,useRef} from 'react';
  export default defineComposition({id:'buffering',component:C,width:320,height:180,duration:3,fps:30});`;
 
 for(const type of ['standard','pro'])test(`${type} defaults to one scene, persists optional double buffering and releases retired previews`,{timeout:150000},async t=>{
- const f=await nativeFixture(t,`preview-buffering-${type}`);let opened,project;
- if(type==='standard'){
-  project=join(f.root,'project');await f.run('new',project);
-  await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:3,fps:30}));
-  await writeFile(join(project,'src/scene.js'),scene);opened=await f.run('open',project);
- }else{opened=await f.project('project',composition);project=opened.directory;}
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:process.env.MH_MONITOR_HEADED!=='1'});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1360,height:900},deviceScaleFactor:2,locale:'zh-CN'}),errors=[];
- page.on('pageerror',error=>errors.push(error.message));
- await page.addInitScript(()=>{window.bufferDocument=crypto.randomUUID();window.bufferWorkers=[];addEventListener('message',event=>{if(event.data?.kind==='buffer-worker')window.bufferWorkers.push({...event.data,at:performance.now()});});});
+ const f=await nativeFixture(t,`preview-buffering-${type}`);
+ const opened=type==='standard'
+  ? await f.standardProject('project',{config:{width:320,height:180,duration:3,fps:30},scene})
+  : await f.project('project',composition);
+ const {page,errors}=await openBrowserPage(t,{
+  headless:process.env.MH_MONITOR_HEADED!=='1',
+  viewport:{width:1360,height:900},
+  deviceScaleFactor:2,
+  locale:'zh-CN',
+  formatError:error=>error.message,
+  initScript:()=>{window.bufferDocument=crypto.randomUUID();window.bufferWorkers=[];addEventListener('message',event=>{if(event.data?.kind==='buffer-worker')window.bufferWorkers.push({...event.data,at:performance.now()});});},
+  url:opened.url,
+ });
  const ready=()=>page.waitForSelector('main[data-preview-current="true"]');
- await page.goto(opened.url);await ready();
- const documentId=await page.evaluate(()=>window.bufferDocument),api=opened.sessionUrl+'/api';
- const before=await(await fetch(api+'/state')).json();
+ await ready();
+ const documentId=await page.evaluate(()=>window.bufferDocument),api=sessionApi(opened);
+ const before=await api.state();
  const owner=async()=>{const element=await page.locator(type==='standard'?'iframe[data-mh-preview]':'iframe[data-mh-composition-viewport]').elementHandle();assert(element);return element.contentFrame();};
  const count=async()=>{const frame=await owner();return frame.locator(type==='standard'?'iframe':'[data-mh-preview-buffer]').count();};
  const pixels=async time=>{
@@ -53,7 +54,7 @@ for(const type of ['standard','pro'])test(`${type} defaults to one scene, persis
  };
  const control=async time=>{
   const clientId=await page.locator('meta[name="mh-client"]').getAttribute('content');
-  return fetch(api+'/studio/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clientId,operation:{type:'playback',operation:{type:'seek',time}}})});
+  return api.postRaw('/studio/control',{clientId,operation:{type:'playback',operation:{type:'seek',time}}});
  };
  const seek=async time=>{
   const response=await control(time);
@@ -92,6 +93,6 @@ for(const type of ['standard','pro'])test(`${type} defaults to one scene, persis
   await page.locator('[data-monitor-state="error"]').waitFor();
   await page.reload();await ready();await seek(1);assert.equal(await count(),1);
  }
- const after=await(await fetch(api+'/state')).json();assert.equal(after.sourceHash,before.sourceHash);assert.deepEqual(after.document,before.document);
+ const after=await api.state();assert.equal(after.sourceHash,before.sourceHash);assert.deepEqual(after.document,before.document);
  assert.deepEqual(errors.filter(message=>!message.includes('buffer preview render failure')),[]);
 });

@@ -4,9 +4,7 @@ import {join} from 'node:path';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {test} from 'node:test';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage} from './native-harness.mjs';
 
 const welcome=page=>page.locator('.studio-quick-start-welcome');
 const guide=page=>page.locator('.studio-quick-start[data-stage="workflow"]');
@@ -75,10 +73,7 @@ test('Studio home opens the full isolated tutorial, then returns to the communit
  assert.doesNotMatch(await (await fetch(regular.url)).text(),/mh-studio-welcome/);
  await assert.rejects(access(record),{code:'ENOENT'});
 
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});
- t.after(()=>browser.close());
- const page=await browser.newPage({locale:'zh-CN',viewport:{width:1280,height:800},reducedMotion:'no-preference'});
- const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const {page,errors}=await openBrowserPage(t,{locale:'zh-CN',viewport:{width:1280,height:800},reducedMotion:'no-preference',formatError:error=>error.message});
  const templateId='T3mp9AbC', versionId='V4rs7EfG';
  const version={id:versionId,templateId,state:'published',createdAt:1,sourceSha256:'a'.repeat(64),manifestSha256:'b'.repeat(64),
   version:1,title:'固定版本雪景',description:'雪景',license:'MIT',attribution:'作者',projectType:'standard'};
@@ -192,8 +187,7 @@ for(const enabled of [false,true]) test(`the first tutorial saves telemetry enab
  fixture.env.MH_TELEMETRY_ENDPOINT=`http://127.0.0.1:${receiver.address().port}/v1/events`;
  const home=new URL((await fixture.run('studio','home','--no-browser','--first-install')).url);
  home.searchParams.set('lang','zh-CN');
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());
- const page=await browser.newPage({locale:'zh-CN',viewport:{width:1280,height:800},reducedMotion:'reduce'});
+ const {page}=await openBrowserPage(t,{locale:'zh-CN',viewport:{width:1280,height:800},reducedMotion:'reduce'});
  const status=()=>fixture.run('telemetry','status');
  await page.goto(home.href);await ready(page);
  await welcome(page).getByRole('heading',{name:'欢迎使用 MotionHarness',exact:true}).waitFor();

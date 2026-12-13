@@ -1,7 +1,5 @@
-// @vitest-environment jsdom
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { setLocale } from '@motionharness/core/i18n';
 import { mountStandardStudio } from '../src/standard/index.js';
 import { framePlaybackPreference } from '../src/studio/preview-playback.js';
 
@@ -21,29 +19,9 @@ vi.mock('@motionharness/core/standard-preview', () => ({
 let now = 0, rafId = 0;
 const rafs = new Map<number, FrameRequestCallback>();
 
-beforeEach(() => {
-  now = 0; rafId = 0; rafs.clear(); mocks.targets.length = 0; localStorage.clear();
-  vi.spyOn(performance, 'now').mockImplementation(() => now);
-  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { rafs.set(++rafId, fn); return rafId; });
-  vi.stubGlobal('cancelAnimationFrame', (id: number) => rafs.delete(id));
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 400));
-  Object.defineProperty(navigator, 'sendBeacon', { value: vi.fn(), configurable: true });
-  document.head.innerHTML = '<meta name="mh-api" content="/api"><meta name="mh-base" content="/base"><meta name="mh-client" content="test">';
-  document.body.innerHTML = '<div id="root"></div>';
-});
+beforeEach(() => { now = 0; rafId = 0; rafs.clear(); mocks.targets.length = 0; vi.spyOn(performance, 'now').mockImplementation(() => now); vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { rafs.set(++rafId, fn); return rafId; }); vi.stubGlobal('cancelAnimationFrame', (id: number) => rafs.delete(id)); vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800); vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400); vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 400)); Object.defineProperty(navigator, 'sendBeacon', { value: vi.fn(), configurable: true }); document.head.innerHTML = '<meta name="mh-api" content="/api"><meta name="mh-base" content="/base"><meta name="mh-client" content="test">'; document.body.innerHTML = '<div id="root"></div>'; });
 
-afterEach(() => {
-  act(() => window.dispatchEvent(new Event('pagehide')));
-  setLocale('zh-CN');
-  localStorage.clear();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  document.head.replaceChildren();
-  document.body.replaceChildren();
-});
+afterEach(() => { act(() => window.dispatchEvent(new Event('pagehide'))); document.head.replaceChildren(); document.body.replaceChildren(); });
 
 async function mount() {
   const config = { version: 3, projectType: 'standard', runtimeVersion: 1, entry: 'scene.js', width: 400, height: 200, duration: 10, fps: 30 } as const;

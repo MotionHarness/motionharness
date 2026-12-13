@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
-import { fixture, adoptFixture, scope } from './helpers.mjs';
+import { fixture, adoptFixture, scope, runTask } from './helpers.mjs';
 import { LegacyConversion } from '../dist/core/legacy-conversion.js';
 import { BridgeError } from '../dist/core/errors.js';
 import { digest, fileDigest } from '../dist/core/hash.js';
@@ -116,10 +116,7 @@ async function earlierPreview(f) {
 }
 
 test('an earlier preview without preservation checks cannot start new native work', async t => {
-  const f = await setup(t), request = await earlierPreview(f);
-  const submitted = await f.bridge.submit('legacy-convert', request);
-  await f.bridge.runJob(submitted.taskId);
-  const task = await f.bridge.job(submitted.taskId);
+  const f = await setup(t), task = await runTask(f, 'legacy-convert', await earlierPreview(f));
   assert.equal(task.phase, 'failed');
   assert.equal(task.error.code, 'UNSUPPORTED_TIMELINE_ITEM');
   assert.deepEqual(f.calls.map(call => call.operation), ['legacy_preview']);
@@ -165,9 +162,7 @@ test('partially applied copy stays visible and is never automatically duplicated
 test('changed original binding invalidates approved preview before any native mutation', async t => {
   const f = await setup(t);
   await f.bridge.store.mutate(catalog => catalog.bindings[f.binding.id].revision++);
-  const submitted = await f.bridge.submit('legacy-convert', f.request);
-  await f.bridge.runJob(submitted.taskId);
-  const job = await f.bridge.job(submitted.taskId);
+  const job = await runTask(f, 'legacy-convert', f.request);
   assert.equal(job.phase, 'failed');
   assert.equal(job.error.code, 'VERSION_CONFLICT');
   assert.equal(f.calls.filter(call => call.operation === 'legacy_convert').length, 0);
@@ -193,9 +188,7 @@ for (const [name, options, itemId, code] of [
   assert.equal(f.preview.copySafety.supported, false);
   assert.equal(f.preview.summary.convert, 0);
   assert.ok(f.preview.copySafety.blockers.some(blocker => blocker.itemId === itemId && blocker.code === code && blocker.name));
-  const submitted = await f.bridge.submit('legacy-convert', f.request);
-  await f.bridge.runJob(submitted.taskId);
-  const task = await f.bridge.job(submitted.taskId), after = await f.bridge.store.read();
+  const task = await runTask(f, 'legacy-convert', f.request), after = await f.bridge.store.read();
   assert.equal(task.phase, 'failed');
   assert.equal(task.error.code, 'UNSUPPORTED_TIMELINE_ITEM');
   assert.deepEqual(f.calls.map(call => call.operation), ['legacy_preview']);

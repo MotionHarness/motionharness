@@ -3,11 +3,10 @@ use anyhow::{bail, Context, Result};
 use base64::Engine;
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
-use tokio::sync::{mpsc, oneshot};
 
 pub const MAX_CAPTURE_CONCURRENCY: usize = 4;
 pub const ENCODE_PREFIX: &str = ".encode-";
@@ -17,9 +16,6 @@ const _: () = assert!(MAX_CAPTURE_CONCURRENCY <= MAX_CAPTURE_QUEUE_DEPTH);
 pub fn capture_queue_depth(workers: usize) -> usize {
     (workers * CAPTURE_DEPTH_PER_WORKER).min(MAX_CAPTURE_QUEUE_DEPTH).max(workers)
 }
-
-pub type CapturedFrame = (Vec<u8>, Value);
-pub type FrameCapture = (u64, oneshot::Sender<Result<CapturedFrame>>);
 
 pub fn receipt(job: &Value, output: &Path) -> Value {
     let mut receipt=json!({"id":job["id"],"rendered":job["rendered"],"saved":job["saved"],
@@ -49,6 +45,7 @@ pub fn cli_status(job: &Value) -> Value {
 #[cfg(test)]
 mod capture_tests {
     use super::*;
+    use crate::test_support::{export_completed, export_snapshot, export_upload, tmp_base, tmp_dir};
 
     #[test]
     fn cli_status_keeps_progress_and_diagnostics_without_copying_image_payload() {
@@ -97,7 +94,7 @@ mod capture_tests {
         let root = tempfile::tempdir()?;
         let scratch = tempfile::tempdir()?;
         let mut exports = Exports::open(root.path(), scratch.path())?;
-        let snapshot = json!({"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}});
+        let snapshot = export_snapshot(10);
         let request = json!({"format":"png"});
         let mut preview = snapshot.clone();
         preview["exportPreview"] = json!({"kind":"frame"});
@@ -112,8 +109,7 @@ mod capture_tests {
             exports.finish(id, &json!({"status":"completed","cleaned":true}), Ok(()))?;
             Ok(path)
         };
-        let real = start(&mut exports, &snapshot)?;
-        let file = complete(&mut exports, &real)?;
+        let (real, file) = export_completed(&mut exports, snapshot.clone(), "png", "user", b"real")?;
         let journal = root.path().join(".mh/export-state.json");
         let persisted = fs::read(&journal)?;
         let first = start(&mut exports, &preview)?;
@@ -161,87 +157,16 @@ mod capture_tests {
     }
 
     #[test]
-    fn capture_requires_the_active_runner_and_ordered_bounded_frames() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let mut exports = Exports::open(root.path(), root.path())?;
-        let state = exports.begin(
-            json!({"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}}),
-            &json!({"format":"mp4","duration":0.2}), &Value::Null, &json!({"kind":"user"}), ExportInputs::default(),
-        )?;
-        let id = state["id"].as_str().unwrap();
-        let (sender, mut captures) = mpsc::channel(1);
-        exports.attach_capture(id, sender)?;
-        exports.claim(id, "runner")?;
-        assert!(exports.capture_frame(id, "other", &json!(0)).is_err());
-        assert!(exports.capture_frame(id, "runner", &json!(1)).is_err());
-        assert!(exports.capture_frame(id, "runner", &json!(-1)).is_err());
-        let mut first = exports.capture_frame(id, "runner", &json!(0))?;
-        captures.try_recv()?.1.send(Ok((vec![1, 2, 3], json!({})))).unwrap();
-        assert_eq!(first.try_recv()??.0, vec![1, 2, 3]);
-        assert!(exports.capture_frame(id, "runner", &json!(0)).is_err());
-        assert!(exports.capture_frame(id, "runner", &json!(2)).is_err());
-        exports.cancel(id, None)?;
-        assert!(exports.capture_frame(id, "runner", &json!(1)).is_err());
-        Ok(())
-    }
-    #[test]
-    fn parallel_capture_accepts_a_bounded_reorder_window_and_rejects_duplicates() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let mut exports = Exports::open(root.path(), root.path())?;
-        let state = exports.begin(json!({"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}}), &json!({"format":"mp4","duration":0.4}), &Value::Null, &json!({"kind":"user"}), ExportInputs::default())?;
-        let id = state["id"].as_str().unwrap();
-        exports.configure_capture(id, 1)?;
-        assert_eq!(exports.job(id)?.snapshot["captureQueueDepth"], 2);
-        assert_eq!((capture_queue_depth(2), capture_queue_depth(4)), (4, 4));
-        let (sender, mut captures) = mpsc::channel(2);
-        exports.attach_capture(id, sender)?;
-        exports.claim(id, "runner")?;
-        assert!(exports.capture_frame(id, "runner", &json!(2)).is_err());
-        let second = exports.capture_frame(id, "runner", &json!(1))?;
-        assert!(exports.capture_frame(id, "runner", &json!(1)).is_err());
-        let first = exports.capture_frame(id, "runner", &json!(0))?;
-        assert!(exports.capture_frame(id, "runner", &json!(2)).is_err(), "queue must apply backpressure");
-        assert_eq!(captures.try_recv()?.0, 1);
-        assert_eq!(captures.try_recv()?.0, 0);
-        assert!(exports.capture_frame(id, "runner", &json!(0)).is_err());
-        let third = exports.capture_frame(id, "runner", &json!(2))?;
-        assert!(exports.capture_frame(id, "runner", &json!(4)).is_err());
-        drop((first, second, third));
-        Ok(())
-    }
-
-    #[test]
     fn queue_depth_is_two_per_worker_within_the_connection_cap() {
         let depths: Vec<_> = (1..=MAX_CAPTURE_CONCURRENCY).map(capture_queue_depth).collect();
         assert_eq!(depths, [2, 4, 4, 4]);
     }
 
     #[test]
-    fn two_workers_get_a_four_frame_reorder_window() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let mut exports = Exports::open(root.path(), root.path())?;
-        let state = exports.begin(json!({"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}}), &json!({"format":"mp4","duration":1}), &Value::Null, &json!({"kind":"user"}), ExportInputs::default())?;
-        let id = state["id"].as_str().unwrap();
-        exports.configure_capture(id, 2)?;
-        assert_eq!(exports.job(id)?.snapshot["captureQueueDepth"], 4);
-        let (sender, mut captures) = mpsc::channel(4);
-        exports.attach_capture(id, sender)?;
-        exports.claim(id, "runner")?;
-        assert!(exports.capture_frame(id, "runner", &json!(4)).is_err(), "frame 4 is outside the window");
-        let held: Vec<_> = [3, 1, 2, 0].iter().map(|frame| exports.capture_frame(id, "runner", &json!(frame))).collect::<Result<_>>()?;
-        assert!(exports.capture_frame(id, "runner", &json!(4)).is_err(), "a full channel applies backpressure");
-        for expected in [3, 1, 2, 0] { assert_eq!(captures.try_recv()?.0, expected); }
-        let next = exports.capture_frame(id, "runner", &json!(4))?;
-        assert!(exports.capture_frame(id, "runner", &json!(9)).is_err(), "window slides to frames 5..=8");
-        drop((held, next));
-        Ok(())
-    }
-
-    #[test]
     fn late_progress_cannot_regress_artifact_saving() -> Result<()> {
         let root = tempfile::tempdir()?;
         let mut exports = Exports::open(root.path(), root.path())?;
-        let state = exports.begin(json!({"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}}), &json!({"format":"mp4","duration":0.2}), &Value::Null, &json!({"kind":"user"}), ExportInputs::default())?;
+        let state = exports.begin(export_snapshot(10), &json!({"format":"mp4","duration":0.2}), &Value::Null, &json!({"kind":"user"}), ExportInputs::default())?;
         let id = state["id"].as_str().unwrap();
         exports.claim(id, "runner")?;
         exports.begin_upload(id, "runner")?;
@@ -253,8 +178,7 @@ mod capture_tests {
 
     #[test]
     fn saving_preserves_an_output_created_after_render_started() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/export-output-tests");
-        fs::create_dir_all(&temporary)?;
+        let temporary = tmp_base("export-output-tests")?;
         for move_artifact in [false, true] {
             let root = tempfile::tempdir_in(&temporary)?;
             let artifact = root.path().join("artifact.png");
@@ -270,21 +194,12 @@ mod capture_tests {
     }
 
     fn completed(exports: &mut Exports, kind: &str) -> Result<(String, PathBuf)> {
-        let state = exports.begin(json!({"document":{"settings":{"width":64,"height":48,"fps":30,"duration":1}}}), &json!({"format":"mp4"}), &Value::Null, &json!({"kind":kind}), ExportInputs::default())?;
-        let id = state["id"].as_str().unwrap().to_owned();
-        exports.claim(&id, "native")?;
-        let (path, _) = exports.begin_upload(&id, "native")?;
-        fs::write(&path, b"rendered")?;
-        exports.end_upload(&id, Some(path.clone()))?;
-        exports.finish(&id, &json!({"status":"completed","cleaned":true}), Ok(()))?;
-        Ok((id, path))
+        export_completed(exports, export_snapshot(30), "mp4", kind, b"rendered")
     }
 
     #[test]
     fn saved_artifacts_move_out_and_unreachable_ones_go_on_reopen() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/export-retention-tests");
-        fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(&temporary)?;
+        let root = tmp_dir("export-retention-tests")?;
         let mut exports = Exports::open(root.path(), root.path())?;
         let (studio, studio_artifact) = completed(&mut exports, "user")?;
         let (cli, cli_artifact) = completed(&mut exports, "cli")?;
@@ -320,26 +235,20 @@ mod capture_tests {
 
     #[test]
     fn mov_recovery_keeps_the_container_and_late_cancel_removes_the_owned_artifact() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/export-state-tests");
-        fs::create_dir_all(&temporary)?;
+        let temporary = tmp_base("export-state-tests")?;
         for cancel in [false, true] {
             let root = tempfile::tempdir_in(&temporary)?;
             let mut exports = Exports::open(root.path(), root.path())?;
-            let state = exports.begin(json!({"document":{"settings":{"width":64,"height":48,"fps":30,"duration":1}}}), &json!({"format":"mov"}), &Value::Null, &json!({"kind":"user"}), ExportInputs::default())?;
-            let id = state["id"].as_str().unwrap();
-            exports.claim(id, "native")?;
-            let (path, _) = exports.begin_upload(id, "native")?;
-            fs::write(&path, b"owned test artifact")?;
-            exports.end_upload(id, Some(path.clone()))?;
-            if cancel { exports.cancel(id, None)?; }
-            let state = exports.finish(id, &json!({"status":"completed","cleaned":true}), Ok(()))?;
+            let (id, path) = export_upload(&mut exports, export_snapshot(30), "mov", "user", b"owned test artifact")?;
+            if cancel { exports.cancel(&id, None)?; }
+            let state = exports.finish(&id, &json!({"status":"completed","cleaned":true}), Ok(()))?;
             assert_eq!(state["locked"], false);
             assert_eq!(state["phase"], if cancel {"cancelled"} else {"completed"});
             assert_eq!(path.exists(), !cancel);
             let restored = Exports::open(root.path(), root.path())?;
-            if cancel { assert!(restored.artifact(id).is_err()); }
+            if cancel { assert!(restored.artifact(&id).is_err()); }
             else {
-                let (source, mime, _) = restored.artifact(id)?;
+                let (source, mime, _) = restored.artifact(&id)?;
                 assert_eq!(mime, "video/quicktime");
                 assert!(save_artifact(&source, mime, &root.path().join("wrong.mp4"), true).is_err());
                 assert!(source.exists(), "a rejected output keeps the artifact");
@@ -352,11 +261,9 @@ mod capture_tests {
 
     #[test]
     fn cancelled_artifact_cleanup_failure_unlocks_and_survives_the_next_export() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/export-cleanup-tests");
-        fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(&temporary)?;
+        let root = tmp_dir("export-cleanup-tests")?;
         let mut exports = Exports::open(root.path(), root.path())?;
-        let snapshot = json!({"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}});
+        let snapshot = export_snapshot(10);
         let state = exports.begin(snapshot.clone(), &json!({"format":"png"}), &Value::Null, &json!({"kind":"user"}), ExportInputs::default())?;
         let id = state["id"].as_str().unwrap();
         exports.claim(id, "runner")?;
@@ -388,11 +295,9 @@ mod capture_tests {
 
     #[test]
     fn finalization_waits_for_upload_and_cleanup_and_accepts_a_missing_cancelled_file() -> Result<()> {
-        let temporary = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/export-cleanup-tests");
-        fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(&temporary)?;
+        let root = tmp_dir("export-cleanup-tests")?;
         let mut exports = Exports::open(root.path(), root.path())?;
-        let state = exports.begin(json!({"document":{"settings":{"width":64,"height":48,"fps":10,"duration":1}}}), &json!({"format":"png"}), &Value::Null, &json!({"kind":"user"}), ExportInputs::default())?;
+        let state = exports.begin(export_snapshot(10), &json!({"format":"png"}), &Value::Null, &json!({"kind":"user"}), ExportInputs::default())?;
         let id = state["id"].as_str().unwrap();
         exports.claim(id, "runner")?;
         let (path, _) = exports.begin_upload(id, "runner")?;
@@ -426,9 +331,6 @@ pub struct Job {
     pub artifact: Option<PathBuf>,
     pub uploading: bool,
     pub worker_started: bool,
-    capture: Option<mpsc::Sender<FrameCapture>>,
-    next_frame: u64,
-    requested_frames: BTreeSet<u64>,
 }
 pub struct Exports {
     root: PathBuf,
@@ -516,9 +418,6 @@ impl Exports {
                         artifact,
                         uploading: false,
                         worker_started: false,
-                        capture: None,
-                        next_frame: 0,
-                        requested_frames: BTreeSet::new(),
                     },
                 );
                 exports.retry_artifact_cleanup();
@@ -667,9 +566,6 @@ impl Exports {
                 artifact: None,
                 uploading: false,
                 worker_started: true,
-                capture: None,
-                next_frame: 0,
-                requested_frames: BTreeSet::new(),
             },
         );
         if let Some(dir) = preview_dir {
@@ -711,34 +607,10 @@ impl Exports {
     pub fn configure_capture(&mut self, id: &str, concurrency: usize) -> Result<()> {
         if !(1..=MAX_CAPTURE_CONCURRENCY).contains(&concurrency) { bail!("Invalid capture concurrency"); }
         let job = self.job_mut(id)?;
-        if job.capture.is_some() || job.runner.is_some() { bail!("Export renderer already initialized"); }
+        if job.runner.is_some() { bail!("Export renderer already initialized"); }
         job.snapshot["captureConcurrency"] = json!(concurrency);
         job.snapshot["captureQueueDepth"] = json!(capture_queue_depth(concurrency));
         Ok(())
-    }
-    pub fn attach_capture(&mut self, id: &str, sender: mpsc::Sender<FrameCapture>) -> Result<()> {
-        let job = self.job_mut(id)?;
-        if job.capture.is_some() || job.state["locked"] != true {
-            bail!("Export capture is already attached or inactive");
-        }
-        job.capture = Some(sender);
-        Ok(())
-    }
-    pub fn capture_frame(&mut self, id: &str, runner: &str, frame: &Value) -> Result<oneshot::Receiver<Result<CapturedFrame>>> {
-        let job = self.owned(id, runner)?;
-        if job.state["locked"] != true || job.state["cancelRequested"] == true {
-            bail!("Export is no longer active");
-        }
-        let frame = frame.as_u64().context("Frame index must be a non-negative integer")?;
-        let depth = job.snapshot["captureQueueDepth"].as_u64().unwrap_or(1);
-        if frame < job.next_frame || frame >= job.next_frame + depth || job.requested_frames.contains(&frame) || frame >= domain::number(&job.state["plan"]["frameCount"])? as u64 {
-            bail!("Export frame is out of order or outside the requested range");
-        }
-        let (send, receive) = oneshot::channel();
-        job.capture.as_ref().context("Export capture is not attached")?.try_send((frame, send)).context("Export capture is unavailable")?;
-        job.requested_frames.insert(frame);
-        while job.requested_frames.remove(&job.next_frame) { job.next_frame += 1; }
-        Ok(receive)
     }
     pub fn bind_audio_inputs(&mut self, id: &str, runner: &str, hashes: &Value) -> Result<()> {
         let job = self.owned(id, runner)?;
@@ -908,7 +780,6 @@ impl Exports {
         if result["cleaned"] != true || job.uploading {
             bail!("The export Scene and upload must be cleaned before unlocking");
         }
-        job.capture = None;
         job.state["cleanup"] = json!(if result["forcedTermination"] == true {
             "browser-terminated"
         } else {

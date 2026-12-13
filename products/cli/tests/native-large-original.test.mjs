@@ -5,33 +5,14 @@ import { open, readFile, readdir } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage } from './native-harness.mjs';
+import { testTone, wavHeader } from './synthetic-media.mjs';
 
 async function writeWave(path, seconds, gain) {
   const sampleRate = 48000;
-  const bytesPerSecond = sampleRate * 4;
-  const dataBytes = bytesPerSecond * seconds;
-  const header = Buffer.alloc(44);
-  header.write('RIFF');
-  header.writeUInt32LE(36 + dataBytes, 4);
-  header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(2, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(bytesPerSecond, 28);
-  header.writeUInt16LE(4, 32);
-  header.writeUInt16LE(16, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(dataBytes, 40);
-  const tone = Buffer.alloc(bytesPerSecond);
-  for (let frame = 0; frame < sampleRate; frame++) {
-    const sample = Math.round(gain * Math.sin(2 * Math.PI * 440 * frame / sampleRate));
-    tone.writeInt16LE(sample, frame * 4);
-    tone.writeInt16LE(sample, frame * 4 + 2);
-  }
+  const dataBytes = sampleRate * 4 * seconds;
+  const header = wavHeader({ dataBytes, sampleRate, channels: 2 });
+  const tone = testTone({ seconds: 1, sampleRate, channels: 2, amplitude: gain }).subarray(44);
   const file = await open(path, 'wx');
   try {
     await file.writeFile(Buffer.concat([header, tone]));
@@ -69,9 +50,8 @@ test('Pro imports and replaces 81 MB WAV originals in CLI and Studio, and keeps 
   assert.equal(replaced.reference.$asset, replacementHash);
   assert((await run('asset', 'usage', replacementHash)).usages.some(item => item.kind === 'parameter'));
 
-  const browser = await chromium.launch({headless:true, executablePath:findBrowserExecutable()});
+  const { browser, page } = await openBrowserPage(null, { locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
   try {
-    const page = await browser.newPage({locale:'zh-CN', viewport:{width:1440,height:1000}});
     const protocol = await page.context().newCDPSession(page);
     const selectFile = async (selector, filename) => {
       await page.locator(selector).waitFor({ state:'attached' });

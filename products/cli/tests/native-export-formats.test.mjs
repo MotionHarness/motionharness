@@ -7,23 +7,15 @@ import {join} from 'node:path';
 import {crc32} from 'node:zlib';
 import {PNG} from 'pngjs';
 import {unzipSync} from 'fflate';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture,execute,selectExportFormat} from './native-harness.mjs';
+import {nativeFixture,execute,selectExportFormat,openBrowserPage} from './native-harness.mjs';
 
 async function standard(f,name,audio=false) {
- const dir=join(f.root,name);await f.run('new',dir);
- const config=JSON.parse(await readFile(join(dir,'mh.json'),'utf8'));
- if(audio){
-  const wav=Buffer.alloc(44+48000*2);wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
-  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(48000,24);
-  wav.writeUInt32LE(96000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
-  for(let i=0;i<48000;i++)wav.writeInt16LE(i<24000?4096:-8192,44+i*2);
-  await writeFile(join(dir,'tone.wav'),wav);config.audio=[{src:'tone.wav',volume:0}];
- }
- await writeFile(join(dir,'mh.json'),JSON.stringify({...config,width:96,height:64,fps:10,duration:1}));
- await writeFile(join(dir,'src/scene.js'),"export default ({root})=>{const d=document.createElement('div'),e=document.createElement('div');d.style.cssText='position:absolute;top:8px;width:16px;height:16px;background:#ff0000';e.style.cssText='position:absolute;left:8px;top:36px;width:16px;height:16px;background:rgba(30,70,215,0.5)';root.append(d,e);return{prepareFrame(t){d.style.left=(8+Math.round(100*Math.min(t,.3)))+'px';},dispose(){root.replaceChildren();}}}");
- return {dir,...await f.run('open',dir)};
+ const opened=await f.standardProject(name,{
+  config:{width:96,height:64,fps:10,duration:1,...(audio?{audio:[{src:'tone.wav',volume:0}]}:{})},
+  scene:"export default ({root})=>{const d=document.createElement('div'),e=document.createElement('div');d.style.cssText='position:absolute;top:8px;width:16px;height:16px;background:#ff0000';e.style.cssText='position:absolute;left:8px;top:36px;width:16px;height:16px;background:rgba(30,70,215,0.5)';root.append(d,e);return{prepareFrame(t){d.style.left=(8+Math.round(100*Math.min(t,.3)))+'px';},dispose(){root.replaceChildren();}}}",
+  files:audio?{'tone.wav':testTone({seconds:1,sample:i=>i<24000?4096:-8192})}:{},
+ });
+ return {dir:opened.directory,...opened};
 }
 const render=(f,p,file,o={})=>f.run('render',join(f.root,file),'--json',JSON.stringify(o),'--project',p.dir);
 function chunk(type,bytes){const data=Buffer.concat([Buffer.from(type),bytes]);const h=Buffer.alloc(4),crc=Buffer.alloc(4);h.writeUInt32BE(bytes.length);crc.writeUInt32BE(crc32(data));return Buffer.concat([h,data,crc]);}
@@ -75,8 +67,7 @@ test('without FFmpeg the native host preserves PNG sequence frames, APNG timing/
 test('the actual native GIF/WebP, HEVC and 422/HQ artifacts decode with their requested timing, codec and alpha', {timeout:300000},async t=>{
  const f=await nativeFixture(t,'encoded-formats'),p=await standard(f,'source',true);
  const caps=await(await fetch(p.url+p.api+'/exports/capabilities')).json();
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const page=await browser.newPage();await page.goto(p.url+p.api+'/state');
+ const {page}=await openBrowserPage(t,{url:p.url+p.api+'/state'});
  for(const format of ['gif','webp']){
   if(!caps.formats.includes(format)){t.diagnostic(format+' encoder unavailable');continue;}
   await render(f,p,'animation.'+format,{duration:.3,fps:10,motionBlur:{shutterAngle:180,samples:4}});
@@ -151,9 +142,7 @@ for(const [mode,label] of [['standard','Standard'],['pro','Pro']]) test(`${label
  const directory=p.dir??p.directory;
  const delivery=await f.run('render',join(f.root,'kept.png'),'--project',directory);
  const media=join(directory,'.mh','exports');const before=await readdir(media);
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());
- const context=await browser.newContext({locale:'zh-CN',viewport:{width:1350,height:850}}),page=await context.newPage();const errors=[];
- page.on('pageerror',e=>errors.push(e.message));
+ const {context,page,errors}=await openBrowserPage(t,{locale:'zh-CN',viewport:{width:1350,height:850}});
  const network=[],failures=[],slow=[],started=new WeakMap();
  let capabilities;
  const record=event=>{network.push(event);if(event.ms>1000)slow.push(event);if(event.failed||event.status>=400||event.error||event.phase==='failed')failures.push(event);while(network.length>30)network.shift();};

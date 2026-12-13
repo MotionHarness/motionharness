@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import {useState} from 'react';
-import {cleanup,fireEvent,render,waitFor} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { fireEvent, render, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {UiProvider} from '@motionharness/ui/provider';
 import {defineComponent,defineComposition,discoverComposition} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
@@ -10,9 +9,6 @@ import {TimeMarkerEditor} from '../src/components/timeline/TimeMarkerEditor.js';
 import {markerTimeAt} from '../src/studio/marker-occurrence.js';
 import {TimeMarkerLane} from '../src/components/timeline/TimeMarkerLane.js';
 import {useStudioShortcuts} from '../src/studio/useStudioShortcuts.js';
-const originalScrollIntoView=HTMLElement.prototype.scrollIntoView;
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}}));
-afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();if(originalScrollIntoView)HTMLElement.prototype.scrollIntoView=originalScrollIntoView;else delete (HTMLElement.prototype as any).scrollIntoView;});
 const composition=defineComposition({id:'markers',component:defineComponent({id:'scene',parameters:{},component:()=>null}),width:100,height:100,fps:30,duration:3});
 const schema=discoverComposition(composition);
 function fixture(){let document=createCompositionDocument(schema);return editCompositionMarkers(document,schema,{expectedRevision:0,operation:'upsert',types:{'#ff3c38':'切换','#169cff':'旁白'},markers:[{id:'cut',timeSpace:'project',start:1,label:'标题',color:'#ff3c38'},{id:'cut2',timeSpace:'project',start:2,label:'结尾',color:'#ff3c38'}]});}
@@ -27,7 +23,6 @@ it('edits a shared type and comments without changing marker names, colors or cl
  await waitFor(()=>expect(close).toHaveBeenCalled());expect(listCompositionMarkers(doc,schema).map(m=>[m.kind,m.label,m.color])).toEqual([['强调','标题','#ff3c38'],['强调','结尾','#ff3c38']]);expect(doc.timeMarkers!.cut.notes).toBe('这里突出标题');expect(doc.instances).toEqual(instances);
 });
 it('assigns an existing project type to one marker without changing other markers or shared type names',async()=>{
- Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{value:vi.fn(),configurable:true});
  let doc=fixture();const types=structuredClone(doc.markerTypes),other=structuredClone(doc.timeMarkers!.cut2),close=vi.fn();const ui=render(<UiProvider><TimeMarkerEditor document={doc} schema={schema} composition={composition} target={{id:'cut'}} close={close} locked={false} time={1} select={()=>{}} resources={{} as any} preview={vi.fn()} command={async(_,body)=>{doc=editCompositionMarkers(doc,schema,body as any);return {document:doc};}}/></UiProvider>);
  fireEvent.keyDown(ui.getByRole('combobox',{name:'AI 标记类型'}),{key:'ArrowDown'});fireEvent.keyDown(await ui.findByRole('option',{name:'旁白'}),{key:'Enter'});fireEvent.click(ui.getByRole('button',{name:'保存'}));
  await waitFor(()=>expect(close).toHaveBeenCalled());expect(listCompositionMarkers(doc,schema).map(marker=>[marker.color,marker.kind])).toEqual([['#169cff','旁白'],['#ff3c38','切换']]);expect(doc.timeMarkers!.cut2).toEqual(other);expect(doc.markerTypes).toEqual(types);
@@ -48,7 +43,6 @@ it.each(['','New comment'])('does not persist restored type names when saving %j
  else {expect(command).not.toHaveBeenCalled();expect(doc).toBe(before);}
 });
 it('lists named, unnamed and custom project types, including types not currently used by a marker',async()=>{
- Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{value:vi.fn(),configurable:true});
  const initial=fixture();
  const doc=editCompositionMarkers(initial,schema,{expectedRevision:initial.revision,operation:'upsert',types:{'#ff3c38':'','#169cff':'','#b3aac2':'重点','#00c8c8':'其他修改'},markers:[{id:'custom',timeSpace:'project',start:2.5,color:'#b3aac2',label:'Custom'}]});
  const ui=render(<UiProvider><TimeMarkerEditor document={doc} schema={schema} composition={composition} target={{id:'cut'}} close={vi.fn()} locked={false} time={1} select={()=>{}} resources={{} as any} preview={vi.fn()} command={vi.fn()}/></UiProvider>);
@@ -146,16 +140,14 @@ it('keeps the editable marker open if saving notes before management fails',asyn
  expect((ui.getByLabelText('AI 标记评论') as HTMLTextAreaElement).value).toBe('Keep this instruction');expect(ui.queryByRole('table')).toBeNull();
 });
 it('requires a hold before dragging and suppresses the click after committing a drag',()=>{
- vi.useFakeTimers();vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId:number;constructor(type:string,init:PointerEventInit){super(type,init);this.pointerId=init.pointerId??1;}});
- const select=vi.fn(),open=vi.fn(),drag={active:false,begin:vi.fn(()=>true),move:vi.fn(),finish:vi.fn(),cancel:vi.fn()};
+ vi.useFakeTimers(); const select=vi.fn(),open=vi.fn(),drag={active:false,begin:vi.fn(()=>true),move:vi.fn(),finish:vi.fn(),cancel:vi.fn()};
  const ui=render(<TimeMarkerLane markers={listCompositionMarkers(fixture(),schema)} selected={[{id:'cut',occurrenceTime:1},{id:'cut2',occurrenceTime:2}]} view={{width:300,scroll:0,pixelsPerSecond:100}} select={select} open={open} drag={drag}/>);
  const flag=ui.getByRole('button',{name:'标题 · 1 s'});fireEvent.pointerDown(flag,{button:0,pointerId:1,clientX:100});fireEvent.pointerMove(flag,{pointerId:1,clientX:120});expect(drag.begin).not.toHaveBeenCalled();
  vi.advanceTimersByTime(200);fireEvent.pointerMove(flag,{pointerId:1,clientX:130});expect(drag.begin).toHaveBeenCalledWith('cut',1,false,'move');expect(drag.move).toHaveBeenCalledWith(expect.closeTo(.3,10));
  fireEvent.pointerUp(flag,{pointerId:1,clientX:130});fireEvent.click(flag);expect(drag.finish).toHaveBeenCalledTimes(1);expect(select).not.toHaveBeenCalled();expect(open).not.toHaveBeenCalled();
 });
 it('maps dense marker selection and dragging through a scaled timeline',()=>{
- vi.useFakeTimers();vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId:number;constructor(type:string,init:PointerEventInit){super(type,init);this.pointerId=init.pointerId??1;}});
- const select=vi.fn(),open=vi.fn(),drag={active:false,begin:vi.fn(()=>true),move:vi.fn(),finish:vi.fn(),cancel:vi.fn()};
+ vi.useFakeTimers(); const select=vi.fn(),open=vi.fn(),drag={active:false,begin:vi.fn(()=>true),move:vi.fn(),finish:vi.fn(),cancel:vi.fn()};
  const markers=listCompositionMarkers(fixture(),schema);markers[1].occurrences=[{start:1.05,end:1.05}];
  const ui=render(<TimeMarkerLane markers={markers} selected={[]} view={{width:300,scroll:0,pixelsPerSecond:100}} select={select} open={open} drag={drag}/>);
  const first=ui.getByRole('button',{name:'标题 · 1 s'}),second=ui.getByRole('button',{name:'结尾 · 1.05 s'});
@@ -167,8 +159,7 @@ it('maps dense marker selection and dragging through a scaled timeline',()=>{
  fireEvent.pointerUp(first,{pointerId:1,clientX:85});expect(drag.finish).toHaveBeenCalledTimes(1);
 });
 it('keeps dragging through the stable lane when flags change their sorted positions',()=>{
- vi.useFakeTimers();vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId:number;constructor(type:string,init:PointerEventInit){super(type,init);this.pointerId=init.pointerId??1;}});
- const original=listCompositionMarkers(fixture(),schema),select=vi.fn(),open=vi.fn(),drag={active:false,begin:vi.fn(()=>true),move:vi.fn(),finish:vi.fn(),cancel:vi.fn()};
+ vi.useFakeTimers(); const original=listCompositionMarkers(fixture(),schema),select=vi.fn(),open=vi.fn(),drag={active:false,begin:vi.fn(()=>true),move:vi.fn(),finish:vi.fn(),cancel:vi.fn()};
  const props={selected:[{id:'cut',occurrenceTime:1}],view:{width:300,scroll:0,pixelsPerSecond:100},select,open,drag};
  const ui=render(<TimeMarkerLane {...props} markers={original}/>),flag=ui.getByRole('button',{name:'标题 · 1 s'}),lane=flag.parentElement!;
  const capture=vi.fn(),originCapture=vi.fn();Object.defineProperty(lane,'setPointerCapture',{value:capture,configurable:true});Object.defineProperty(flag,'setPointerCapture',{value:originCapture,configurable:true});
@@ -225,8 +216,7 @@ it('routes flag deletion through Studio shortcuts and respects modifiers, IME, r
  ui.rerender(<Harness locked/>);fireEvent.keyDown(flag,{key:'Delete'});expect(remove).toHaveBeenCalledTimes(2);
 });
 it('allows holding a multiselect modifier while beginning a group drag',()=>{
- vi.useFakeTimers();vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId:number;constructor(type:string,init:PointerEventInit){super(type,init);this.pointerId=init.pointerId??1;}});
- const drag={active:false,begin:vi.fn(()=>true),move:vi.fn(),finish:vi.fn(),cancel:vi.fn()};
+ vi.useFakeTimers(); const drag={active:false,begin:vi.fn(()=>true),move:vi.fn(),finish:vi.fn(),cancel:vi.fn()};
  const ui=render(<TimeMarkerLane markers={listCompositionMarkers(fixture(),schema)} selected={[{id:'cut',occurrenceTime:1},{id:'cut2',occurrenceTime:2}]} view={{width:300,scroll:0,pixelsPerSecond:100}} select={vi.fn()} open={vi.fn()} drag={drag}/>);
  const flag=ui.getByRole('button',{name:'标题 · 1 s'});fireEvent.pointerDown(flag,{button:0,pointerId:1,clientX:100,shiftKey:true});vi.advanceTimersByTime(220);fireEvent.pointerMove(flag,{pointerId:1,clientX:130,shiftKey:true});fireEvent.pointerUp(flag,{pointerId:1});
  expect(drag.begin).toHaveBeenCalledWith('cut',1,true,'move');expect(drag.move).toHaveBeenCalledWith(expect.closeTo(.3,10));expect(drag.finish).toHaveBeenCalledTimes(1);

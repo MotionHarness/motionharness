@@ -4,23 +4,12 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {access, mkdir, readFile, readlink, symlink, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {PNG} from 'pngjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeBinary, nativeFixture, readPngPixel} from './native-harness.mjs';
 
-const binary = fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
+const binary = nativeBinary;
 const scene = (color, delay = 0) => `export default ({root}) => ({async prepareFrame(t) {await new Promise(r => setTimeout(r, ${delay})); root.style.background = '${color}';}, dispose() {root.replaceChildren();}});`;
-async function standard(f) {
-  const directory = join(f.root, 'standard');
-  await f.run('new', directory);
-  await writeFile(join(directory, 'mh.json'), JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:64,height:48,duration:2,fps:4}));
-  await writeFile(join(directory, 'src/scene.js'), scene('red'));
-  return {directory, ...await f.run('open', directory)};
-}
-async function pixel(path) {
-  const png = PNG.sync.read(await readFile(path));
-  return [...png.data.subarray((24 * png.width + 32) * 4, (24 * png.width + 32) * 4 + 4)];
-}
+const standard = f => f.standardProject('standard', {config:{width:64,height:48,duration:2,fps:4}, scene: scene('red')});
+const pixel = path => readPngPixel(path, 32, 24);
 async function api(project, path, input) {
   const response = await fetch(`${project.sessionUrl}/api/${path}`, input === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
   return {ok:response.ok, body:await response.json()};

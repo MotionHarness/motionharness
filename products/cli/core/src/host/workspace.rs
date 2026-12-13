@@ -272,10 +272,7 @@ mod tests {
 
     #[test]
     fn standard_initialization_creates_a_local_manifest_without_install_inputs() -> Result<()> {
-        let temporary =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/workspace-tests");
-        fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(temporary)?;
+        let root = crate::test_support::tmp_dir("workspace-tests")?;
         fs::write(
             root.path().join("package.json"),
             "{\"dependencies\":{\"parent-only\":\"1.0.0\"}}",
@@ -308,10 +305,7 @@ mod tests {
 
     #[test]
     fn initialization_preserves_existing_destinations_and_creates_new_projects() -> Result<()> {
-        let temporary = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../.tmp/standard-next/workspace-tests");
-        fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(temporary)?;
+        let root = crate::test_support::tmp_dir("standard-next/workspace-tests")?;
         let runtime = root.path().join("runtime");
         for kind in ["standard", "pro"] {
             let initialize_project = |path: &Path| {

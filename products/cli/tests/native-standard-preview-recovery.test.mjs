@@ -1,53 +1,42 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdir,writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
-
-function tone(){
-  const rate=48000,samples=4800,bytes=Buffer.alloc(44+samples*2);
-  bytes.write('RIFF');bytes.writeUInt32LE(bytes.length-8,4);bytes.write('WAVEfmt ',8);
-  bytes.writeUInt32LE(16,16);bytes.writeUInt16LE(1,20);bytes.writeUInt16LE(1,22);
-  bytes.writeUInt32LE(rate,24);bytes.writeUInt32LE(rate*2,28);bytes.writeUInt16LE(2,32);bytes.writeUInt16LE(16,34);
-  bytes.write('data',36);bytes.writeUInt32LE(samples*2,40);
-  for(let sample=0;sample<samples;sample++)bytes.writeInt16LE(Math.round(Math.sin(sample*440*2*Math.PI/rate)*1200),44+sample*2);
-  return bytes;
-}
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
+import {testTone} from './synthetic-media.mjs';
 
 for(const withAudio of [false,true])test(`Standard recovers a lost preview channel without refreshing, bounds retries and accepts a new Play (audio=${withAudio})`, {timeout:120000}, async t=>{
-  const f=await nativeFixture(t,'standard-preview-recovery'),project=join(f.root,'project');
-  await f.run('new',project);
-  if(withAudio){await mkdir(join(project,'assets'));await writeFile(join(project,'assets/tone.wav'),tone());}
-  await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:120,fps:30,...withAudio?{audio:[{src:'assets/tone.wav',loop:true,duration:120}]}:{}}));
-  await writeFile(join(project,'src/scene.js'),`export default function createScene({root}){
+  const f=await nativeFixture(t,'standard-preview-recovery');
+  const session=await f.standardProject('project',{
+    config:{width:320,height:180,duration:120,fps:30,...(withAudio?{audio:[{src:'assets/tone.wav',loop:true,duration:120}]}:{})},
+    scene:`export default function createScene({root}){
     root.style.background='#182a43';root.style.color='white';
     return {prepareFrame(time){root.textContent=time.toFixed(3);},dispose(){root.replaceChildren();}};
-  }`);
-  const session=await f.run('open',project),api=session.sessionUrl+'/api';
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'}),errors=[];
-  page.on('pageerror',error=>errors.push(String(error)));
-  await page.addInitScript(()=>{
-    if(window===window.top){
-      window.testDocumentId=crypto.randomUUID();window.fastPreviewDeadlines=false;
-      const original=window.setTimeout;
-      window.setTimeout=function(callback,delay,...args){
-        if(window.fastPreviewDeadlines){if(delay===60000)delay=600;else if(delay===30000)delay=3000;}
-        return original(callback,delay,...args);
-      };
-    }else{
-      window.addEventListener('message',event=>{
-        if(event.data?.type==='connect'&&event.data?.protocol==='mh-standard-preview-v1')window.testPreviewPort=event.ports[0];
-      });
-    }
+  }`,
+    files:withAudio?{'assets/tone.wav':testTone({seconds:.1,amplitude:1200})}:{},
+  });
+  const api=sessionApi(session);
+  const {page,errors}=await openBrowserPage(t,{
+    viewport:{width:1280,height:800},
+    locale:'zh-CN',
+    initScript:()=>{
+      if(window===window.top){
+        window.testDocumentId=crypto.randomUUID();window.fastPreviewDeadlines=false;
+        const original=window.setTimeout;
+        window.setTimeout=function(callback,delay,...args){
+          if(window.fastPreviewDeadlines){if(delay===60000)delay=600;else if(delay===30000)delay=3000;}
+          return original(callback,delay,...args);
+        };
+      }else{
+        window.addEventListener('message',event=>{
+          if(event.data?.type==='connect'&&event.data?.protocol==='mh-standard-preview-v1')window.testPreviewPort=event.ports[0];
+        });
+      }
+    },
   });
   let loads=0;
   page.on('request',request=>{if(request.isNavigationRequest()&&new URL(request.url()).pathname.includes('/preview/'))loads++;});
   await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
-  const documentId=await page.evaluate(()=>window.testDocumentId),initial=await(await fetch(api+'/state')).json();
-  const report=async()=>{const value=await(await fetch(api+'/studio/sessions')).json();return value.sessions.find(view=>view.state?.playback)?.state;};
+  const documentId=await page.evaluate(()=>window.testDocumentId),initial=await api.state();
+  const report=async()=>(await api.get('/studio/sessions')).sessions.find(view=>view.state?.playback)?.state;
   const currentHost=()=>page.frames().find(frame=>new URL(frame.url()).hostname==='localhost'&&new URL(frame.url()).pathname.includes('/preview/'));
   const disconnect=async()=>{
     await currentHost().evaluate(()=>{if(!window.testPreviewPort)throw new Error('Missing preview channel');window.testPreviewPort.close();});
@@ -86,7 +75,7 @@ for(const withAudio of [false,true])test(`Standard recovers a lost preview chann
   await f.until(async()=>{const state=await report();return state.playback.playing&&!state.preview.error;},'An explicit Play retries without reloading the document');
   await page.waitForFunction(()=>document.querySelectorAll('iframe[data-mh-preview]').length===1);
   assert.equal(loads,4);assert.equal(await page.evaluate(()=>window.testDocumentId),documentId);
-  const final=await(await fetch(api+'/state')).json();
+  const final=await api.state();
   assert.equal(final.sourceHash,initial.sourceHash);assert.deepEqual(final.document,initial.document);
   assert.deepEqual(errors,[]);
 });

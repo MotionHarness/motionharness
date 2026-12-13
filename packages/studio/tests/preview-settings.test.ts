@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { defaultPreviewSettings, previewFramesPerSecond, previewSettingsPreference, readPreviewSettings, savePreviewSettings } from '../src/studio/preview-settings.js';
 import { framePlaybackPreference, readFramePlaybackPreference } from '../src/studio/preview-playback.js';
 
-afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
 it('defaults frame-by-frame playback off and restores only an explicit opt-in', () => {
   expect(readFramePlaybackPreference()).toBe(false);
   for (const value of ['false', '', 'null', '1', 'invalid']) {

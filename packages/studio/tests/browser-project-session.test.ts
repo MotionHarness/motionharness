@@ -41,7 +41,7 @@ const current = (session: BrowserProjectSession) => session.getSnapshot().state!
 const edit = (session: BrowserProjectSession, parameter: string, value: number, version: { expectedRevision?: number; expectedBuildId?: string } = {}) =>
   session.request<BrowserProjectState>('edit', { instanceId: id, parameter, value, expectedRevision: current(session).document.revision, expectedBuildId: buildId, ...version });
 const failure = async (work: Promise<unknown>) => { try { await work; } catch (error) { return error as StudioRequestError; } throw new Error('Expected the request to fail'); };
-afterEach(() => { sessions.splice(0).forEach(session => session.dispose()); vi.useRealTimers(); });
+afterEach(() => { sessions.splice(0).forEach(session => session.dispose()); });
 
 it('applies edits through the kernel and rejects stale versions like the daemon', async () => {
   const session = await open();

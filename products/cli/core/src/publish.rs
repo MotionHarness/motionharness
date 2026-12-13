@@ -369,12 +369,7 @@ fn ensure_compiled_archive(folder: &Path, package: &Path, key: &str) -> Result<(
     }
     hub::build_runtime(package, &runtime, None)?;
     let preview = crate::hub_preview_video::ensure_preview_video(&runtime)?;
-    let temporary = hub::package_local(package, &runtime, true)?;
-    let staged = tempfile::NamedTempFile::new_in(folder)?;
-    fs::copy(temporary.path(), staged.path())?;
-    staged.as_file().sync_all()?;
-    staged.persist(&archive).map_err(|error| error.error)?;
-    let (bytes, sha256) = hub::file_digest(&archive)?;
+    let (bytes, sha256) = stage_local_archive(package, &runtime, &archive)?;
     files::atomic_json(&receipt_path, &json!({
         "key": key,
         "uploadBytes": bytes,
@@ -383,6 +378,12 @@ fn ensure_compiled_archive(folder: &Path, package: &Path, key: &str) -> Result<(
         "builtAt": now(),
     }))?;
     Ok((archive, bytes, sha256, preview.sha256))
+}
+
+fn stage_local_archive(package: &Path, runtime: &Path, archive: &Path) -> Result<(u64, String)> {
+    let temporary = hub::package_local(package, runtime, true)?;
+    hub::atomic_copy(temporary.path(), archive)?;
+    hub::file_digest(archive)
 }
 
 fn compile(draft: &mut Draft, input: &Value) -> Result<Value> {
@@ -650,17 +651,19 @@ pub(crate) fn simple(action: &str, input: &Value) -> Result<Value> {
     }
 }
 
-fn draft_cover_path(draft: &Draft) -> Option<PathBuf> {
+fn cover_frame_path(draft: &Draft) -> Result<PathBuf> {
     let cover = &draft.value["cover"];
-    let digest = cover["sha256"].as_str()?;
     let folder = match cover["key"].as_str() {
         Some(key) if key.len() == 64 && key.bytes().all(|byte| byte.is_ascii_hexdigit()) => {
             Package::folder(&draft.base, key)
         }
         _ => draft.base.clone(),
     };
-    let path = frame_path(&folder, digest).ok()?;
-    path.is_file().then_some(path)
+    frame_path(&folder, text(cover, "sha256")?)
+}
+
+fn draft_cover_path(draft: &Draft) -> Option<PathBuf> {
+    cover_frame_path(draft).ok().filter(|path| path.is_file())
 }
 
 fn prepare_local_archive(
@@ -682,12 +685,7 @@ fn prepare_local_archive(
     if let Some(cover_path) = cover {
         hub::apply_cover_to_runtime(&runtime, cover_path)?;
     }
-    let temporary = hub::package_local(package, &runtime, true)?;
-    let staged = tempfile::NamedTempFile::new_in(base)?;
-    fs::copy(temporary.path(), staged.path())?;
-    staged.as_file().sync_all()?;
-    staged.persist(&archive).map_err(|error| error.error)?;
-    let (bytes, sha256) = hub::file_digest(&archive)?;
+    let (bytes, sha256) = stage_local_archive(package, &runtime, &archive)?;
     request["buildMode"] = json!("local");
     request["uploadBytes"] = json!(bytes);
     request["uploadSha256"] = json!(sha256);
@@ -904,12 +902,7 @@ fn frame_path(base: &Path, digest: &str) -> Result<PathBuf> {
 pub(crate) fn saved_frame(id: &str) -> Result<PathBuf> {
     valid_id(id)?;
     let draft = Draft::open(root()?.join(id))?;
-    let cover = &draft.value["cover"];
-    let folder = match cover["key"].as_str() {
-        Some(key) if key.len() == 64 && key.bytes().all(|byte| byte.is_ascii_hexdigit()) => Package::folder(&draft.base, key),
-        _ => draft.base.clone(),
-    };
-    frame_path(&folder, text(cover, "sha256")?)
+    cover_frame_path(&draft)
 }
 
 fn check_snapshot(draft: &Draft, input: &Value, verification: &Verification) -> Result<()> {
@@ -936,8 +929,5 @@ pub(crate) fn image(id: &str) -> Result<PathBuf> {
         .join(text(&draft.value["verification"], "image")?))
 }
 fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+    crate::platform::unix_seconds()
 }

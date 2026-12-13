@@ -13,7 +13,7 @@ const result=spawnSync(invocation.program,invocation.args,{cwd:root,stdio:'inher
 if(result.status!==0)throw new Error('Studio CSS compilation failed');
 const css=await readFile(temporary,'utf8');
 const read=name=>readFile(resolve(root,`src/styles/${name}.css`),'utf8');
-const panels=['parameters','baseline','appearance','standard','curve-presets','retime-controls','compact-controls','performance','project-type-info'];
+const panels=['parameters','baseline','appearance','standard','curve-presets','retime-controls','performance','project-type-info'];
 const surfaces=['shell','constructs','agent','notes','markers','timestrip','moments','export','recovery','pro-workflow','agent-hooks','detail'];
 const workspace=(await read('workspace')).replaceAll('.studio-workspace-shell',':scope');
 const [hubStyles,hubCatalogStyles,hubWordmark]=await Promise.all([

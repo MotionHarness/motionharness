@@ -1,7 +1,7 @@
 use anyhow::{bail, Context, Result};
 use mh_managed_assets::{
     media::{
-        current_platform, has_media_binaries, resolve_media_root_with_platform, tool_filename,
+        current_platform, resolve_media_root_with_platform, tool_filename,
         verify_media_directory, MediaOptions,
     },
     StoragePolicy,
@@ -57,11 +57,6 @@ fn resolve_media_root(allow_download: bool) -> Result<Option<PathBuf>> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             bundled_roots.push(exe_dir.to_path_buf());
-        }
-    }
-    for candidate in &bundled_roots {
-        if has_media_binaries(candidate) {
-            return Ok(Some(candidate.clone()));
         }
     }
     let info = crate::build_info::get();
@@ -127,11 +122,6 @@ pub fn sources_directory() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flate2::{write::GzEncoder, Compression};
-    use mh_managed_assets::{extract_archive, parse_checksums, ArchiveFormat};
-    use serde_json::json;
-    use sha2::{Digest, Sha256};
-    use std::fs;
 
     #[test]
     fn overrides_and_development_path_do_not_depend_on_bundled_files() -> Result<()> {
@@ -150,59 +140,5 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("Bundled ffmpeg is missing"));
-    }
-
-    #[test]
-    fn verify_media_directory_checks_manifest_and_digests() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        fs::create_dir_all(root.path().join("media"))?;
-        fs::create_dir_all(root.path().join("licenses/media"))?;
-        let ffmpeg_bytes = b"fake-ffmpeg";
-        let ffprobe_bytes = b"fake-ffprobe";
-        fs::write(root.path().join("media").join(tool_filename("ffmpeg")), ffmpeg_bytes)?;
-        fs::write(root.path().join("media").join(tool_filename("ffprobe")), ffprobe_bytes)?;
-        let manifest = json!({
-            "format": "mh-media-build",
-            "platform": "darwin-arm64",
-            "binaries": {
-                "ffmpeg": format!("{:x}", Sha256::digest(ffmpeg_bytes)),
-                "ffprobe": format!("{:x}", Sha256::digest(ffprobe_bytes)),
-            }
-        });
-        fs::write(root.path().join("licenses/media/build.json"), serde_json::to_vec(&manifest)?)?;
-        verify_media_directory(root.path(), "darwin-arm64")?;
-        assert!(verify_media_directory(root.path(), "darwin-x64").is_err());
-        fs::write(root.path().join("media").join(tool_filename("ffmpeg")), b"tampered")?;
-        assert!(verify_media_directory(root.path(), "darwin-arm64").is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn extract_media_archive_unpacks_tar_gz_and_rejects_traversal() -> Result<()> {
-        let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
-        for (name, bytes) in [
-            ("motionharness-media-1.0.0-darwin-arm64/media/ffmpeg", b"ff".as_slice()),
-            ("motionharness-media-1.0.0-darwin-arm64/licenses/media/build.json", b"{}".as_slice()),
-        ] {
-            let mut header = tar::Header::new_ustar();
-            header.set_size(bytes.len() as u64);
-            header.set_mode(0o755);
-            header.set_cksum();
-            tar.append_data(&mut header, name, bytes)?;
-        }
-        let archive = tar.into_inner()?.finish()?;
-        let out = tempfile::tempdir()?;
-        extract_archive(
-            &archive,
-            ArchiveFormat::TarGz,
-            out.path(),
-            "motionharness-media-1.0.0-darwin-arm64/",
-            |relative, _| relative.starts_with("media/"),
-        )?;
-        assert_eq!(fs::read(out.path().join("media/ffmpeg"))?, b"ff");
-        assert_eq!(fs::read(out.path().join("licenses/media/build.json"))?, b"{}");
-        assert!(parse_checksums(&format!("{}  file.tar.gz\n", "a".repeat(64)), "file.tar.gz").is_some());
-        assert!(parse_checksums("bad  file.tar.gz\n", "file.tar.gz").is_none());
-        Ok(())
     }
 }

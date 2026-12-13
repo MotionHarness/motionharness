@@ -4,19 +4,6 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 
 export const browserExportPackages = new Set(['@motionharness/renderer', '@mediabunny/aac-encoder']);
-const omittedOptionalPeers = new Set(['esbuild', 'jiti', '@types/node']);
-const excludedTypescriptLocales = new Set(['cs', 'de', 'es', 'fr', 'it', 'ja', 'ko', 'pl', 'pt-br', 'ru', 'tr', 'zh-tw']);
-const excludedTypescriptLibFiles = new Set([
-  'tsc.js',
-  '_tsc.js',
-  'tsserver.js',
-  '_tsserver.js',
-  'tsserverlibrary.js',
-  'tsserverlibrary.d.ts',
-  'typingsInstaller.js',
-  'watchGuard.js',
-  'cancellationToken.js',
-]);
 const licenseFilename = /^(?:license|copying|notice|third_party_notices)(?:[.-].*)?$/i;
 
 export function assertNativeDependencies(names) {
@@ -44,11 +31,6 @@ export async function dependencyGraph(cliRoot, { os = process.platform, cpu = pr
     const from = createRequire(join(found.root, 'package.json'));
     const { dependencies = {}, optionalDependencies = {}, peerDependencies = {}, peerDependenciesMeta = {} } = found.manifest;
     for (const name of [...new Set([...Object.keys(dependencies), ...Object.keys(optionalDependencies), ...Object.keys(peerDependencies)])].sort()) {
-      const optionalPeerOnly = !(name in dependencies) && !(name in optionalDependencies) && (name in peerDependencies) && Boolean(peerDependenciesMeta[name]?.optional);
-      if (optionalPeerOnly && omittedOptionalPeers.has(name)) {
-        omitted.push({ owner: found.manifest.name, name });
-        continue;
-      }
       const child = await installedPackage(name, from);
       const required = name in dependencies && !(name in optionalDependencies) || name in peerDependencies && !peerDependenciesMeta[name]?.optional;
       if (!child) { if (required) throw new Error(`Required installed dependency missing: ${found.manifest.name} -> ${name}`); omitted.push({ owner: found.manifest.name, name }); continue; }
@@ -86,56 +68,15 @@ function normalizedManifest(node) {
   if (manifest.peerDependenciesMeta) { manifest.peerDependenciesMeta = Object.fromEntries(Object.entries(manifest.peerDependenciesMeta).filter(([name]) => manifest.peerDependencies?.[name])); if (!Object.keys(manifest.peerDependenciesMeta).length) delete manifest.peerDependenciesMeta; }
   delete manifest.devDependencies;
   if (manifest.scripts) { for (const hook of ['preinstall', 'install', 'postinstall', 'prepare', 'prepublish', 'prepublishOnly']) if (manifest.scripts[hook]) { removedLifecycle.push(hook); delete manifest.scripts[hook]; } }
-  if (manifest.name === 'lucide-react' && manifest.module) manifest.main = manifest.module;
   return { manifest, removedLifecycle };
 }
 
-export function shouldIncludePackageEntry(packageName, relPath, isDirectory, firstParty) {
+export function shouldIncludePackageEntry(_packageName, relPath, isDirectory, firstParty) {
   if (firstParty) return true;
   const normalized = relPath.split(sep).join('/');
   const base = normalized.split('/').at(-1) ?? '';
   if (!isDirectory && licenseFilename.test(base)) return true;
-  if (!isDirectory && normalized.endsWith('.map')) return false;
-  if (!isDirectory && /^(?:changelog|history)\.md$/i.test(base)) return false;
-
-  if (packageName === 'lucide-react') {
-    if (normalized === 'dist/cjs' || normalized.startsWith('dist/cjs/')) return false;
-    if (normalized === 'dist/umd' || normalized.startsWith('dist/umd/')) return false;
-    if (!isDirectory && /\.(?:d\.ts|d\.mts|d\.cts)$/.test(normalized)) return false;
-    if (!isDirectory && /(?:^|\/)(?:dynamicIconImports|DynamicIcon|dynamic)\./.test(normalized)) return false;
-    return true;
-  }
-  if (packageName === 'typescript') {
-    if (normalized === 'bin' || normalized.startsWith('bin/')) return false;
-    if (normalized.startsWith('lib/')) {
-      const rest = normalized.slice(4);
-      const firstSegment = rest.split('/')[0];
-      if (excludedTypescriptLocales.has(firstSegment)) return false;
-      if (!isDirectory && excludedTypescriptLibFiles.has(rest)) return false;
-    }
-    return true;
-  }
-  if (packageName === 'mediabunny') {
-    if (normalized === 'dist/bundles' || normalized.startsWith('dist/bundles/')) return false;
-    if (normalized === 'src' || normalized.startsWith('src/')) return false;
-    return true;
-  }
-  if (packageName === '@dimforge/rapier3d-compat') {
-    if (isDirectory) return true;
-    return /\.(?:d\.ts|d\.mts|d\.cts)$/.test(normalized) || base === 'package.json';
-  }
-  if (packageName === 'three') {
-    if (normalized === 'src' || normalized.startsWith('src/')) return false;
-    if (!isDirectory && normalized.startsWith('build/') && normalized.endsWith('.cjs')) return false;
-    return true;
-  }
-  if (packageName === 'react-dom') {
-    if (!isDirectory && (
-      /^cjs\/react-dom-(?:server|profiling|test-utils)/.test(normalized) ||
-      /^(?:server\.|profiling\.js$|test-utils\.js$)/.test(normalized)
-    )) return false;
-    return true;
-  }
+  if (!isDirectory && (normalized.endsWith('.map') || /^(?:changelog|history)\.md$/i.test(base))) return false;
   return true;
 }
 
@@ -154,7 +95,7 @@ async function copyRegular(source, target, { packageName, sourceRoot, firstParty
   } });
 }
 
-async function runPool(items, concurrency, worker) {
+export async function runPool(items, concurrency, worker) {
   const results = new Array(items.length);
   let cursor = 0;
   const run = async () => {
@@ -201,65 +142,10 @@ export async function copyDependencyGraph(graph, stage) {
   });
 }
 
-export async function pruneLucideReact(stage) {
-  const lucideRoot = join(stage, 'node_modules/lucide-react');
-  const barrelPath = join(lucideRoot, 'dist/esm/lucide-react.mjs');
-  const iconsDir = join(lucideRoot, 'dist/esm/icons');
-  let barrel;
-  try { barrel = await readFile(barrelPath, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return { pruned: false, keptIcons: 0 }; throw error; }
-
-  const scanRoots = [join(stage, 'node'), join(stage, 'node_modules/@motionharness')];
-  const importedNames = new Set();
-  for (const scanRoot of scanRoots) {
-    let entries;
-    try { entries = await filesUnder(scanRoot); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-    for (const file of entries) {
-      if (!/\.(?:[cm]?js|tsx?)$/.test(file.path)) continue;
-      const source = await readFile(file.absolute, 'utf8');
-      if (!source.includes('lucide-react')) continue;
-      if (/import\s*\*\s*as\s+\w+\s+from\s*['"]lucide-react['"]/.test(source) || /import\s*\(\s*['"]lucide-react['"]\s*\)/.test(source)) {
-        return { pruned: false, keptIcons: 0 };
-      }
-      const importRegex = /(?:import|export)\s*\{([^{}]*)\}\s*from\s*['"]lucide-react['"]/g;
-      for (const match of source.matchAll(importRegex)) {
-        for (const part of match[1].split(',')) {
-          const cleaned = part.replace(/\btype\s+/, '').trim();
-          if (!cleaned) continue;
-          const original = cleaned.split(/\s+as\s+/)[0].trim();
-          if (original) importedNames.add(original);
-        }
-      }
-    }
-  }
-  if (!importedNames.size || importedNames.has('icons')) return { pruned: false, keptIcons: 0 };
-
-  const keptFiles = new Set();
-  const keptLines = [];
-  const exportIconLine = /^export\s+\{([^}]+)\}\s+from\s+['"]\.\/icons\/([^'"]+)['"];?\s*$/;
-  for (const line of barrel.split('\n')) {
-    if (line.startsWith('import * as index from') || line.startsWith('export { index as icons }') || line.startsWith('//# sourceMappingURL=')) continue;
-    const match = exportIconLine.exec(line);
-    if (!match) {
-      keptLines.push(line);
-      continue;
-    }
-    const exportedAliases = match[1].split(',').map(part => part.trim().split(/\s+as\s+/).at(-1)?.trim()).filter(Boolean);
-    if (exportedAliases.some(alias => importedNames.has(alias))) {
-      keptFiles.add(match[2]);
-      keptLines.push(line);
-    }
-  }
-  if (!keptFiles.size) return { pruned: false, keptIcons: 0 };
-
-  await writeFile(barrelPath, keptLines.join('\n') + '\n');
-  const iconFiles = await readdir(iconsDir);
-  await runPool(iconFiles.filter(name => !keptFiles.has(name)), 32, name => rm(join(iconsDir, name), { force: true }));
-  return { pruned: true, keptIcons: keptFiles.size };
-}
-
 export async function filesUnder(root) {
   const files = [];
   async function walk(folder) { for (const entry of (await readdir(folder, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) { const path = join(folder, entry.name); if (entry.isDirectory()) await walk(path); else { if (!entry.isFile()) throw new Error(`Non-regular release payload: ${relative(root, path)}`); files.push({ path: relative(root, path).split(sep).join('/'), absolute: path }); } } }
   await walk(root); return files;
 }
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+export const sha512Integrity = bytes => `sha512-${createHash('sha512').update(bytes).digest('base64')}`;

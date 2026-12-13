@@ -842,93 +842,41 @@ fn index_declaration(
     is_exported: bool,
     record_decl: &mut impl FnMut(String, TopDecl),
 ) {
-    match decl {
-        Declaration::FunctionDeclaration(f) => {
-            if let Some(id) = &f.id {
-                record_decl(
-                    id.name.as_str().to_owned(),
-                    TopDecl {
-                        stmt_index,
-                        declarator_index: None,
-                        outer_span,
-                        text_span: outer_span,
-                        kind: TopDeclKind::Function,
-                        is_exported,
-                    },
-                );
-            }
-        }
+    if let Declaration::VariableDeclaration(var) = decl {
+        index_var_decls(var, stmt_index, outer_span, is_exported, record_decl);
+        return;
+    }
+    let entry = match decl {
+        Declaration::FunctionDeclaration(f) => f
+            .id
+            .as_ref()
+            .map(|id| (id.name.as_str(), TopDeclKind::Function)),
         Declaration::TSInterfaceDeclaration(iface) => {
-            record_decl(
-                iface.id.name.as_str().to_owned(),
-                TopDecl {
-                    stmt_index,
-                    declarator_index: None,
-                    outer_span,
-                    text_span: outer_span,
-                    kind: TopDeclKind::Interface,
-                    is_exported,
-                },
-            );
+            Some((iface.id.name.as_str(), TopDeclKind::Interface))
         }
         Declaration::TSTypeAliasDeclaration(alias) => {
-            record_decl(
-                alias.id.name.as_str().to_owned(),
-                TopDecl {
-                    stmt_index,
-                    declarator_index: None,
-                    outer_span,
-                    text_span: outer_span,
-                    kind: TopDeclKind::TypeAlias,
-                    is_exported,
-                },
-            );
+            Some((alias.id.name.as_str(), TopDeclKind::TypeAlias))
         }
-        Declaration::VariableDeclaration(var) => {
-            index_var_decls(var, stmt_index, outer_span, is_exported, record_decl);
-        }
-        Declaration::ClassDeclaration(cls) => {
-            if let Some(id) = &cls.id {
-                record_decl(
-                    id.name.as_str().to_owned(),
-                    TopDecl {
-                        stmt_index,
-                        declarator_index: None,
-                        outer_span,
-                        text_span: outer_span,
-                        kind: TopDeclKind::Class,
-                        is_exported,
-                    },
-                );
-            }
-        }
-        Declaration::TSEnumDeclaration(en) => {
-            record_decl(
-                en.id.name.as_str().to_owned(),
-                TopDecl {
-                    stmt_index,
-                    declarator_index: None,
-                    outer_span,
-                    text_span: outer_span,
-                    kind: TopDeclKind::Enum,
-                    is_exported,
-                },
-            );
-        }
-        Declaration::TSNamespaceDeclaration(ns) => {
-            record_decl(
-                ns.id.name.as_str().to_owned(),
-                TopDecl {
-                    stmt_index,
-                    declarator_index: None,
-                    outer_span,
-                    text_span: outer_span,
-                    kind: TopDeclKind::Module,
-                    is_exported,
-                },
-            );
-        }
-        _ => {}
+        Declaration::ClassDeclaration(cls) => cls
+            .id
+            .as_ref()
+            .map(|id| (id.name.as_str(), TopDeclKind::Class)),
+        Declaration::TSEnumDeclaration(en) => Some((en.id.name.as_str(), TopDeclKind::Enum)),
+        Declaration::TSNamespaceDeclaration(ns) => Some((ns.id.name.as_str(), TopDeclKind::Module)),
+        _ => None,
+    };
+    if let Some((name, kind)) = entry {
+        record_decl(
+            name.to_owned(),
+            TopDecl {
+                stmt_index,
+                declarator_index: None,
+                outer_span,
+                text_span: outer_span,
+                kind,
+                is_exported,
+            },
+        );
     }
 }
 
@@ -1046,7 +994,7 @@ struct RelatedEntry {
 }
 
 impl RelatedEntry {
-    fn to_related_json(&self) -> Value {
+    fn to_json(&self) -> Value {
         let mut obj = serde_json::Map::new();
         obj.insert("name".into(), json!(self.name));
         obj.insert(
@@ -1058,19 +1006,6 @@ impl RelatedEntry {
         }
         if let Some(decl) = &self.declaration {
             obj.insert("declaration".into(), json!(decl));
-        }
-        Value::Object(obj)
-    }
-
-    fn to_omitted_json(&self) -> Value {
-        let mut obj = serde_json::Map::new();
-        obj.insert("name".into(), json!(self.name));
-        obj.insert(
-            "location".into(),
-            json!({ "path": self.path, "line": self.line }),
-        );
-        if let Some(cmd) = &self.command {
-            obj.insert("command".into(), json!(cmd));
         }
         if let Some(reason) = self.reason {
             obj.insert("reason".into(), json!(reason));
@@ -1348,8 +1283,8 @@ pub fn inspect_symbol(project: &Path, query: &str) -> Result<Value> {
         enqueue_refs(next_refs, depth + 1, &mut seen, &mut pending, &mut omitted);
     }
 
-    let related_json: Vec<Value> = related.iter().map(RelatedEntry::to_related_json).collect();
-    let omitted_json: Vec<Value> = omitted.iter().map(RelatedEntry::to_omitted_json).collect();
+    let related_json: Vec<Value> = related.iter().map(RelatedEntry::to_json).collect();
+    let omitted_json: Vec<Value> = omitted.iter().map(RelatedEntry::to_json).collect();
 
     let mut content = format!(
         "SDK {sdk_version} — {}\nSymbol: {query}\nImport: {}\n",

@@ -1,6 +1,6 @@
 import type { CompositionSchema, InstanceReference } from '@motionharness/sdk';
 import { compositionTimeRanges, type CompositionDocument } from '@motionharness/core/composition';
-import { animationDocument } from './animation-document.js';
+import { animationDocument } from '@motionharness/core/composition-surface';
 
 type Ranges = ReturnType<typeof compositionTimeRanges>;
 const snapshots = new WeakMap<CompositionDocument, WeakMap<CompositionSchema, { revision: number; ranges: Ranges }>>();

@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import {chmod,copyFile,mkdir,readFile,writeFile,access} from 'node:fs/promises';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
-import {execute,nativeFixture} from './native-harness.mjs';
+import {execute,nativeBinary,nativeFixture} from './native-harness.mjs';
 
 test('a real npm global install starts Studio once; upgrades preserve first-use progress', {
   skip: process.platform==='win32', timeout:90000,
 },async t=>{
   const f=await nativeFixture(t,'studio-install',{firstUse:true});
-  const bin=process.env.MH_NATIVE_TEST_BINARY||fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
   const root=join(f.root,'test-package'), hooks=join(f.root,'opener'),prefix=join(f.root,'prefix');
   await mkdir(join(root,'bin'),{recursive:true});
   await mkdir(hooks);
@@ -25,7 +23,7 @@ child.on('exit',code=>{process.exitCode=code??1});
   await chmod(open,0o755);
   Object.assign(f.env,{
     PATH:hooks+':'+f.env.PATH,DISPLAY:':test-desktop',
-    MH_INSTALL_TEST_NATIVE:bin,MH_INSTALL_TEST_OPENED:join(f.root,'opened-urls'),
+    MH_INSTALL_TEST_NATIVE:nativeBinary,MH_INSTALL_TEST_OPENED:join(f.root,'opened-urls'),
   });
   delete f.env.CI;delete f.env.MH_SKIP_STUDIO_ON_INSTALL;
   const install=async version=>{

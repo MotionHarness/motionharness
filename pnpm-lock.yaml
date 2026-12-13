@@ -199,49 +199,6 @@ importers:
         specifier: 4.1.11
         version: 4.1.11(@types/node@22.19.19)(jsdom@26.1.0)(vite@8.2.2(@types/node@22.19.19)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.8.2))
 
-  packages/renderer:
-    dependencies:
-      '@mediabunny/aac-encoder':
-        specifier: 1.60.0
-        version: 1.60.0(mediabunny@1.60.0)
-      '@motionharness/core':
-        specifier: workspace:*
-        version: link:../core
-      '@motionharness/sdk':
-        specifier: workspace:*
-        version: link:../../products/sdk
-      mediabunny:
-        specifier: 1.60.0
-        version: 1.60.0
-    devDependencies:
-      '@testing-library/react':
-        specifier: 16.3.2
-        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@types/node':
-        specifier: 22.19.19
-        version: 22.19.19
-      '@types/react':
-        specifier: 19.2.14
-        version: 19.2.14
-      '@types/react-dom':
-        specifier: 19.2.3
-        version: 19.2.3(@types/react@19.2.14)
-      jsdom:
-        specifier: 26.1.0
-        version: 26.1.0
-      react:
-        specifier: 19.2.8
-        version: 19.2.8
-      react-dom:
-        specifier: 19.2.8
-        version: 19.2.8(react@19.2.8)
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-      vitest:
-        specifier: 4.1.11
-        version: 4.1.11(@types/node@22.19.19)(jsdom@26.1.0)(vite@8.2.2(@types/node@22.19.19)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.8.2))
-
   packages/studio:
     dependencies:
       '@floating-ui/dom':
@@ -369,9 +326,6 @@ importers:
       '@motionharness/project-format':
         specifier: workspace:*
         version: link:../../packages/project-format
-      '@motionharness/renderer':
-        specifier: workspace:*
-        version: link:../../packages/renderer
       '@motionharness/sdk':
         specifier: workspace:*
         version: link:../sdk
@@ -696,11 +650,6 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
-
-  '@mediabunny/aac-encoder@1.60.0':
-    resolution: {integrity: sha512-wevrs3VuwOKMmXkEn01KIwapKAe5QoGazWyND1B9pYUz+GC+wxfVcyv9kUfrpXDfy/xPhM7pOePCHSC9aw0k5A==}
-    peerDependencies:
-      mediabunny: ^1.0.0
 
   '@noble/hashes@2.0.1':
     resolution: {integrity: sha512-XlOlEbQcE9fmuXxrVTXCTlG2nlRXa9Rj3rr5Ue/+tX+nmkgbX720YHh0VR3hBF9xDvwnb8D2shVGOwNx+ulArw==}
@@ -2839,10 +2788,6 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
-
-  '@mediabunny/aac-encoder@1.60.0(mediabunny@1.60.0)':
-    dependencies:
-      mediabunny: 1.60.0
 
   '@noble/hashes@2.0.1': {}
 

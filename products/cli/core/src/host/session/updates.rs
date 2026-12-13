@@ -209,7 +209,6 @@ impl Session {
             &self.root,
             &directory,
             &external,
-            self.capture_probe.load(Ordering::SeqCst),
             &self.cancel,
         )
         .await?;

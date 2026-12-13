@@ -1,5 +1,4 @@
-// @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 const scopes=vi.hoisted(()=>({wait:undefined as undefined|(()=>Promise<void>)}));
 vi.mock("@motionharness/core/composition-frames",()=>({createCompositionFrameScope:()=>({wait:()=>scopes.wait!(),dispose:async()=>{}})}));
@@ -7,7 +6,6 @@ vi.mock("@motionharness/core/composition-runtime", () => ({
   CompositionView: ({time}:{time:number}) => <span data-test-frame={time}>{time}</span>,
 }));
 import { CompositionPreview } from "../src/studio/CompositionPreview.js";
-afterEach(cleanup);
 it('acknowledges an annotation edit without preparing or replacing the completed picture',async()=>{
  const wait=vi.fn().mockResolvedValue(undefined);scopes.wait=wait;
  const ready=vi.fn(),failed=vi.fn(),frame:any={composition:{},schema:{},document:{version:1,revision:1,instances:{},settings:{width:100,height:100}},time:0,frames:{wait,cleanup:()=>{}}};

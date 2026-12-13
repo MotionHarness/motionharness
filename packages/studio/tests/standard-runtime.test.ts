@@ -18,7 +18,7 @@ const config={version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene
 const template={version:2,projectType:'standard',revision:0,settings:{width:320,height:180,duration:4,fps:30},audio:[]};
 const base='https://preview.example/studio/token/';
 const sessions:BrowserProjectSession[]=[];const mounted:{dispose():void}[]=[];
-afterEach(()=>{mounted.splice(0).forEach(studio=>studio.dispose());sessions.splice(0).forEach(session=>session.dispose());mocks.sandboxed.mockReset();vi.unstubAllGlobals();vi.restoreAllMocks();vi.useRealTimers();document.head.replaceChildren();document.body.replaceChildren();});
+afterEach(() => { mounted.splice(0).forEach(studio=>studio.dispose()); sessions.splice(0).forEach(session=>session.dispose()); mocks.sandboxed.mockReset(); document.head.replaceChildren(); document.body.replaceChildren(); });
 
 it('opens the template page under the runtime base and takes audio only from the runtime report',async()=>{
   expect(()=>createIsolatedStandardRuntime({runtimeBase:'https://preview.example/studio/token'})).toThrow('directory');
@@ -39,7 +39,7 @@ it('opens the template page under the runtime base and takes audio only from the
 });
 
 it('mounts Standard Studio on a browser session with only the isolated runtime touching template code',async()=>{
-  vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});vi.stubGlobal('requestAnimationFrame',()=>0);vi.stubGlobal('cancelAnimationFrame',()=>{});
+  vi.stubGlobal('requestAnimationFrame',()=>0);vi.stubGlobal('cancelAnimationFrame',()=>{});
   document.body.innerHTML='<div id="root"></div>';
   const session=await createBrowserProjectSession({id:'template',content:{} as any,initialState:{document:structuredClone(template) as any,schema:config as any,buildId:'b',generation:'1',styles:[],sourceAssets:[]}});
   sessions.push(session);
@@ -108,7 +108,7 @@ it('keeps the completed frame visible while a buffered sandbox prepares the next
 });
 
 it('the host can omit Checkpoints, the Agent, marker screenshots and product actions in Standard',async()=>{
-  vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});vi.stubGlobal('requestAnimationFrame',()=>0);vi.stubGlobal('cancelAnimationFrame',()=>{});
+  vi.stubGlobal('requestAnimationFrame',()=>0);vi.stubGlobal('cancelAnimationFrame',()=>{});
   vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
   const open=async(full:boolean)=>{
     document.body.innerHTML='<div id="root"></div>';

@@ -5,12 +5,10 @@ import {spawn} from 'node:child_process';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chromium} from 'playwright-core';
 import {PNG} from 'pngjs';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeBinary,nativeFixture,openBrowserPage,readPng} from './native-harness.mjs';
 
-const binary=fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
+const binary=nativeBinary;
 const evidence=fileURLToPath(new URL('../../../.tmp/marker-files/',import.meta.url));
 const source=`import {defineComponent,defineComposition,field} from '@motionharness/sdk';
 const Scene=defineComponent({id:'scene',parameters:{title:field.text({label:'Title',default:'Reference images'})},component:({title})=><div data-image-scene style={{width:'100%',height:'100%',background:'#173044',color:'white',fontSize:22,padding:16}}>{title}</div>});
@@ -61,12 +59,10 @@ test('mixed annotation files are atomic, readable and portable without changing 
  const other=(await run('marker','list')).markers.find(item=>item.id==='other-files');
  for(const [index,attachment] of other.attachmentFiles.entries())assert.deepEqual(await readFile(attachment.path),[empty,binaryFile,brokenImage][index].bytes);
  await run('preview','--time','0','--output',after);
- assert.deepEqual(PNG.sync.read(await readFile(after)).data,PNG.sync.read(await readFile(before)).data,'reference attachments must not alter authored pixels');
+ assert.deepEqual((await readPng(after)).data,(await readPng(before)).data,'reference attachments must not alter authored pixels');
 
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true,args:['--no-sandbox']});
+ const {browser,page,errors}=await openBrowserPage(null,{args:['--no-sandbox'],viewport:{width:1200,height:800},formatError:error=>error.message});
  try{
-  const page=await browser.newPage({viewport:{width:1200,height:800}}),errors=[];
-  page.on('pageerror',error=>errors.push(error.message));
   const openCard=async()=>{
    await page.locator('.studio-canvas-marker[data-time-marker-id="reference"]').click();
    await page.locator('[data-telemetry-id="markers.quick-edit"] .studio-point-note').waitFor();

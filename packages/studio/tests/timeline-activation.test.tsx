@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import { Activity, StrictMode, useLayoutEffect } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
 import { createCompositionDocument } from '@motionharness/core/composition';
 import { WorkspaceShell } from '../src/components/workspace/WorkspaceShell.js';
@@ -43,7 +42,6 @@ beforeEach(() => {
     disconnect() {}
   });
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('keeps timeline rendering independent of unrelated selection changes',()=>{
  const document=createCompositionDocument(schema),playback=createPlaybackController({duration:10});

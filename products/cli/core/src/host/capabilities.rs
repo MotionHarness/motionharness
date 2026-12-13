@@ -332,32 +332,18 @@ pub fn describe(id: &str, state: Option<&Value>, target: &Value) -> Result<Value
                 json!({"parameter":name,"contract":field,"animated":instance["tracks"].get(name).is_some()}),
             );
         }
-        if matches!(id, "timing" | "stagger") {
-            let mut editable = false;
-            for owner in object(&state["document"]["instances"])?.values() {
-                if domain::attached::references(owner).any(|r|r["$instance"]==*instance_id){editable=true;}
-                for (name, field) in object(
-                    &state["schema"]["components"][string(&owner["componentId"])?]["parameters"],
-                )? {
-                    if field["editableTiming"] != false
-                        && (field["kind"] == "component"
-                            && owner["values"][name]["$instance"] == *instance_id
-                            || field["kind"] == "component-list"
-                                && owner["values"][name].as_array().is_some_and(|items| {
-                                    items.iter().any(|item| item["$instance"] == *instance_id)
-                                }))
-                    {
-                        editable = true;
-                    }
-                }
-            }
-            if !editable {
-                merge(
-                    &mut result,
-                    unavailable("Instance timing is not editable in this contract."),
-                );
-                return Ok(result);
-            }
+        if matches!(id, "timing" | "stagger")
+            && !domain::retime::declared_timing_editable(
+                &state["document"],
+                &state["schema"],
+                string(instance_id)?,
+            )?
+        {
+            merge(
+                &mut result,
+                unavailable("Instance timing is not editable in this contract."),
+            );
+            return Ok(result);
         }
         if matches!(id, "component.action" | "component.control") {
             for key in ["actions", "controls"] {

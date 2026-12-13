@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join } from 'node:path';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage } from './native-harness.mjs';
 
 const OPENER_SHIM = process.platform === 'linux';
 async function recordBrowserLaunches(f, exitCode = 0) {
@@ -45,12 +43,10 @@ test('starting publication preparation keeps the original project in its existin
   assert.equal(response.ok, true, JSON.stringify(preparation));
   assert.deepEqual(await launches(), []);
 
-  const browser = await chromium.launch({executablePath:findBrowserExecutable(), headless:true});
-  t.after(() => browser.close());
+  const { browser, page } = await openBrowserPage(t);
   const explicit = f.run('open', source, '--browser');
   explicit.catch(() => {});
   await f.until(async () => (await launches()).length === 1, 'explicitly open the original project');
-  const page = await browser.newPage();
   await page.goto((await launches())[0]);
   const session = await explicit;
   assert.equal(session.browser.status, 'opened');
@@ -85,12 +81,13 @@ for (const kind of ['standard', 'pro']) test(`${kind} background preparation sta
     sourcePath = join(project, 'src/project.tsx');
     await f.run('close', project);
   } else {
-    project = join(f.root, 'project');
-    await f.run('new', project);
-    await writeFile(join(project, 'mh.json'), JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:64,height:48,duration:2,fps:10}));
     source = `export default function({root}) {root.style.background='red';return {prepareFrame(){},dispose(){root.replaceChildren();}};}`;
+    project = (await f.standardProject('project', {
+      open: false,
+      config: { version: 3, projectType: 'standard', runtimeVersion: 1, entry: 'src/scene.js', width: 64, height: 48, duration: 2, fps: 10 },
+      scene: source,
+    })).directory;
     sourcePath = join(project, 'src/scene.js');
-    await writeFile(sourcePath, source);
   }
   assert.deepEqual(await launches(), [], 'scaffolding and opted-out preparation do not open a page');
   delete f.env.MH_NO_BROWSER;
@@ -113,10 +110,7 @@ for (const kind of ['standard', 'pro']) test(`${kind} background preparation sta
   assert.equal((await launches()).length, 1, 'concurrent preparation opens one page without waiting for attachment');
   assert(states.every(state => state.buildId === states[0].buildId));
   const session = await f.run('open', project);
-  const browser = await chromium.launch({executablePath:findBrowserExecutable(),headless:true});
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto((await launches())[0]);
+  const { browser, page } = await openBrowserPage(t, { url: (await launches())[0] });
   const clients = () => f.run('studio', 'sessions', '--project', project);
   const work = await f.until(async () => (await clients()).sessions.find(client => client.purpose === 'interactive' && client.state?.playback), 'automatically opened Studio');
   assert.equal(work.state.playback.playing, false, 'a newly opened Studio starts paused');
@@ -157,10 +151,7 @@ test('automatic opening waits for successful preparation and reuses an existing 
   f.env.MH_NO_BROWSER = '1';
   const session = await f.run('open', project);
   assert.deepEqual(await launches(), [], 'opt-out also works with an already running daemon');
-  const browser = await chromium.launch({executablePath:findBrowserExecutable(),headless:true});
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(session.url);
+  const { page } = await openBrowserPage(t, { url: session.url });
   const work = await f.until(async () => (await f.run('studio', 'sessions', '--project', project)).sessions.find(client => client.state?.playback), 'existing Studio');
   delete f.env.MH_NO_BROWSER;
   assert.deepEqual((await f.run('open', project)).browser, {status:'reused',clientId:work.clientId,visibility:await page.evaluate(()=>document.visibilityState)});
@@ -191,9 +182,7 @@ test('automatic browser launch failure preserves the prepared project and does n
     return true;
   });
   assert.equal((await launches()).length, 2);
-  const browser = await chromium.launch({executablePath:findBrowserExecutable(),headless:true});
-  t.after(() => browser.close());
-  const page = await browser.newPage();
+  const { page } = await openBrowserPage(t);
   assert.equal((await page.goto(fallback.url)).status(), 200);
   await page.locator('main[data-preview-current="true"]').waitFor();
   const recovered = await f.run('open', project, '--browser');
@@ -227,10 +216,7 @@ test('a working round reports its Studio link once and background commands keep 
   assert.equal(session.studio, undefined, 'open returns the Studio URLs itself');
   assert.equal(session.url, first.studio.url, 'the link is the stable project entry');
 
-  const browser = await chromium.launch({executablePath:findBrowserExecutable(), headless:true});
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(session.url);
+  const { page } = await openBrowserPage(t, { url: session.url });
   const clients = () => f.run('studio', 'sessions', '--project', project);
   const work = await f.until(async () => (await clients()).sessions.find(client => client.purpose === 'interactive' && client.state?.playback), 'interactive Studio');
   const commands = [0, 1].flatMap(round => [
@@ -259,15 +245,13 @@ for (const kind of ['standard', 'pro']) test(`${kind} repeated browser open reus
   if (kind === 'pro') {
     project = (await f.project('project', `import {defineComponent,defineComposition} from '@motionharness/sdk';const Scene=defineComponent({id:'scene',parameters:{},component:()=> <div style={{width:64,height:48,background:'red'}}/>});export default defineComposition({id:'open',component:Scene,width:64,height:48,duration:2,fps:10});`)).directory;
   } else {
-    project = join(f.root, 'project');
-    await f.run('new', project);
-    await writeFile(join(project, 'mh.json'), JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:64,height:48,duration:2,fps:10}));
+    project = (await f.standardProject('project', {
+      open: false,
+      config: { version: 3, projectType: 'standard', runtimeVersion: 1, entry: 'src/scene.js', width: 64, height: 48, duration: 2, fps: 10 },
+    })).directory;
   }
   const session = await f.run('open', project);
-  const browser = await chromium.launch({ executablePath: findBrowserExecutable(), headless: true });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(session.url);
+  const { browser, page } = await openBrowserPage(t, { url: session.url });
   const clients = () => f.run('studio', 'sessions', '--project', project);
   const work = await f.until(async () => (await clients()).sessions.find(client => client.purpose === 'interactive' && client.state?.playback), 'interactive Studio');
   const capture = await browser.newPage();
@@ -318,9 +302,7 @@ test('first concurrent browser opens wait for one delayed interactive page befor
   const url = await f.until(async () => {
     return (await launches())[0];
   }, 'platform open request');
-  const browser = await chromium.launch({executablePath:findBrowserExecutable(),headless:true});
-  t.after(() => browser.close());
-  const page = await browser.newPage();
+  const { page } = await openBrowserPage(t);
   assert.equal(settled, false, 'open must wait while the browser has not attached');
   await page.goto(url);
   const receipts = await completed;

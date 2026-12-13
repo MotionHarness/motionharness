@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import {createRef} from 'react';
-import {act,cleanup,fireEvent,render,waitFor} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import {defineComponent,defineComposition,discoverComposition,type AssetReference,type MarkerAttachment} from '@motionharness/sdk';
 import {UiProvider} from '@motionharness/ui/provider';
 import {createCompositionDocument} from '@motionharness/core/composition';
@@ -14,12 +13,9 @@ const schema=discoverComposition(defineComposition({id:'marker-images',component
 const reference:AssetReference<'image'>={$asset:'a'.repeat(64),kind:'image',name:'reference.png'};
 const draft={file:new File(['image'],'reference.png'),kind:'image' as const,url:'blob:reference',thumbnail:'data:image/png;base64,aW1hZ2U='};
 const frame=new File(['jpeg'],'marked-frame-1s.jpg',{type:'image/jpeg'});
-beforeEach(()=>{
- vi.mocked(captureMarkerAttachment).mockReset().mockImplementation(async(capture,time,_anchor,signal)=>{
+beforeEach(() => { vi.mocked(captureMarkerAttachment).mockReset().mockImplementation(async(capture,time,_anchor,signal)=>{
   try{await capture(time,signal!);return frame;}catch{return undefined;}
- });
- vi.mocked(prepareMarkerAttachment).mockReset().mockImplementation(async file=>({...draft,file}));vi.stubGlobal('URL',class extends URL{static revokeObjectURL=vi.fn();});vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});});
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+ }); vi.mocked(prepareMarkerAttachment).mockReset().mockImplementation(async file=>({...draft,file})); vi.stubGlobal('URL',class extends URL{static revokeObjectURL=vi.fn();}); });
 function fixture(attachments?:readonly MarkerAttachment[]){
  const initial=createCompositionDocument(schema);
  return editCompositionMarkers(initial,schema,{operation:'upsert',expectedRevision:0,markers:[{id:'canvas',label:'Canvas',timeSpace:'project',start:1,anchor:{x:30,y:20},notes:'Keep this text',attachments}]});

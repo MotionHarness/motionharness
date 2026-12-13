@@ -1,14 +1,8 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { NumericEditor } from '../src/components/parameters/NumericEditor.js';
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  delete (document as unknown as Record<string, unknown>).pointerLockElement;
-  delete (document as unknown as Record<string, unknown>).exitPointerLock;
-});
+afterEach(() => { delete (document as unknown as Record<string, unknown>).pointerLockElement; delete (document as unknown as Record<string, unknown>).exitPointerLock; });
 function pointer(element: HTMLElement, type: string, x: number, shiftKey = false, pointerType = 'mouse') {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1, clientX: x, clientY: 100, shiftKey });
   Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: pointerType } });

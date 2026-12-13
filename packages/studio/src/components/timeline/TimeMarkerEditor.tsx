@@ -17,10 +17,9 @@ import type {MarkerEditorTarget} from '../../studio/marker-occurrence.js';
 import {MARKER_COLORS,markerColor,MarkerFlag} from './TimeMarkerLane.js';
 import {MarkerDetails,MarkerPolicyStatus,displayMarkerSeconds,type MarkerDetailsHandle} from './MarkerDetails.js';
 import {TimeMarkerManager} from './TimeMarkerManager.js';
-import {MarkerSettings} from './MarkerSettings.js';
+import {MarkerAiHint,MarkerSettings} from './MarkerSettings.js';
 import {MarkerAttachmentStrip,type MarkerAttachmentAccess} from './MarkerAttachments.js';
 import {savedMarkerAttachments} from '../../studio/marker-attachments.js';
-import {MarkerAiHint} from './MarkerAiHint.js';
 
 export function markerEditorAnchor(anchor?:DOMRect,anchorElement?:HTMLElement){
  let lastVisible=anchor;

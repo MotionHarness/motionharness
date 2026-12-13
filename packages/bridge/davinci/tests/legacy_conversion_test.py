@@ -10,88 +10,47 @@ import unittest
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
-SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fake_resolve import FakeFolder, FakeGraph, FakeItem, FakeMedia, FakeProject, FakeResolve, FakeTimeline, temp_root, write_otio
 import resolve_rpc as rpc
 import legacy_conversion as legacy
 
-class Media:
+
+class Media(FakeMedia):
     def __init__(self, identity, path):
-        self.identity = identity
-        self.properties = {"File Path": str(path), "FPS": "30", "Frames": "60", "Resolution": "640x360", "Start": "0", "Audio Ch": "0",
-                           "Proxy Media Path": "", "Alpha mode": "Straight", "Input Color Space": "Rec.709", "Input Gamma": "Rec.709", "Data Level": "Auto",
-                           "PAR": "Square", "Field Dominance": "Auto", "Clip Name": "render.mov"}
-        self.metadata = {}
-    def GetUniqueId(self): return self.identity
+        super().__init__(identity, path, properties={"FPS": "30", "Frames": "60", "Resolution": "640x360",
+                                                     "Input Color Space": "Rec.709", "Clip Name": "render.mov"})
+
     def GetClipProperty(self, key=None):
-        if key == "Field Dominance" and self.properties[key] == "Auto": return "Progressive"
-        return copy.deepcopy(self.properties) if key is None else self.properties.get(key)
-    def SetClipProperty(self, key, value): self.properties[key] = value; return True
-    def GetThirdPartyMetadata(self): return copy.deepcopy(self.metadata)
-    def SetThirdPartyMetadata(self, value): self.metadata = copy.deepcopy(value); return True
-    def GetTimeline(self): return None
+        if key == "Field Dominance" and self.properties[key] == "Auto":
+            return "Progressive"
+        return super().GetClipProperty(key)
 
-class Graph:
-    def GetNumNodes(self): return 1
-    def GetToolsInNode(self, index): return []
 
-class Item:
+class Item(FakeItem):
     def __init__(self, identity, media, start, source, duration, intrinsic=False):
-        self.identity, self.media, self.start, self.source, self.duration, self.intrinsic = identity, media, start, source, duration, intrinsic
-        self.name = "Legacy animation" if intrinsic else "Neighbor"
-        self.properties = {"ZoomX": 1.25, "ZoomY": 1.25, "Pan": 8, "Opacity": 90}
-        self.fades = {"FadeIn": 0, "FadeOut": 0}
-        self.markers = {2: {"color": "Blue", "name": "Keep", "note": "Note", "duration": 1, "customData": "owned-marker"}}
-        self.flags, self.clip_color, self.enabled, self.percentage = ["Red"], "Teal", True, 100
-        self.extra_effects, self.fail_properties = [], False
-    def GetUniqueId(self): return self.identity
-    def GetType(self): return "video"
-    def GetName(self): return self.name
-    def SetName(self, value): self.name = value; return True
+        super().__init__(media, identity, name="Legacy animation" if intrinsic else "Neighbor",
+                         start=start, duration=duration, source=source,
+                         properties={"ZoomX": 1.25, "ZoomY": 1.25, "Pan": 8, "Opacity": 90},
+                         fades={"FadeIn": 0, "FadeOut": 0},
+                         markers={2: {"color": "Blue", "name": "Keep", "note": "Note", "duration": 1, "customData": "owned-marker"}},
+                         flags=["Red"], clip_color="Teal", graph=FakeGraph())
+        self.intrinsic, self.extra_effects, self.fail_properties = intrinsic, [], False
+
     def GetMediaPoolItem(self): return None if self.intrinsic else self.media
-    def GetStart(self, precise=False): return self.start
-    def GetEnd(self, precise=False): return self.start + self.duration
-    def GetDuration(self, precise=False): return self.duration
-    def GetSourceStartFrame(self): return self.source
     def GetSourceEndFrame(self): return self.source + self.duration
-    def GetSourceStartTime(self): return self.source / 30
-    def GetSourceEndTime(self): return (self.source + self.duration) / 30
-    def GetLeftOffset(self, precise=False): return self.source
     def GetRightOffset(self, precise=False): return 60 - self.source - self.duration
-    def GetProperties(self): return copy.deepcopy(self.properties)
+
     def SetProperties(self, value):
-        if self.fail_properties: return False
-        self.properties.update(copy.deepcopy(value)); return True
-    def GetSpeed(self): return {"Percentage": self.percentage}
-    def GetFades(self): return copy.deepcopy(self.fades)
-    def SetFades(self, value): self.fades = copy.deepcopy(value); return True
-    def GetClipEnabled(self): return self.enabled
-    def SetClipEnabled(self, value): self.enabled = value; return True
-    def GetMarkers(self): return copy.deepcopy(self.markers)
-    def AddMarker(self, frame, color, name, note, duration, custom):
-        self.markers[int(frame)] = {"color": color, "name": name, "note": note, "duration": duration, "customData": custom}; return True
-    def GetFlagList(self): return list(self.flags)
-    def AddFlag(self, value): self.flags.append(value); return True
-    def GetClipColor(self): return self.clip_color
-    def SetClipColor(self, value): self.clip_color = value; return True
+        if self.fail_properties:
+            return False
+        return super().SetProperties(value)
+
     def GetFusionCompCount(self): return 1 if self.intrinsic else 0
     def GetFusionCompByIndex(self, index): return self
     def GetAttrs(self): return {"COMPN_GlobalStart": self.source, "COMPN_GlobalEnd": self.source + self.duration - 1}
-    def GetTakesCount(self): return 0
-    def GetLinkedItems(self): return []
-    def GetNodeGraph(self): return Graph()
-    def GetColorGroup(self): return None
-    def GetCurrentVersion(self): return {"versionName": "Version1", "versionType": 0}
-    def GetVersionNameList(self, kind): return ["Version1"] if kind == 0 else ["Version 1"]
-    def GetOutputBlanking(self): return {}
-    def GetUseTimelineForOutputBlanking(self): return True
-    def SetUseTimelineForOutputBlanking(self, value): return value is True
-    def GetStereoConvergenceValues(self): return {self.source: 0}
-    def GetStereoLeftFloatingWindowParams(self): return {self.source: {"left": 0, "right": 0, "top": 0, "bottom": 0}}
     def GetStereoRightFloatingWindowParams(self): return {} if self.intrinsic else self.GetStereoLeftFloatingWindowParams()
-    def ExportLUT(self, format, path):
-        lines = ["LUT_3D_SIZE 17"] + [f"{index % 17 / 16} {index // 17 % 17 / 16} {index // 289 / 16}" for index in range(4913)]
-        Path(path).write_text("\n".join(lines)); return True
+
     def otio(self):
         reference = {"OTIO_SCHEMA": "MissingReference.1"} if self.intrinsic else {"OTIO_SCHEMA": "ExternalReference.1", "target_url": self.media.properties["File Path"]}
         effects = [{"OTIO_SCHEMA": "Effect.1", "effect_name": "Resolve Effect", "metadata": {"Resolve_OTIO": {"Effect Name": "Transform", "Enabled": True,
@@ -104,25 +63,12 @@ class Item:
                 "markers": {frame + (self.source if self.intrinsic else 0): copy.deepcopy(marker) for frame, marker in self.markers.items()},
                 "enabled": self.enabled, "media_reference": reference}
 
-class Timeline:
+
+class Timeline(FakeTimeline):
     def __init__(self, identity, project, items):
-        self.identity, self.project, self.items, self.name = identity, project, items, "Original"
-        self.locked, self.transitions = False, False
-    def GetUniqueId(self): return self.identity
-    def GetName(self): return self.name
-    def GetSetting(self, key=None):
-        data = {"timelineFrameRate": "30", "timelineResolutionWidth": "640", "timelineResolutionHeight": "360"}
-        return data if key is None else data[key]
-    def GetSettings(self): return self.GetSetting()
-    def GetStartFrame(self): return 100
-    def GetEndFrame(self): return max(item.GetEnd() for item in self.items)
-    def GetMarkers(self): return {0: {"name": "Timeline marker"}}
-    def GetOutputBlanking(self): return {}
-    def GetTrackCount(self, kind): return 1 if kind == "video" else 0
-    def GetTrackName(self, kind, track): return "V1"
-    def GetIsTrackEnabled(self, kind, track): return True
-    def GetIsTrackLocked(self, kind, track): return self.locked
-    def GetItemListInTrack(self, kind, track): return list(self.items)
+        super().__init__(items, identity=identity, name="Original")
+        self.project, self.transitions = project, False
+
     def DuplicateTimeline(self, name):
         self.project.native_writes.append("DuplicateTimeline")
         self.project.duplicate_calls += 1
@@ -135,31 +81,28 @@ class Timeline:
         value.name, value.locked, value.transitions = name, self.locked, self.transitions
         self.project.timelines.append(value)
         return value
+
     def DeleteClips(self, items, ripple=False):
         self.project.native_writes.append("DeleteClips")
         assert self.identity != "original" and ripple is False
         self.items = [item for item in self.items if item not in items]
         return True
-    def Export(self, path, format):
-        children, cursor = [], 100
-        for item in sorted(self.items, key=lambda value: value.start):
-            if item.start > cursor:
-                children.append({"OTIO_SCHEMA": "Gap.1", "source_range": {"duration": {"rate": 30, "value": item.start - cursor}}})
-            children.append(item.otio())
-            if self.transitions and item.intrinsic:
-                children.append({"OTIO_SCHEMA": "Transition.1", "transition_type": "SMPTE_Dissolve"})
-            cursor = item.GetEnd()
-        document = {"OTIO_SCHEMA": "Timeline.1", "name": self.name, "tracks": {"OTIO_SCHEMA": "Stack.1", "children": [{"kind": "Video", "children": children}]}}
-        Path(path).write_text(json.dumps(document)); return True
 
-class Pool:
-    def __init__(self, project, media): self.project, self.media, self.fail_properties = project, [media], False
-    def GetRootFolder(self): return self
-    def GetClipList(self): return self.media
-    def GetSubFolderList(self): return []
+    def Export(self, path, format):
+        return write_otio(path, sorted(self.items, key=lambda value: value.start), 100, lambda item: item.otio(), name=self.name, transitions=self.transitions)
+
+
+class Pool(FakeFolder):
+    def __init__(self, project, media):
+        super().__init__([media])
+        self.project, self.fail_properties = project, False
+
     def ImportMedia(self, paths):
         self.project.native_writes.append("ImportMedia")
-        item = Media("new-media", paths[0]); self.media.append(item); return [item]
+        item = Media("new-media", paths[0])
+        self.clips.append(item)
+        return [item]
+
     def AppendToTimeline(self, clips):
         self.project.native_writes.append("AppendToTimeline")
         clip = clips[0]
@@ -169,36 +112,18 @@ class Pool:
         self.project.current.items.append(item)
         return [item]
 
-class Project:
-    def __init__(self, media):
-        self.pool, self.timelines, self.duplicate_calls = Pool(self, media), [], 0
-        self.native_writes = []
-    def GetUniqueId(self): return "project"
-    def GetName(self): return "Test project"
-    def GetMediaPool(self): return self.pool
-    def GetTimelineCount(self): return len(self.timelines)
-    def GetTimelineByIndex(self, index): return self.timelines[index - 1]
-    def GetCurrentTimeline(self): return self.current
-    def SetCurrentTimeline(self, timeline): self.current = timeline; return True
-    def IsRenderingInProgress(self): return False
-    def GetSettings(self): return {"nodeStackLayers": "1", "perfOptimisedMediaOn": "0"}
 
-class Resolve:
-    EXPORT_OTIO = 1
-    EXPORT_LUT_17PTCUBE = 2
-    def __init__(self, project): self.project, self.page = project, "edit"
-    def GetProjectManager(self): return self
-    def GetCurrentProject(self): return self.project
-    def GetCurrentDatabase(self): return {"DbName": "test"}
-    def GetCurrentPage(self): return self.page
-    def OpenPage(self, value): self.page = value; return True
+class Project(FakeProject):
+    def __init__(self, media):
+        super().__init__(pool=Pool(self, media), name="Test project", settings={"nodeStackLayers": "1", "perfOptimisedMediaOn": "0"})
+        self.duplicate_calls, self.native_writes = 0, []
+
+
+Resolve = lambda project: FakeResolve(project, database={"DbName": "test"})
 
 class LegacyTests(unittest.TestCase):
     def setUp(self):
-        root = Path(__file__).resolve().parents[4] / ".tmp/legacy-python-tests"
-        root.mkdir(parents=True, exist_ok=True)
-        directory = tempfile.TemporaryDirectory(dir=root); self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        self.root = temp_root(self, "legacy-python-tests")
         self.old_path, self.new_path = self.root / "old.mov", self.root / "new.mov"
         self.old_path.write_bytes(b"immutable-native-fixture"); self.new_path.write_bytes(self.old_path.read_bytes())
         self.media = Media("old-media", self.old_path)

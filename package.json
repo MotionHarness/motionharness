@@ -44,7 +44,6 @@
       "packages/builder",
       "packages/core",
       "packages/project-format",
-      "packages/renderer",
       "packages/studio",
       "packages/ui",
       "packages/bridge/davinci"

@@ -125,16 +125,7 @@ impl RenderSessionPool {
 
         let base_url = {
             let mut server_guard = self.server.lock().await;
-            if server_guard.is_none() {
-                *server_guard = Some(ArtifactServer::start().await?);
-            }
-            let server = server_guard.as_ref().unwrap();
-            server.mount_build(
-                artifact.build_id.clone(),
-                artifact.directory.clone(),
-                originals_root.map(Path::to_path_buf),
-            );
-            server.base_url().to_owned()
+            ArtifactServer::ensure_mounted(&mut server_guard, artifact, originals_root).await?
         };
 
         if let Some(existing) = self.target.read().await.as_ref() {
@@ -144,9 +135,7 @@ impl RenderSessionPool {
                 let w0 = self.workers[0].lock().await;
                 let primary_ok = w0.as_ref().is_some_and(|live| {
                     live.connection.connected()
-                        && live.mounted.as_ref().is_some_and(|m| {
-                            m.subproject_id == subproject_id && m.build_id == artifact.build_id
-                        })
+                        && live.is_mounted(&subproject_id, &artifact.build_id)
                 });
                 if primary_ok {
                     return Ok(existing.mounted.clone());
@@ -160,24 +149,15 @@ impl RenderSessionPool {
 
         let mounted = {
             let mut w0 = self.workers[0].lock().await;
-            let need_relaunch = w0
-                .as_ref()
-                .is_none_or(|live| !live.connection.connected());
-            if need_relaunch {
-                if let Some(old) = w0.take() {
-                    let _ = old.close().await;
-                }
-                *w0 = Some(LiveBrowser::launch(&self.config, cancel).await?);
-            }
-            let live = w0.as_mut().unwrap();
-            let same = live.mounted.as_ref().is_some_and(|m| {
-                m.subproject_id == subproject_id && m.build_id == artifact.build_id
-            });
-            if !same {
-                self.tracker.reset();
-            }
-            live.mount_scene(&base_url, subproject_id.clone(), artifact, cancel)
-                .await?
+            let live = LiveBrowser::ensure_connected(&mut w0, &self.config, cancel).await?;
+            live.mount_with_tracker(
+                &self.tracker,
+                &base_url,
+                subproject_id.clone(),
+                artifact,
+                cancel,
+            )
+            .await?
         };
         self.worker_ready[0].store(true, Ordering::Release);
 
@@ -216,18 +196,8 @@ impl RenderSessionPool {
                 if ready_flag.load(Ordering::Acquire) {
                     return Ok::<(), anyhow::Error>(());
                 }
-                let need_launch = guard
-                    .as_ref()
-                    .is_none_or(|live| !live.connection.connected());
-                if need_launch {
-                    ready_flag.store(false, Ordering::Release);
-                    if let Some(old) = guard.take() {
-                        let _ = old.close().await;
-                    }
-                    *guard = Some(LiveBrowser::launch(&config, &cancel).await?);
-                }
+                let live = LiveBrowser::ensure_connected(&mut guard, &config, &cancel).await?;
                 if let Some(ref target) = target {
-                    let live = guard.as_mut().unwrap();
                     let _ = live
                         .mount_scene(
                             &target.base_url,
@@ -278,6 +248,17 @@ impl RenderSessionPool {
         }
     }
 
+    fn try_acquire_ready(&self) -> Option<tokio::sync::OwnedMutexGuard<Option<LiveBrowser>>> {
+        for (idx, slot) in self.workers.iter().enumerate() {
+            if self.worker_ready[idx].load(Ordering::Acquire) {
+                if let Ok(guard) = Arc::clone(slot).try_lock_owned() {
+                    return Some(guard);
+                }
+            }
+        }
+        None
+    }
+
     async fn acquire_worker(
         &self,
         prefer_primary: bool,
@@ -294,24 +275,14 @@ impl RenderSessionPool {
             if cancel.is_cancelled() || self.is_closed() {
                 return Ok(None);
             }
-            for (idx, slot) in self.workers.iter().enumerate() {
-                if !self.worker_ready[idx].load(Ordering::Acquire) {
-                    continue;
-                }
-                if let Ok(guard) = Arc::clone(slot).try_lock_owned() {
-                    return Ok(Some(guard));
-                }
+            if let Some(guard) = self.try_acquire_ready() {
+                return Ok(Some(guard));
             }
             let notified = self.slot_freed.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            for (idx, slot) in self.workers.iter().enumerate() {
-                if !self.worker_ready[idx].load(Ordering::Acquire) {
-                    continue;
-                }
-                if let Ok(guard) = Arc::clone(slot).try_lock_owned() {
-                    return Ok(Some(guard));
-                }
+            if let Some(guard) = self.try_acquire_ready() {
+                return Ok(Some(guard));
             }
             tokio::select! {
                 _ = notified => {}
@@ -331,22 +302,11 @@ impl RenderSessionPool {
     ) -> Result<EncodedFrameOutcome> {
         request.validate()?;
         ensure!(!self.is_closed(), "Render session pool is closed");
-        if cancel.is_cancelled() {
-            return Ok(EncodedFrameOutcome::Cancelled {
-                request_id: request.request_id,
-            });
-        }
-        if track_playhead {
-            if let Some(latest_request_id) = self
-                .tracker
-                .register(&request.playhead_id, request.request_id)
-            {
-                return Ok(EncodedFrameOutcome::Superseded {
-                    request_id: request.request_id,
-                    latest_request_id,
-                    playhead_id: request.playhead_id,
-                });
-            }
+        if let Some(outcome) = self
+            .tracker
+            .check_preempted(&request, cancel, track_playhead, true)
+        {
+            return Ok(outcome);
         }
 
         let started = Instant::now();
@@ -357,22 +317,11 @@ impl RenderSessionPool {
         };
 
         let result = async {
-            if cancel.is_cancelled() {
-                return Ok(EncodedFrameOutcome::Cancelled {
-                    request_id: request.request_id,
-                });
-            }
-            if track_playhead {
-                if let Some(latest_request_id) = self
-                    .tracker
-                    .superseded_by(&request.playhead_id, request.request_id)
-                {
-                    return Ok(EncodedFrameOutcome::Superseded {
-                        request_id: request.request_id,
-                        latest_request_id,
-                        playhead_id: request.playhead_id,
-                    });
-                }
+            if let Some(outcome) =
+                self.tracker
+                    .check_preempted(&request, cancel, track_playhead, false)
+            {
+                return Ok(outcome);
             }
 
             let target = self
@@ -382,20 +331,9 @@ impl RenderSessionPool {
                 .clone()
                 .context("No scene mounted in render session pool")?;
 
-            let need_launch = worker_guard
-                .as_ref()
-                .is_none_or(|live| !live.connection.connected());
-            if need_launch {
-                if let Some(old) = worker_guard.take() {
-                    let _ = old.close().await;
-                }
-                *worker_guard = Some(LiveBrowser::launch(&self.config, cancel).await?);
-            }
-            let live = worker_guard.as_mut().unwrap();
-            let need_mount = live.mounted.as_ref().is_none_or(|m| {
-                m.subproject_id != target.subproject_id || m.build_id != target.artifact.build_id
-            });
-            if need_mount {
+            let live =
+                LiveBrowser::ensure_connected(&mut worker_guard, &self.config, cancel).await?;
+            if !live.is_mounted(&target.subproject_id, &target.artifact.build_id) {
                 let _ = live
                     .mount_scene(
                         &target.base_url,

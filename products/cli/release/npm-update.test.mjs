@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, mkdtemp, readFile, writeFile, rm, realpath, cp, symlink, chmod } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm, realpath, cp, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { command } from './process.mjs';
+import { createMockNpmRegistry, isolatedNpmEnv, packCliPackages } from './test-helpers.mjs';
 const packageName = '@motionharness/cli';
 const checkInterval = 12 * 60 * 60 * 1000;
 
@@ -28,37 +27,27 @@ async function fixture(t) {
 
 test('real npm upgrades an isolated global prefix through the packaged launcher', { skip: skip && !(process.platform === 'linux' && process.arch === 'x64'), timeout: 60000 }, async t => {
   const f = await fixture(t); await rm(f.prefix, { recursive: true });
-  const packages = new Map(), requests = [];
-  const server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); requests.push(path);
-    for (const [name, versions] of packages) {
-      for (const item of versions) if (path === '/' + item.filename) { res.end(item.bytes); return; }
-      if (path === '/' + name) {
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ name, 'dist-tags': { latest: '1.1.0' }, versions: Object.fromEntries(versions.map(item => [item.manifest.version, { ...item.manifest, dist: { tarball: `http://127.0.0.1:${server.address().port}/${item.filename}`, integrity: item.integrity } }])) })); return;
-      }
-    }
-    res.statusCode = 404; res.end('{}');
+  const { url, packages, requests } = await createMockNpmRegistry(t, { latestTag: '1.1.0' });
+  const env = await isolatedNpmEnv(f.directory, {
+    prefix: f.prefix,
+    registryUrl: url,
+    cacheDir: join(f.directory, 'npm-cache'),
+    baseEnv: f.env,
+    extra: { MH_BRIDGE_DIR: join(f.directory, 'bridge'), TMPDIR: f.directory },
   });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  t.after(async () => { server.closeAllConnections(); await new Promise(r => server.close(r)); });
-  const npmrc = join(f.directory, 'npmrc'); await writeFile(npmrc, '');
-  const env = { ...f.env, npm_config_userconfig: npmrc, npm_config_globalconfig: join(f.directory, 'global-npmrc'), npm_config_registry: `http://127.0.0.1:${server.address().port}/`, npm_config_prefix: f.prefix, npm_config_cache: join(f.directory, 'npm-cache'), MH_BRIDGE_DIR:join(f.directory,'bridge'), TMPDIR:f.directory, CI: 'true' };
   const run = async (program, args, options = {}) => (await command(program, args, { ...options, env, cwd: f.directory, capture: true })).stdout.trim();
-  for (const version of ['1.0.0', '1.1.0']) for (const name of [packageName, platformName]) {
-    const folder = join(f.directory, `${name.replaceAll('/', '-')}-${version}`); await mkdir(join(folder, 'bin'), { recursive: true });
-    const manifest = { name, version, type: 'module', ...(name === packageName ? { bin: { mh: 'bin/mh' }, optionalDependencies: { [platformName]: version } } : { os: [process.platform], cpu: [process.arch] }) };
-    await json(join(folder, 'package.json'), manifest);
-    if (name === packageName) {
-      for (const [source, destination] of [['npm-entry.mjs', 'mh'], ['npm-launcher.mjs', 'npm-resolve.mjs']]) await cp(new URL(source, import.meta.url), join(folder, 'bin', destination));
-      await chmod(join(folder, 'bin/mh'), 0o755);
-    } else if (version === '1.0.0') await cp(nativeBinary, join(folder, 'bin/MotionHarness'));
-    else await writeFile(join(folder, 'bin/MotionHarness'), `#!/usr/bin/env node\nconsole.log('mh ${version}');\n`, { mode: 0o755 });
-    const [packed] = JSON.parse(await run('npm', ['pack', '--json', '--ignore-scripts', folder, '--pack-destination', f.directory]));
-    const bytes = await readFile(join(f.directory, packed.filename));
-    const item = { manifest, filename: packed.filename, bytes, integrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64') };
-    packages.set(name, [...packages.get(name) ?? [], item]);
-  }
+  await packCliPackages({
+    root: f.directory,
+    versions: ['1.0.0', '1.1.0'],
+    packages,
+    run,
+    entryFiles: [['npm-entry.mjs', 'mh'], ['npm-launcher.mjs', 'npm-resolve.mjs']],
+    includeEngines: false,
+    writeBinary: async (folder, version) => {
+      if (version === '1.0.0') await cp(nativeBinary, join(folder, 'bin/MotionHarness'));
+      else await writeFile(join(folder, 'bin/MotionHarness'), `#!/usr/bin/env node\nconsole.log('mh ${version}');\n`, { mode: 0o755 });
+    },
+  });
   await run('npm', ['install', '-g', `${packageName}@1.0.0`, '--ignore-scripts', '--include=optional', '--no-audit', '--no-fund']);
   const launcher = join(f.prefix, 'bin/mh');
   const checked = JSON.parse(await run(launcher, ['--output-format', 'json', 'update', '--check']));

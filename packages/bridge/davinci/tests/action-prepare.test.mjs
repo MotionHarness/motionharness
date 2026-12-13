@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir, rm } from 'node:fs/promises';
-import { fixture, adoptFixture, scope, spec, observation } from './helpers.mjs';
+import { readdir, rm, writeFile } from 'node:fs/promises';
+import { fixture, adoptFixture, scope, spec, observation, catalogBytes as readCatalog, bridgeMetadata, runTask } from './helpers.mjs';
 function trackHost(f) {
   const calls = { rpc: [], media: 0, timeline: 0, plan: 0, inserted: [] };
   const controls = { target: { scope, timelineId: f.host.timelineData.timelineId, recordFrame: 86400, timecode: '01:00:00:00' },
@@ -41,7 +41,7 @@ async function appliedFixture(t) {
   const use = { id: 'confirmed-use', timelineId: f.host.timelineData.timelineId, track: 1,
     startFrame: 86400, endFrame: 86430, sourceIn: 0, sourceOut: 30, mediaPoolItemId, unsupported: [] };
   f.host.medias[mediaPoolItemId] = { ...old, scope, projectName: '确认时的达芬奇工程', path: f.bridge.store.artifactPath(artifact.relativePath),
-    metadata: { 'motionharness.bridge': JSON.stringify({ schemaVersion: 1, sourceId: f.source.id, bindingId: f.binding.id, artifactId: artifact.id }) },
+    metadata: { 'motionharness.bridge': bridgeMetadata(f.binding, artifact.id) },
     uses: [use, { ...use, id: 'another-use', timelineId: 'another-timeline' }], fingerprint: 'confirmed-media', usageScanComplete: true,
     clipProperties: { ...old.clipProperties, 'Clip Name': '用户命名的动效' } };
   await f.bridge.store.mutate(catalog => { Object.assign(catalog.bindings[f.binding.id], { artifactId: artifact.id, state: 'manual-pinned' }); });
@@ -50,7 +50,7 @@ async function appliedFixture(t) {
 function untouched(f) {
   assert.equal(f.mh.renderCalls, 0); assert.equal(f.host.insertCalls, 0); assert.equal(f.host.replaceCalls, 0); assert.equal(f.calls.plan, 0);
 }
-const catalogBytes = f => readFile(f.bridge.store.path('catalog.json'));
+const catalogBytes = f => readCatalog(f.bridge);
 const prepareSend = f => f.bridge.actionPrepare({ operation: 'send', projectPath: f.project, outputSpec: spec, idempotencyKey: 'confirmed-send' });
 const prepareUpdate = f => f.bridge.actionPrepare({ operation: 'update', bindingId: f.binding.id, idempotencyKey: 'confirmed-update' });
 test('send preparation is read-only and freezes content, timeline, position and chosen track', async t => {
@@ -70,8 +70,7 @@ test('confirmed send retains its target after the selected timeline moves', asyn
   const f = await sendFixture(t), prepared = await prepareSend(f);
   f.controls.target = { scope, timelineId: 'later-selected-timeline', recordFrame: 99999 };
   const callsBefore = f.calls.rpc.length;
-  const task = await f.bridge.submit('send', { ...prepared.request, projectPath: f.project }); await f.bridge.runJob(task.taskId);
-  const job = await f.bridge.job(task.taskId); assert.equal(job.phase, 'completed', JSON.stringify(job.error));
+  const job = await runTask(f, 'send', { ...prepared.request, projectPath: f.project }); assert.equal(job.phase, 'completed', JSON.stringify(job.error));
   assert.equal(f.calls.rpc.length, callsBefore); assert.equal(f.calls.inserted.length, 1);
   const inserted = f.calls.inserted[0]; assert.deepEqual(inserted.scope, scope);
   assert.equal(inserted.timelineId, prepared.request.timelineId); assert.equal(inserted.recordFrame, 86400); assert.equal(inserted.track, 2);
@@ -84,8 +83,7 @@ test('confirmed send conflicts reject before rendering or insertion', async t =>
   for (const changed of ['content', 'timeline']) await t.test(changed, async t => {
     const f = await sendFixture(t), prepared = await prepareSend(f);
     if (changed === 'content') f.mh.current = observation('changed-after-confirmation'); else f.host.timelineData.fingerprint = 'changed-after-confirmation';
-    const task = await f.bridge.submit('send', { ...prepared.request, projectPath: f.project }); await f.bridge.runJob(task.taskId);
-    const job = await f.bridge.job(task.taskId); assert.equal(job.phase, 'failed', JSON.stringify(job.error)); assert.equal(job.error.code, 'VERSION_CONFLICT');
+    const job = await runTask(f, 'send', { ...prepared.request, projectPath: f.project }); assert.equal(job.phase, 'failed', JSON.stringify(job.error)); assert.equal(job.error.code, 'VERSION_CONFLICT');
     assert.deepEqual(await readdir(f.bridge.store.path('artifacts')), []); untouched(f);
   });
 });
@@ -102,8 +100,7 @@ test('confirmed update rejects changed revision, content or original-media ident
     const f = await appliedFixture(t), prepared = await prepareUpdate(f), artifacts = await readdir(f.bridge.store.path('artifacts'));
     if (changed === 'revision') await f.bridge.store.mutate(catalog => { catalog.bindings[f.binding.id].revision++; });
     else if (changed === 'content') f.mh.current = observation('changed-after-confirmation'); else f.host.medias[f.binding.resolve.mediaPoolItemId].fingerprint = 'changed-after-confirmation';
-    const task = await f.bridge.submit('update', prepared.request); await f.bridge.runJob(task.taskId);
-    const job = await f.bridge.job(task.taskId); assert.equal(job.phase, 'failed', JSON.stringify(job.error)); assert.equal(job.error.code, 'VERSION_CONFLICT');
+    const job = await runTask(f, 'update', prepared.request); assert.equal(job.phase, 'failed', JSON.stringify(job.error)); assert.equal(job.error.code, 'VERSION_CONFLICT');
     assert.deepEqual(await readdir(f.bridge.store.path('artifacts')), artifacts); untouched(f);
   });
 });
@@ -148,7 +145,7 @@ test('missing source status never contacts Resolve or claims current applied med
 
 test('status does not hash a changed video or inspect the MotionHarness project', async t => {
   const f = await appliedFixture(t);
-  await import('node:fs/promises').then(fs => fs.writeFile(f.host.medias[f.binding.resolve.mediaPoolItemId].path, 'different bytes'));
+  await writeFile(f.host.medias[f.binding.resolve.mediaPoolItemId].path, 'different bytes');
   f.mh.inspect = () => assert.fail('status must not prepare source content');
   f.host.mediaUsages = () => assert.fail('status must not read timelines');
   const status = await f.bridge.inspectStatus(f.binding.id);

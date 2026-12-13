@@ -2,17 +2,17 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture,selectExportFormat} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,selectExportFormat} from './native-harness.mjs';
 
 for(const diagnostic of [false,true])test(`Standard diagnostics collect complete frames with MH_PERF=${diagnostic?'1':'0'}`,{timeout:90000},async t=>{
  const f=await nativeFixture(t,`standard-performance-${diagnostic}`);f.env.MH_PERF=diagnostic?'1':'0';
- const project=join(f.root,'project');await f.run('new',project);
- await writeFile(join(project,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:2,fps:30}));
- await writeFile(join(project,'src/scene.js'),`export default ({root})=>({async prepareFrame(time){await new Promise(resolve=>setTimeout(resolve,20));root.textContent='Frame '+time;},dispose(){root.replaceChildren();}});`);
- const opened=await f.run('open',project),browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true,args:['--mute-audio'],env:f.env});t.after(()=>browser.close());
- const page=await browser.newPage({locale:'zh-CN'});await page.addInitScript(()=>{window.showSaveFilePicker=undefined;});await page.goto(opened.url);await page.waitForSelector('main[data-preview-current="true"]');
+ const opened=await f.standardProject('project',{
+  config:{width:320,height:180,duration:2,fps:30},
+  scene:`export default ({root})=>({async prepareFrame(time){await new Promise(resolve=>setTimeout(resolve,20));root.textContent='Frame '+time;},dispose(){root.replaceChildren();}});`,
+ });
+ const project=opened.directory;
+ const {page}=await openBrowserPage(t,{args:['--mute-audio'],env:f.env,locale:'zh-CN',initScript:()=>{window.showSaveFilePicker=undefined;},url:opened.url});
+ await page.waitForSelector('main[data-preview-current="true"]');
  assert.equal(await page.locator('[data-telemetry-id="performance.open"]').count(),0);
  await page.locator('[data-telemetry-id="topbar.project-menu"]').click();
  await page.locator('[data-project-menu-group="help"]').press('ArrowRight');

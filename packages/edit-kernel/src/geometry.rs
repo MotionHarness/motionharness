@@ -180,9 +180,7 @@ pub fn camera(document: &Value, schema: &Value, request: &Value) -> Result<Value
         return Ok(next);
     }
     if next.get("cameraInstanceId").is_none() {
-        let mut camera_schema = schema.clone();
-        camera_schema["rootComponentId"] = json!(camera);
-        let created = document::create(&camera_schema, &json!({}))?;
+        let created = document::create_component(schema, None, camera, &json!({}))?;
         let id = string(&created["rootInstanceId"])?;
         if next["instances"].get(id).is_some() {
             bail!("Camera identity collision");

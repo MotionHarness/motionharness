@@ -1,5 +1,4 @@
 export const WORK_RUNTIME_PROTOCOL = 'mh-studio-runtime-v1';
-export const WORK_RUNTIME_PROTOCOLS: readonly string[] = [WORK_RUNTIME_PROTOCOL];
 
 export interface WorkRuntimeIdentity {
   protocol: string;

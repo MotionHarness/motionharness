@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { copyFile, mkdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fixture, adoptFixture, scope } from './helpers.mjs';
+import { fixture, adoptFixture, scope, bridgeMetadata, runnerRequest, stub } from './helpers.mjs';
 import { EntryContext, appliedHistory, entryInspectSchema } from '../dist/core/entry-context.js';
 import { execute } from '../dist/runner.js';
 import { ResolveAdapter } from '../dist/adapters/resolve.js';
@@ -13,7 +13,7 @@ async function setup(t) {
   const { artifact: originalArtifact } = await adoptFixture(f, 'manual-pinned');
   const artifact = { ...originalArtifact, spec: { ...originalArtifact.spec, fps: { num: 30, den: 1 } } };
   const selection = { scope, timelineId: 'timeline-selected', itemId: 'item-selected', mediaPoolItemId: f.binding.resolve.mediaPoolItemId };
-  const metadata = { 'motionharness.bridge': JSON.stringify({ schemaVersion: 1, bindingId: f.binding.id, sourceId: f.source.id, artifactId: artifact.id }) };
+  const metadata = { 'motionharness.bridge': bridgeMetadata(f.binding, artifact.id) };
   const target = { ...selection, name: 'Selected animation', path: f.bridge.store.artifactPath(artifact.relativePath), metadata };
   const item = { id: selection.itemId, timelineId: selection.timelineId, track: 2, startFrame: 200, endFrame: 230,
     sourceIn: 0, sourceOut: 30, mediaPoolItemId: selection.mediaPoolItemId, unsupported: [], kind: 'video' };
@@ -339,19 +339,16 @@ test('review names the fixed Resolve project and timeline while retaining all-re
 });
 
 function routeRelinkThroughRunner(t, f) {
-  const originalCall = ResolveAdapter.prototype.call, originalRelink = Bridge.prototype.relink;
-  t.after(() => { ResolveAdapter.prototype.call = originalCall; Bridge.prototype.relink = originalRelink; });
-  const calls = [];
-  ResolveAdapter.prototype.call = async (operation, params) => {
+  const originalRelink = Bridge.prototype.relink, calls = [];
+  stub(t, ResolveAdapter.prototype, 'call', async (operation, params) => {
     calls.push(operation);
     if (operation === 'entry_target') return structuredClone(f.target);
     if (operation === 'media_identity') return f.host.media(params.scope, params.mediaPoolItemId);
     if (operation === 'timeline') return f.host.timeline(params.scope, params.timelineId);
     throw new Error(`Unexpected native operation: ${operation}`);
-  };
-  Bridge.prototype.relink = input => originalRelink.call(f.bridge, input);
-  const submit = input => execute({ operation: 'relink', workspace: f.bridge.store.root, input,
-    configRoot: join(f.root, 'config'), componentRoot: join(f.root, 'component'), cliPath: '/fixture/mh', workerMode: 'manual' });
+  });
+  stub(t, Bridge.prototype, 'relink', input => originalRelink.call(f.bridge, input));
+  const submit = input => execute(runnerRequest(f, 'relink', input));
   return { submit, calls };
 }
 

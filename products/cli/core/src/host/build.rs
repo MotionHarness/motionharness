@@ -271,7 +271,6 @@ pub async fn compile_session_scene(
     diagnostics_root: &Path,
     directory: &Path,
     external_runtime: &[String],
-    capture_probe: bool,
     cancel: &CancellationToken,
 ) -> Result<Value> {
     let manifest = prebuilt_manifest(runtime)?;
@@ -290,13 +289,6 @@ pub async fn compile_session_scene(
         "pro" => {
             for name in ["studio", "frame", "view", "view-frame", "execution", "export"] {
                 host_entries.insert(name.to_owned(), format!("../../prebuilt/pro/{name}.js"));
-            }
-            if capture_probe {
-                ensure!(
-                    runtime.join("prebuilt/pro/capture.js").is_file(),
-                    "Capture probe requires a development runtime"
-                );
-                host_entries.insert("capture".to_owned(), "../../prebuilt/pro/capture.js".to_owned());
             }
             scene_entries = None;
             external = Some(external_runtime);
@@ -457,7 +449,7 @@ mod tests {
         )?;
         let out = temp.path().join("out");
         let cancel = CancellationToken::new();
-        let built = compile_session_scene(runtime, "standard", &project, &project, &out, &[], false, &cancel)
+        let built = compile_session_scene(runtime, "standard", &project, &project, &out, &[], &cancel)
             .await?;
         assert_eq!(built["builder"], "rust-rolldown");
         assert!(out.join("frame.js").is_file());
@@ -472,7 +464,6 @@ mod tests {
             &project,
             &temp.path().join("out-rejected"),
             &[],
-            false,
             &cancel,
         )
         .await

@@ -1,28 +1,19 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
 import {proSource,standardSource} from './fixtures/pro-handoff-projects.mjs';
 
 const control=(page,id)=>page.locator(`[data-telemetry-id="${id}"]`);
 
 for(const type of ['standard','pro'])test(`${type}: split choice controls stay interactive during continuous picking`,{timeout:120000},async t=>{
  const f=await nativeFixture(t,`pro-marker-interaction-${type}`);
- let session;
- if(type==='pro')session=await f.project('project',proSource);
- else{
-  const directory=join(f.root,'project');await f.run('new',directory);
-  await writeFile(join(directory,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:640,height:360,duration:3,fps:30}));
-  await writeFile(join(directory,'src/scene.js'),standardSource);session={directory,...await f.run('open',directory)};
- }
- const state=()=>fetch(session.sessionUrl+'/api/state').then(response=>response.json());
+ const session=type==='pro'
+  ? await f.project('project',proSource)
+  : await f.standardProject('project',{config:{width:640,height:360,duration:3,fps:30},scene:standardSource});
+ const state=sessionApi(session).state;
  const choices=async()=>Object.values((await state()).document.timeMarkers??{}).filter(marker=>marker.intent?.kind==='pro-edit');
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN'}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
- await page.goto(session.url);await page.locator('[data-preview-current="true"]').first().waitFor();
+ const {page,errors}=await openBrowserPage(t,{viewport:{width:1280,height:800},locale:'zh-CN',url:session.url});
+ await page.locator('[data-preview-current="true"]').first().waitFor();
  await f.run('studio','seek','1','--project',session.directory);await control(page,'mode.pro').click();
  const picture=()=>page.locator('.studio-canvas-gate').boundingBox();
  const point=async(x,y)=>{const bounds=await picture();assert(bounds);await page.mouse.click(bounds.x+bounds.width*x,bounds.y+bounds.height*y);};

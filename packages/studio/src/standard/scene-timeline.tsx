@@ -1,4 +1,4 @@
-import {TimelinePlayhead,TimelineRuler,TimelineTrack} from '@motionharness/ui/timeline';
+import {TimelineGrid,TimelinePlayhead,TimelineRuler,TimelineRulerTicks,TimelineTrack} from '@motionharness/ui/timeline';
 import {TimelineScrollbar} from '../studio/TimelineScrollbar.js';
 import {audioLaneHeight as SOUND_LANE,audioClipInset} from '../studio/audio-timeline-layout.js';
 import {AudioClip} from '../components/timeline/AudioClip.js';
@@ -7,9 +7,8 @@ import {useStudioFeatures} from '../studio/studio-features.js';
 import {useLayoutEffect,useRef,useState,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import {standardAudioTiming} from '@motionharness/core/standard-audio';
-import {timelineClientToPixel,timelinePixelDeltaToSeconds,timelinePixelToTime,timelineTimeToPixel,type TimelineState,type TimelineOperation} from '../studio/timeline.js';
+import {timelineAxis,timelineClientToPixel,timelinePixelDeltaToSeconds,timelinePixelToTime,timelineTimeToPixel,type TimelineState,type TimelineOperation} from '../studio/timeline.js';
 import {useTimelinePointerDrag} from '../studio/timeline-drag.js';
-import {timelineAxis,TimelineGrid,TimelineRulerTicks} from '../components/timeline/TimelineAxis.js';
 import {useTimelineNavigation} from '../studio/useTimelineNavigation.js';
 import type {TimelineViewSource} from '../studio/TimelineView.js';
 import {useTimelineGestures} from '../studio/useTimelineGestures.js';

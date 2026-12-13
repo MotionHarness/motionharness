@@ -1,15 +1,12 @@
+mod common;
 use serde_json::{json,Value};
 use mh_edit_kernel::{animation,commands,document,retime,selection,time_remap,undo};
-fn fixture()->(Value,Value,String){
- let vectors:Value=serde_json::from_str(include_str!("../../../products/cli/tests/fixtures/domain-contract.json")).unwrap();
- let mut schema=vectors["schema"].clone();schema["settings"]["duration"]=json!(4);
- let doc=document::create(&schema,&json!({})).unwrap();let id=doc["rootInstanceId"].as_str().unwrap().to_owned();(schema,doc,id)
-}
-fn edit(doc:&Value,schema:&Value,id:&str,action:Value)->Value{
- let mut request=action;request["instanceId"]=json!(id);request["expectedRevision"]=doc["revision"].clone();commands::apply(doc,schema,"time-remap/retime",&request).unwrap()
+fn fixture()->(Value,Value,String){common::fixture_with_duration(4)}
+fn edit(doc:&Value,schema:&Value,id:&str,mut action:Value)->Value{
+ action["instanceId"]=json!(id);common::apply(doc,schema,"time-remap/retime",action)
 }
 fn curve(doc:&Value,schema:&Value,id:&str,easing:Value)->Value{
- commands::apply(doc,schema,"time-remap",&json!({"instanceId":id,"expectedRevision":doc["revision"],"remap":{"keyframes":[{"id":"a","time":0,"value":0,"easing":easing},{"id":"z","time":4,"value":4,"easing":"linear"}]}})).unwrap()
+ common::remap(doc,schema,id,json!([{"id":"a","time":0,"value":0,"easing":easing},{"id":"z","time":4,"value":4,"easing":"linear"}]))
 }
 fn assert_samples(a:&Value,b:&Value,schema:&Value,id:&str){
  for index in 0..=512{let t=4.0*index as f64/512.0;let av=animation::local_time(a,schema,id,t).unwrap();let bv=animation::local_time(b,schema,id,t).unwrap();assert!((av-bv).abs()<2e-6,"t={t}, before={av}, after={bv}");}

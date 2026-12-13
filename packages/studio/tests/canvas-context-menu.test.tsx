@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {defineComponent,defineComposition,discoverComposition,field,type InstanceReference} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
 import {applyCompositionBatch} from '@motionharness/core/composition-commands';
@@ -10,8 +9,6 @@ import {deleteSelectedInstances} from '../src/studio/delete-selection.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import { domWorkScene } from '../src/studio/work-scene-dom.js';
 
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){}unobserve(){}disconnect(){}}));
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 function fixture({min=0,max=4}={}){
   const Box=defineComponent({id:'menu-box',parameters:{},component:()=>null});
   const Root=defineComponent({id:'menu-root',parameters:{boxes:field.componentList({label:'Boxes',component:Box,minItems:min,maxItems:max,initialItems:[{},{}]})},component:()=>null});

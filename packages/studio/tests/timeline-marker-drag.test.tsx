@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
-import {act, cleanup, fireEvent, render} from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import {useState,useSyncExternalStore} from 'react';
-import {afterEach, expect, it, vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {defineComponent, defineComposition, discoverComposition} from '@motionharness/sdk';
 import {createCompositionDocument, type CompositionDocument} from '@motionharness/core/composition';
 import {editCompositionMarkers} from '@motionharness/core/composition-markers';
@@ -12,13 +11,11 @@ import {createPlaybackController} from '../src/studio/playback.js';
 vi.mock('../src/components/markers/deferred.js', async () => ({
   TimeMarkerLane: (await import('../src/components/timeline/TimeMarkerLane.js')).TimeMarkerLane,
 }));
-afterEach(() => {cleanup(); vi.useRealTimers(); vi.unstubAllGlobals();});
 
 it.each(['point','selection','range end'] as const)('follows a parked %s drag through a zoomed timeline and saves at the scrolled position',async kind=>{
  const frames=new Map<number,FrameRequestCallback>();let frame=0;
  vi.useFakeTimers();
- vi.stubGlobal('PointerEvent',class extends MouseEvent {pointerId=1;});
- vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>{frames.set(++frame,callback);return frame;});
+  vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>{frames.set(++frame,callback);return frame;});
  vi.stubGlobal('cancelAnimationFrame',(id:number)=>frames.delete(id));
  const schema=discoverComposition(defineComposition({id:'marker-edge',width:100,height:100,fps:30,duration:10,component:defineComponent({id:'root',parameters:{},component:()=>null})}));
  const selection=kind==='selection',start=selection?2.75:.75,end=kind==='point'?undefined:start+.65;
@@ -74,8 +71,7 @@ it.each(['point','selection','range end'] as const)('follows a parked %s drag th
 });
 
 it('moves a range from the left and resizes it immediately from the right, keeping the start selected',async()=>{
- vi.useFakeTimers();vi.stubGlobal('PointerEvent',class extends MouseEvent {pointerId=1;});
- const schema=discoverComposition(defineComposition({id:'range-drag',width:100,height:100,fps:30,duration:8,component:defineComponent({id:'root',parameters:{},component:()=>null})}));
+ vi.useFakeTimers(); const schema=discoverComposition(defineComposition({id:'range-drag',width:100,height:100,fps:30,duration:8,component:defineComponent({id:'root',parameters:{},component:()=>null})}));
  let saved=editCompositionMarkers(createCompositionDocument(schema),schema,{operation:'upsert',markers:[{id:'range',timeSpace:'project',start:1,end:3,label:'Range',notes:'Keep note'}],expectedRevision:0});
  const session=createStudioSession(saved,schema,'build',createPlaybackController({duration:8}));
  const command=vi.fn(async(body:Record<string,unknown>)=>({document:saved=editCompositionMarkers(saved,schema,body as Parameters<typeof editCompositionMarkers>[2])}));
@@ -106,8 +102,7 @@ it('moves a range from the left and resizes it immediately from the right, keepi
 });
 it('retains a marker through lost capture, release and delayed document publication, then allows another drag', async () => {
   vi.useFakeTimers();
-  vi.stubGlobal('PointerEvent', class extends MouseEvent {pointerId = 1;});
-  const schema = discoverComposition(defineComposition({id:'marker-drag', width:100, height:100, fps:30, duration:4,
+    const schema = discoverComposition(defineComposition({id:'marker-drag', width:100, height:100, fps:30, duration:4,
     component:defineComponent({id:'root', parameters:{}, component:()=>null})}));
   const source = editCompositionMarkers(createCompositionDocument(schema), schema, {operation:'upsert', expectedRevision:0,
     markers:[{id:'cut', timeSpace:'project', start:1, label:'Cut'}]});
@@ -151,8 +146,7 @@ it.each([
   {order:'request first',remove:true}, {order:'document first',remove:true},
 ])('uses current markers when a later edit overtakes the drag acknowledgement: $order, remove=$remove', async ({order,remove}) => {
   vi.useFakeTimers();
-  vi.stubGlobal('PointerEvent', class extends MouseEvent {pointerId = 1;});
-  const schema = discoverComposition(defineComposition({id:'marker-concurrent-drag', width:100, height:100, fps:30, duration:4,
+    const schema = discoverComposition(defineComposition({id:'marker-concurrent-drag', width:100, height:100, fps:30, duration:4,
     component:defineComponent({id:'root', parameters:{}, component:()=>null})}));
   const source = editCompositionMarkers(createCompositionDocument(schema), schema, {operation:'upsert', expectedRevision:0,
     markers:[{id:'cut', timeSpace:'project', start:1, label:'Cut'}]});

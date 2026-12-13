@@ -1,19 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { zipSync } from 'fflate';
 import { MhAdapter, dependencyHash } from '../dist/adapters/mh.js';
-import { spec } from './helpers.mjs';
+import { spec, tempDir } from './helpers.mjs';
 import { BridgeError } from '../dist/core/errors.js';
 
 test('a dependency-free Standard project uses the full inspect view and verifies its current VMG package', async t => {
-  const temporary = fileURLToPath(new URL('../../../../.tmp/bridge-tests/', import.meta.url));
-  await mkdir(temporary, { recursive: true });
-  const project = await mkdtemp(join(temporary, 'standard-source-'));
-  t.after(() => rm(project, { recursive: true, force: true }));
+  const project = await tempDir(t, 'standard-source-');
   const version = '1.2.3';
   const config = { version: 3, projectType: 'standard', entry: 'scene.js' };
   await writeFile(join(project, 'mh.json'), JSON.stringify(config));
@@ -145,10 +141,7 @@ test('unavailable source-conflict readback retains the original failure without 
 });
 
 test('a Pro project without its dependency files is reported as an incomplete project, not a raw file error', async t => {
-  const temporary = fileURLToPath(new URL('../../../../.tmp/bridge-tests/', import.meta.url));
-  await mkdir(temporary, { recursive: true });
-  const project = await mkdtemp(join(temporary, 'pro-deps-'));
-  t.after(() => rm(project, { recursive: true, force: true }));
+  const project = await tempDir(t, 'pro-deps-');
   await writeFile(join(project, 'package.json'), '{}');
   await assert.rejects(dependencyHash(project, true), error => error instanceof BridgeError && error.code === 'SOURCE_MISSING' && /pnpm-lock\.yaml/.test(error.message));
   assert.equal(typeof await dependencyHash(project, false), 'string');

@@ -1,12 +1,10 @@
-// @vitest-environment jsdom
-import {afterEach,expect,it,vi} from 'vitest';
-import {act,cleanup,fireEvent,render,waitFor} from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {UiProvider} from '@motionharness/ui/provider';
 import {InfoHelp} from '../src/components/common/InfoHelp.js';
 import {AudioMonitor} from '../src/components/timeline/AudioMonitor.js';
 import {useState} from 'react';
-afterEach(()=>{cleanup();vi.useRealTimers();});
 it('opens snapping on hover without taking focus and supports keyboard open/close',async()=>{
  const user=userEvent.setup(),change=vi.fn();const ui=render(<UiProvider><input aria-label="Other"/><InfoHelp label="Timeline help" description="Edit time"><label><input type="checkbox" onChange={change}/>Snap to frames</label></InfoHelp></UiProvider>);
  const other=ui.getByLabelText('Other');other.focus();const trigger=ui.getByRole('button',{name:'Timeline help'});

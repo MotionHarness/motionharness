@@ -1,4 +1,3 @@
-import { localizeMessage } from '@motionharness/core/i18n';
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   AlertTriangle, ArrowLeft, Check, Cloud, Copy, ExternalLink, Eye, EyeOff, FileBox, FolderOpen, Hammer,
@@ -10,7 +9,8 @@ import {CornerFrame} from '@motionharness/ui/decoration';
 import {Input} from '@motionharness/ui/input';
 import {Stepper} from '@motionharness/ui/stepper';
 import {Empty, Loading, TypeBadge} from '@motionharness/studio/template-community';
-import {HomeRequestError, localUrl, type Copy as CopyText, type HomeRequest, type RecentProject} from './studio-home-client.js';
+import {formatBytes, localizedError, localUrl, type Copy as CopyText, type HomeRequest, type RecentProject} from './studio-home-client.js';
+import {ProjectPathBar, useCopyWithFeedback} from './studio-home-shared.js';
 
 type CloudDraft = {id: string; revision: number; directory: string; metadata?: {title?: string}; preparationStatus?: {state?: string}};
 type CloudStatus = {
@@ -57,50 +57,7 @@ type CloudProjectItem = {
   updatedAt?: number;
 };
 
-function cloudErrorText(cause: unknown, copy: CopyText) {
-  const code = cause instanceof HomeRequestError ? cause.code : undefined;
-  const raw = cause instanceof Error ? cause.message : String(cause);
-  const detected = code || /^([a-z][a-z0-9_]+):/.exec(raw)?.[1];
-  switch (detected) {
-    case 'not_found':
-      return copy('云端项目不存在或已被删除，请刷新状态后重试。', 'Cloud project was not found or has been deleted. Refresh and try again.');
-    case 'project_limit':
-      return copy('已达到当前账户的云端工程数量上限，请先删除旧的云端项目后再上传。', 'Cloud project limit reached. Delete an existing cloud project first, then upload again.');
-    case 'upload_too_large':
-      return copy('构建产物超过单次上传体积上限，请压缩工程中的大体积素材后重新构建。', 'The build archive exceeds the maximum upload size. Compress large assets and rebuild.');
-    case 'daily_upload_limit':
-      return copy('今日云端上传流量已达上限，请稍后再试。', 'Daily cloud upload limit reached. Please try again later.');
-    case 'build_limit':
-      return copy('当前有其他云端构建正在处理中，请稍候再试。', 'Another cloud build is still processing. Please wait a moment and try again.');
-    case 'build_conflict':
-      return copy('检测到更新的云端构建版本，请刷新状态后重试。', 'A newer cloud build replaced this one. Refresh status and try again.');
-    case 'share_exists':
-      return copy('该项目已存在有效分享链接，请重新生成或刷新状态。', 'An active share link already exists. Regenerate or refresh status.');
-    case 'invalid_share_password':
-      return copy('访问密码格式无效，请使用 4~64 位不含控制字符的密码。', 'Invalid share password. Use 4–64 characters without control characters.');
-    case 'login_required':
-    case 'invalid_token':
-    case 'cli_session_required':
-    case 'unauthorized':
-      return copy('当前登录状态已失效，请重新登录 MotionHarness 账户。', 'Your sign-in session has expired. Please sign in again.');
-    case 'rate_limited':
-      return copy('请求过于频繁，请稍等一分钟后再试。', 'Too many requests. Please wait a minute and try again.');
-    case 'network_error':
-      return copy('网络连接异常，请检查网络后重试。', 'Network error. Check your connection and try again.');
-    case 'studio_unavailable':
-      return copy('该构建暂不支持在线 Studio，请重新本地构建并上传。', 'This build does not support online Studio yet. Rebuild locally and upload again.');
-    case 'studio_runtime_required':
-      return copy('服务端要求包含在线 Studio 运行时，请升级 MotionHarness 并重新本地构建后上传。', 'The server requires an online Studio runtime. Upgrade MotionHarness, rebuild locally, and upload again.');
-    default:
-      return localizeMessage(raw);
-  }
-}
-
-function formatBytes(value: number) {
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
-  return `${(value / (1024 * 1024)).toFixed(2)} MiB`;
-}
+const cloudErrorText = (cause: unknown, copy: CopyText) => localizedError(cause, copy, { showUnknownCode: false });
 
 function promptFor(markers: CloudMarker[]) {
   if (!markers.length) return '请检查当前云端审阅项目，没有待处理评论。';
@@ -138,14 +95,11 @@ export function CloudReview({
   const [showPassword, setShowPassword] = useState(false);
   const [editingPassword, setEditingPassword] = useState(false);
   const [passwordDraft, setPasswordDraft] = useState('');
-  const [passwordCopied, setPasswordCopied] = useState(false);
   const [source, setSource] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
-  const [pathCopied, setPathCopied] = useState(false);
-  const [shareCopied, setShareCopied] = useState(false);
+  const { copiedKey, copyText } = useCopyWithFeedback(2000);
 
   const [cloudProjects, setCloudProjects] = useState<CloudProjectItem[]>();
   const [maxProjects, setMaxProjects] = useState(1);
@@ -154,7 +108,6 @@ export function CloudReview({
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
   const [deletingProjectId, setDeletingProjectId] = useState('');
   const [projectComments, setProjectComments] = useState<Record<string, {loading: boolean; items: CloudCommentPreviewItem[]; error?: string}>>({});
-  const [exportedProjectId, setExportedProjectId] = useState('');
 
   const title = draft?.metadata?.title || copy('云端审阅', 'Cloud review');
 
@@ -423,8 +376,9 @@ export function CloudReview({
 
   const prompt = useMemo(() => promptFor(markers), [markers]);
   const copyPrompt = async () => {
-    try { await navigator.clipboard.writeText(prompt); setCopied(true); window.setTimeout(() => setCopied(false), 2200); }
-    catch { setError(copy('复制失败，请手动选择文字复制。', 'Copy failed. Select the text and copy it manually.')); }
+    if (!await copyText(prompt, 'prompt')) {
+      setError(copy('复制失败，请手动选择文字复制。', 'Copy failed. Select the text and copy it manually.'));
+    }
   };
 
   const openOriginalProject = async () => {
@@ -544,7 +498,7 @@ export function CloudReview({
                       const list = entry?.items ?? [];
                       const preview = list.slice(0, 4);
                       const remaining = Math.max(0, (item.openComments ?? list.length) - preview.length);
-                      const isExported = exportedProjectId === item.id;
+                      const isExported = copiedKey === `export:${item.id}`;
                       return <div className="cloud-project-comments-box">
                         <div className="cloud-project-comments-head">
                           <span className="cloud-project-comments-title">
@@ -556,12 +510,7 @@ export function CloudReview({
                             variant="outline"
                             size="xs"
                             disabled={!list.length}
-                            onClick={() => {
-                              void navigator.clipboard.writeText(promptForProjectComments(item.title, list)).then(() => {
-                                setExportedProjectId(item.id);
-                                window.setTimeout(() => setExportedProjectId(current => current === item.id ? '' : current), 2200);
-                              }).catch(() => {});
-                            }}
+                            onClick={() => void copyText(promptForProjectComments(item.title, list), `export:${item.id}`)}
                           >
                             {isExported ? <Check size={12}/> : <Copy size={12}/>}
                             {isExported ? copy('已复制评论', 'Copied') : copy('导出评论', 'Export comments')}
@@ -714,23 +663,7 @@ export function CloudReview({
       </div>
       <div className="home-heading publish-title-heading">
         <h1>{title}</h1>
-        {draft?.directory && <div className="home-project-path-bar" title={draft.directory}>
-          <FolderOpen size={13} aria-hidden="true"/>
-          <code>{draft.directory}</code>
-          <button
-            type="button"
-            data-telemetry-id="studio.home.cloud.copy-path"
-            className="home-path-copy"
-            aria-label={copy('复制工程路径', 'Copy project path')}
-            title={copy('复制工程路径', 'Copy project path')}
-            onClick={() => {
-              void navigator.clipboard?.writeText(draft.directory).then(() => {
-                setPathCopied(true);
-                window.setTimeout(() => setPathCopied(false), 1800);
-              }).catch(() => {});
-            }}
-          >{pathCopied ? <Check size={12}/> : <Copy size={12}/>}</button>
-        </div>}
+        {draft?.directory && <ProjectPathBar directory={draft.directory} copy={copy} telemetryId="studio.home.cloud.copy-path"/>}
       </div>
     </header>
 
@@ -836,14 +769,9 @@ export function CloudReview({
 
           {shareUrl && <div className="cloud-review-share">
             <input data-telemetry-id="studio.home.cloud.share-link" readOnly value={shareUrl} aria-label={copy('分享链接', 'Share link')} onFocus={event => event.currentTarget.select()}/>
-            <Button data-telemetry-id="studio.home.cloud.copy-share-link" size="sm" variant="outline" onClick={() => {
-              void navigator.clipboard.writeText(shareUrl).then(() => {
-                setShareCopied(true);
-                window.setTimeout(() => setShareCopied(false), 1800);
-              });
-            }}>
-              {shareCopied ? <Check size={14}/> : <Copy size={14}/>}
-              {shareCopied ? copy('已复制', 'Copied') : copy('复制链接', 'Copy link')}
+            <Button data-telemetry-id="studio.home.cloud.copy-share-link" size="sm" variant="outline" onClick={() => void copyText(shareUrl, 'share')}>
+              {copiedKey === 'share' ? <Check size={14}/> : <Copy size={14}/>}
+              {copiedKey === 'share' ? copy('已复制', 'Copied') : copy('复制链接', 'Copy link')}
             </Button>
           </div>}
 
@@ -895,14 +823,9 @@ export function CloudReview({
                 </div>
                 <div className="cloud-password-actions">
                   {sharePassword && (
-                    <Button data-telemetry-id="studio.home.cloud.copy-password" size="sm" variant="outline" onClick={() => {
-                      void navigator.clipboard.writeText(sharePassword).then(() => {
-                        setPasswordCopied(true);
-                        window.setTimeout(() => setPasswordCopied(false), 1800);
-                      });
-                    }}>
-                      {passwordCopied ? <Check size={13}/> : <Copy size={13}/>}
-                      {passwordCopied ? copy('已复制密码', 'Copied') : copy('复制密码', 'Copy password')}
+                    <Button data-telemetry-id="studio.home.cloud.copy-password" size="sm" variant="outline" onClick={() => void copyText(sharePassword, 'password')}>
+                      {copiedKey === 'password' ? <Check size={13}/> : <Copy size={13}/>}
+                      {copiedKey === 'password' ? copy('已复制密码', 'Copied') : copy('复制密码', 'Copy password')}
                     </Button>
                   )}
                   <Button data-telemetry-id="studio.home.cloud.password-edit" size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => { setPasswordDraft(sharePassword); setEditingPassword(true); setError(''); }}>
@@ -933,7 +856,7 @@ export function CloudReview({
               <MessageSquare size={15}/>{busy === 'pull' ? copy('正在拉取…', 'Pulling…') : copy('拉取评论', 'Pull comments')}
             </Button>
             <Button data-telemetry-id="studio.home.cloud.export-prompt" variant="outline" disabled={!markers.length} onClick={() => void copyPrompt()}>
-              <Copy size={14}/>{copied ? copy('已复制意见提示词', 'Prompt copied') : copy('导出评论', 'Export comments')}
+              <Copy size={14}/>{copiedKey === 'prompt' ? copy('已复制意见提示词', 'Prompt copied') : copy('导出评论', 'Export comments')}
             </Button>
             <Button data-telemetry-id="studio.home.cloud.reset-share" variant="outline" disabled={Boolean(busy)} onClick={() => void run('share', {action: 'reset', preservePassword: shareProtected})}>
               <Link2 size={14}/>{busy === 'share' ? copy('正在重置…', 'Resetting…') : copy('重置分享链接', 'Reset share link')}

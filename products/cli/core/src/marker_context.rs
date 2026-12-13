@@ -10,17 +10,6 @@ const SHORT_VERSION: usize = 12;
 const DELIVERY_FILE: &str = "hook-delivery.json";
 const DELIVERY_LIMIT: usize = 256;
 
-fn canonical(value: Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            let sorted: std::collections::BTreeMap<_, _> = map.into_iter().map(|(key,value)| (key,canonical(value))).collect();
-            Value::Object(sorted.into_iter().collect())
-        }
-        Value::Array(items) => Value::Array(items.into_iter().map(canonical).collect()),
-        value => value,
-    }
-}
-
 pub fn snapshot(root: &Path, document: &Value) -> Result<Value> {
     snapshot_with_policy(root, document, crate::marker_policy::read()?)
 }
@@ -32,7 +21,8 @@ pub(crate) fn snapshot_with_policy(root: &Path, document: &Value, agent_decides:
         for field in ["id","number","requestVersion","label","notes","attachments","screenshot","target","anchor","sketch","timeSpace","start","end","source","intent","onResolve","agentComment"] {
             if let Some(item) = marker.get(field) { value[field] = item.clone(); }
         }
-        canonical(value)
+        value.sort_all_objects();
+        value
     }).collect();
     attachment_files(root, &mut markers)?;
     let handoff = crate::pro_handoff::read(root, document)?.map(|value| json!({"directory":value["directory"]}));
@@ -475,8 +465,9 @@ mod tests {
     }
     #[test]
     fn a_conversation_receives_each_snapshot_once() {
-        let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/hook-delivery");fs::create_dir_all(&root).unwrap();
-        let directory=tempfile::tempdir_in(root).unwrap();let settings=directory.path().join("settings");let d=settings.as_path();
+        let directory = crate::test_support::tmp_dir("hook-delivery").unwrap();
+        let settings = directory.path().join("settings");
+        let d = settings.as_path();
         assert_eq!(record_delivery(d,"a","v1",false).unwrap(),Delivery::Full);
         assert_eq!(record_delivery(d,"a","v1",false).unwrap(),Delivery::Unchanged);
         assert_eq!(record_delivery(d,"b","v1",false).unwrap(),Delivery::Full,"other conversations are unaffected");

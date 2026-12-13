@@ -1,20 +1,16 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { useRef, useState } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { applyTimelineOperation, createTimelineState, type TimelineOperation, type TimelineState } from '../src/studio/timeline.js';
 import { timelineEdgeScrollDelta } from '../src/studio/useTimelineEdgeScroll.js';
 import { useTimelineNavigation } from '../src/studio/useTimelineNavigation.js';
-
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('scrolls and seeks continuously while a captured playhead drag rests at either edge', () => {
   let nextFrame = 0;
   const frames = new Map<number, FrameRequestCallback>();
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { const id = ++nextFrame; frames.set(id,callback); return id; });
   vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id); });
-  vi.stubGlobal('PointerEvent', class extends MouseEvent { pointerId = 1; });
-  const seek = vi.fn(), operations: TimelineOperation[] = [];
+    const seek = vi.fn(), operations: TimelineOperation[] = [];
   let readView: () => TimelineState = () => { throw new Error('not mounted'); };
   function Harness() {
     const [view,setView] = useState(() => createTimelineState({duration:10,fps:30,width:200,pixelsPerSecond:100}));

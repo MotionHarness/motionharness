@@ -1,54 +1,25 @@
 import { testImage } from './synthetic-media.mjs';
 import {selectGlobal} from './native-verification-ui.mjs';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
 import { packSdk } from './sdk-package-fixture.mjs';
+import { createVerifier } from './verification-harness.mjs';
+import { openBrowserPage, readPng, readPngPixel } from './native-harness.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { spawn } from './verification-process.mjs';
 import { mkdir, mkdtemp, readFile, writeFile, stat, cp, rename } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-import { PNG } from 'pngjs';
 
 const temporary = fileURLToPath(new URL('../../../.tmp/', import.meta.url));
 await mkdir(temporary, { recursive: true });
 const root = process.argv[2] ? resolve(process.argv[2]) : await mkdtemp(join(temporary, 'mh-export-proof-'));
 await mkdir(root, { recursive: true });
-const project = join(root, 'project'), cli = resolve('products/cli/tests/native-verification-driver.mjs');
+const project = join(root, 'project');
 const report = { status: 'running', root, steps: [], errors: [], timingsMs: {} };
-let child, browser, page, session;
-async function command(program, args, cwd = process.cwd()) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }); let output = '';
-    child.stdout.on('data', data => output += data); child.stderr.on('data', data => output += data);
-    child.once('error', reject); child.once('exit', code => code === 0 ? resolve(output) : reject(new Error(output)));
-  });
-}
-async function waitFor(check, label, timeout = 30000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 50)); }
-  throw new Error(`Timed out: ${label}`);
-}
-async function launch() {
-  child = spawn(process.execPath, [cli, "open", project, ...(process.argv.includes('--capture') ? ['--capture-probe'] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = '', errors = '', ready;
-  child.stdout.on('data', data => output += data); child.stderr.on('data', data => errors += data);
-  await waitFor(() => {
-    if (child.exitCode !== null) throw new Error(errors || output);
-    const line = output.split('\n').find(value => value.startsWith('{') && value.includes('project-opened'));
-    if (line) ready = JSON.parse(line); return ready;
-  }, 'CLI ready', 60000);
-  return ready;
-}
-async function stop() {
-  if (!child || child.exitCode !== null) return;
-  const process = child;
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { process.kill('SIGKILL'); reject(new Error('CLI failed to close')); }, 20000);
-    process.once('exit', () => { clearTimeout(timer); resolve(); }); process.kill('SIGTERM');
-  });
-}
+const verifier = createVerifier();
+const { command, run, stop } = verifier;
+const waitFor = (check, label, timeout = 30000) => verifier.until(check, label, timeout);
+const launch = () => verifier.launch(project);
+let browser, page, session;
 function samples(bytes) {
   let count;
   const containers = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl']);
@@ -65,7 +36,7 @@ function samples(bytes) {
 }
 try {
   const sdkTarball = await packSdk(root);
-  await command(process.execPath, [cli, "new", project, '--type', 'pro', '--sdk', `file:${sdkTarball}`, "--no-install"]);
+  await run(["new", project, '--type', 'pro', '--sdk', `file:${sdkTarball}`, "--no-install"]);
   await mkdir(join(project, 'src/assets'));
   await cp('products/cli/tests/fixtures/frame-colors.mp4', join(project, 'src/assets/video.mp4'));
   await writeFile(join(project, 'src/assets/picture.png'), testImage());
@@ -75,21 +46,23 @@ try {
   await command('pnpm', ['install', '--ignore-workspace', '--offline'], project);
   session = await launch();
   const state = async () => (await fetch(session.url + session.api + '/state')).json();
-  const run = async args => JSON.parse(await command(process.execPath, [cli, ...args]));
   const checkpoint = (await run(["checkpoint", 'create', 'Before export', "--project", project])).checkpoint.id;
-  browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
-  page = await browser.newPage({ viewport: { width: 1440, height: 1050 } }); page.setDefaultTimeout(30000);
-  await page.addInitScript(() => {
-    window.__mhSelectedExportFiles = [];
-    window.showSaveFilePicker = async ({ suggestedName }) => {
-      const directory = await navigator.storage.getDirectory();
-      const handle = await directory.getFileHandle(suggestedName, { create: true });
-      window.__mhSelectedExportFiles.push(handle.name);
-      return handle;
-    };
-  });
-  page.on('pageerror', error => report.errors.push(error.message));
-  await page.goto(session.url + '/?lang=en'); await page.getByRole('heading', { name: 'MotionHarness Studio' }).waitFor();
+  ({ browser, page, errors: report.errors } = await openBrowserPage(null, {
+    viewport: { width: 1440, height: 1050 },
+    timeout: 30000,
+    formatError: error => error.message,
+    initScript: () => {
+      window.__mhSelectedExportFiles = [];
+      window.showSaveFilePicker = async ({ suggestedName }) => {
+        const directory = await navigator.storage.getDirectory();
+        const handle = await directory.getFileHandle(suggestedName, { create: true });
+        window.__mhSelectedExportFiles.push(handle.name);
+        return handle;
+      };
+    },
+    url: session.url + '/?lang=en',
+  }));
+  await page.getByRole('heading', { name: 'MotionHarness Studio' }).waitFor();
   const initial = await state(), instanceId = initial.document.rootInstanceId, clip = initial.document.instances[instanceId].values.clip;
   const taskDialog = () => page.locator('.studio-export-dialog').filter({has:page.locator('.studio-export-result')});
   const closeResult = async () => {
@@ -194,9 +167,9 @@ try {
       const referencePath = join(root, `reference-${fps}-${frame.time}.png`);
       const receipt = await run(["render", referencePath, "--json", JSON.stringify({ start: frame.time }), "--project", project]);
       assert.equal(receipt.saved, true);
-      const reference = PNG.sync.read(await readFile(referencePath));
+      const reference = await readPng(referencePath);
       assert.equal(reference.width, 800); assert.equal(reference.height, 450);
-      const videoPixel = [...reference.data.subarray((170 * reference.width + 140) * 4, (170 * reference.width + 140) * 4 + 4)];
+      const videoPixel = reference.pixel(140, 170);
       assert.equal(videoPixel[3], 255);
       assert(Math.abs(videoPixel[0] - Math.round((frame.time % 1) * 255)) < 5, JSON.stringify({ frame, videoPixel }));
       assert(Math.abs(frame.pixels[0][0] - videoPixel[0]) < 5, JSON.stringify({ frame, videoPixel }));
@@ -213,8 +186,7 @@ try {
     const time = [1.5, 2.9, .5][index % 3], path = join(root, `cold-video-${index}.png`);
     const receipt = await run(["render", path, "--json", JSON.stringify({ start: time }), "--project", project]);
     assert.equal(receipt.saved, true);
-    const image = PNG.sync.read(await readFile(path));
-    const pixel = [...image.data.subarray((170 * image.width + 140) * 4, (170 * image.width + 140) * 4 + 4)];
+    const pixel = await readPngPixel(path, 140, 170);
     assert.equal(pixel[3], 255);
     assert(Math.abs(pixel[0] - Math.round((time % 1) * 255)) < 5, JSON.stringify({ index, time, pixel }));
   }
@@ -254,7 +226,7 @@ try {
   const beforeFault = (await state()).buildId;
   await writeFile(source, normalSource.replace('await delay(signal, 35);', "await delay(signal, 35); if (time > .23 && time < .24) throw new Error('Export frame fault');"));
   await waitFor(async () => (await state()).sourceCurrent && (await state()).buildId !== beforeFault, 'frame-specific faulty source accepted at preview times');
-  await assert.rejects(command(process.execPath, [cli, "render", join(root, 'must-fail.mp4'), "--project", project]), /Export frame fault|Frame preparation/);
+  await assert.rejects(run(["render", join(root, 'must-fail.mp4'), "--project", project]), /Export frame fault|Frame preparation/);
   assert.equal((await state()).export.phase, 'failed'); assert.equal((await state()).export.locked, false);
   report.steps.push('a failure at an exported frame propagated through the shared frame barrier and unlocked only after renderer cleanup');
   const beforeHung = (await state()).buildId;

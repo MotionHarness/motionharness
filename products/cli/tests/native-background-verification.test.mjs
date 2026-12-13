@@ -2,19 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {mkdir, readFile, writeFile, access} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
-
-function tone() {
-  const rate=48000, samples=rate*4, wav=Buffer.alloc(44+samples*2);
-  wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
-  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
-  wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);
-  wav.write('data',36);wav.writeUInt32LE(samples*2,40);
-  for(let i=0;i<samples;i++)wav.writeInt16LE(Math.round(Math.sin(i*440*2*Math.PI/rate)*4096),44+i*2);
-  return wav;
-}
+import {nativeFixture, openBrowserPage} from './native-harness.mjs';
+import {testTone} from './synthetic-media.mjs';
 
 const duration=30;
 const prepare=`if(Math.abs(t-3.14159)<1e-8)throw Error('verification frame failure');if(t>.8)await new Promise(r=>setTimeout(r,80));`;
@@ -25,12 +14,9 @@ for(const type of ['standard','pro'])test(`${type} background frames, clips and 
   const f=await nativeFixture(t,`background-verification-${type}`);
   let directory;
   if(type==='standard'){
-    directory=join(f.root,'project');await f.run('new',directory);
-    await writeFile(join(directory,'tone.wav'),tone());
-    await writeFile(join(directory,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:64,height:48,duration,fps:10,audio:[{src:'tone.wav',duration:4}]}));
-    await writeFile(join(directory,'src/scene.js'),standard);
+    ({directory}=await f.standardProject('project',{scene:standard,config:{width:64,height:48,duration,fps:10,audio:[{src:'tone.wav',duration:4}]},files:{'tone.wav':testTone(4)},open:false}));
   }else{
-    directory=(await f.project('project',pro,{'tone.wav':tone()})).directory;
+    directory=(await f.project('project',pro,{'tone.wav':testTone(4)})).directory;
     const state=await f.run('inspect','--view','full','--project',directory);
     const imported=await f.run('asset','import',join(directory,'tone.wav'),'--project',directory);
     await f.run('audio','edit','--json',JSON.stringify({operation:'add',ownerId:state.document.rootInstanceId,asset:imported.reference.$asset,duration:4}),'--project',directory);
@@ -38,9 +24,8 @@ for(const type of ['standard','pro'])test(`${type} background frames, clips and 
   const session=await f.run('open',directory);
   const run=(...args)=>f.run(...args,'--project',directory);
   const clients=()=>run('studio','sessions');
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1440,height:1000}});
-  await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
+  const {page}=await openBrowserPage(t,{viewport:{width:1440,height:1000},url:session.url});
+  await page.waitForSelector('main[data-preview-current="true"]');
   const user=await f.until(async()=>(await clients()).sessions.find(view=>view.purpose==='interactive'&&view.state?.preview?.displayed),'user Studio');
   const userView=async()=>(await clients()).sessions.find(view=>view.clientId===user.clientId).state;
   assert.equal(user.state.playback.playing,false);

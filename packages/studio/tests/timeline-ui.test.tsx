@@ -1,19 +1,6 @@
-// @vitest-environment jsdom
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render as renderWithoutTheme,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  defineComponent,
-  defineComposition,
-  discoverComposition,
-  field,
-} from "@motionharness/sdk";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { defineComponent, defineComposition, discoverComposition, field, type ParameterMap } from "@motionharness/sdk";
 import { createCompositionDocument } from "@motionharness/core/composition";
 import * as keyframeQueries from '@motionharness/core/composition-keyframes';
 import { timelineRows } from "../src/studio/timeline-rows.js";
@@ -21,146 +8,45 @@ import { CompositionTimeline } from "../src/studio/CompositionTimeline.js";
 import { TimelineRowsView, TimelineKeyMarkers, type TimelineRowActions } from "../src/components/timeline/TimelineRow.js";
 import { createTimelineState } from "../src/studio/timeline.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
-import { Activity, Suspense, startTransition, useRef, useState, type ReactNode, type RefObject } from "react";
-const render = (ui: ReactNode) => renderWithoutTheme(ui, { wrapper: StudioThemeProvider });
-const schema = discoverComposition(
-  defineComposition({
-    id: "timeline",
-    width: 200,
-    height: 100,
-    fps: 30,
-    duration: 5,
-    component: defineComponent({
-      id: "item",
-      parameters: {
-        x: field.number({
-          label: "X",
-          default: 0,
-          animatable: true,
-          defaultAnimation: { keyframes: [{ time: 1, value: 1 }] },
-        }),
-      },
-      component: () => null,
-    }),
-  }),
-);
+import { Activity, Suspense, startTransition, useRef, useState, type ReactElement, type RefObject } from "react";
+import { createTestComposition } from "./helpers/composition.js";
+import { renderWithStudio } from "./helpers/render.js";
+
+const render = (ui: ReactElement) => renderWithStudio(ui);
+const { schema } = createTestComposition({ id: "timeline" });
+const withPointTarget = async (target: Element, run: () => void | Promise<void>) => {
+  Object.defineProperty(window.document, 'elementFromPoint', { configurable: true, value: () => target });
+  try { await run(); } finally { delete (window.document as { elementFromPoint?: unknown }).elementFromPoint; }
+};
+const makeTimedChild = (id: string, label: string, timing: { start: number; duration: number }, parameters: ParameterMap = {}, editableTiming?: boolean) => {
+  const Child = defineComponent({ id: `${id}-child`, parameters, component: () => null });
+  const Root = defineComponent({ id: `${id}-root`, parameters: { child: field.component({ label, component: Child, timing, ...(editableTiming === undefined ? {} : { editableTiming }) }) }, component: () => null });
+  const contract = discoverComposition(defineComposition({ id, component: Root, width: 200, height: 100, duration: 5, fps: 30 }));
+  const document = createCompositionDocument(contract);
+  return { contract, document, childId: (document.instances[document.rootInstanceId].values.child as { $instance: string }).$instance };
+};
 beforeEach(() => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
-    "PointerEvent",
-    class extends MouseEvent {
-      pointerId = 1;
-    },
-  );
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-    x: 30,
-    left: 30,
-    y: 0,
-    top: 0,
-    right: 230,
-    bottom: 32,
-    width: 200,
-    height: 32,
-    toJSON: () => ({}),
-  });
-  for (const name of [
-    "setPointerCapture",
-    "releasePointerCapture",
-    "hasPointerCapture",
-  ])
-    Object.defineProperty(HTMLElement.prototype, name, {
-      configurable: true,
-      value: vi.fn(() => false),
-    });
-});
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  for (const name of [
-    "setPointerCapture",
-    "releasePointerCapture",
-    "hasPointerCapture",
-  ])
-    delete (HTMLElement.prototype as any)[name];
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 30, left: 30, y: 0, top: 0, right: 230, bottom: 32, width: 200, height: 32, toJSON: () => ({}) });
 });
 it("seeks through the visible scrolled/zoomed time mapping without mutating work", () => {
-  const document = createCompositionDocument(schema),
-    before = JSON.stringify(document),
-    seek = vi.fn(),
-    operation = vi.fn();
-  render(
-    <CompositionTimeline
-      document={document}
-      schema={schema}
-      time={0}
-      view={createTimelineState({
-        duration: 5,
-        fps: 30,
-        width: 200,
-        pixelsPerSecond: 100,
-        scroll: 50,
-      })}
-      seek={seek}
-      move={async () => {}}
-      operation={operation}
-    />,
-  );
+  const document = createCompositionDocument(schema), before = JSON.stringify(document), seek = vi.fn(), operation = vi.fn();
+  render(<CompositionTimeline document={document} schema={schema} time={0} view={createTimelineState({ duration: 5, fps: 30, width: 200, pixelsPerSecond: 100, scroll: 50 })} seek={seek} move={async () => {}} operation={operation} />);
   const ruler = screen.getByRole("slider", { name: "Timeline position" });
-  fireEvent.pointerDown(ruler, { button: 0, clientX: 80 });
-  expect(seek).toHaveBeenLastCalledWith(1);
-  fireEvent.pointerMove(ruler, { clientX: 180 });
-  expect(seek).toHaveBeenLastCalledWith(2);
-  fireEvent.keyDown(ruler, { key: "ArrowRight" });
-  expect(operation).toHaveBeenLastCalledWith({ type: "step", direction: 1 });
+  fireEvent.pointerDown(ruler, { button: 0, clientX: 80 }); expect(seek).toHaveBeenLastCalledWith(1);
+  fireEvent.pointerMove(ruler, { clientX: 180 }); expect(seek).toHaveBeenLastCalledWith(2);
+  fireEvent.keyDown(ruler, { key: "ArrowRight" }); expect(operation).toHaveBeenLastCalledWith({ type: "step", direction: 1 });
   expect(JSON.stringify(document)).toBe(before);
 });
 it("key drag stays local until release and changed documents cancel it", async () => {
-  const document = createCompositionDocument(schema),
-    id = document.rootInstanceId,
-    key = document.instances[id].tracks.x.keyframes[0].id,
-    move = vi.fn(async () => {}),
-    props = {
-      document,
-      schema,
-      time: 0,
-      view: createTimelineState({
-        duration: 5,
-        fps: 30,
-        width: 200,
-        pixelsPerSecond: 100,
-        scroll: 50,
-      }),
-      seek: vi.fn(),
-      move,
-    };
-  const view = render(<CompositionTimeline {...props} />);
-  const lane = screen.getByTestId(`timeline-${id}`);
-  fireEvent.pointerDown(
-    screen.getByRole("button", { name: `Timeline keyframe ${key}` }),
-    { button: 0, clientX: 80 },
-  );
-  fireEvent.pointerMove(lane, { clientX: 100 });
-  expect(move).not.toHaveBeenCalled();
-  fireEvent.pointerUp(lane, { clientX: 100 });
-  await waitFor(() =>
-    expect(move).toHaveBeenCalledExactlyOnceWith(id, "x", key, 1.2),
-  );
-  fireEvent.pointerDown(
-    screen.getByRole("button", { name: `Timeline keyframe ${key}` }),
-    { button: 0, clientX: 80 },
-  );
-  view.rerender(
-    <CompositionTimeline {...props} document={{ ...document, revision: 1 }} />,
-  );
-  fireEvent.pointerUp(lane, { clientX: 120 });
-  expect(move).toHaveBeenCalledTimes(1);
+  const document = createCompositionDocument(schema), id = document.rootInstanceId, key = document.instances[id].tracks.x.keyframes[0].id, move = vi.fn(async () => {});
+  const props = { document, schema, time: 0, view: createTimelineState({ duration: 5, fps: 30, width: 200, pixelsPerSecond: 100, scroll: 50 }), seek: vi.fn(), move };
+  const view = render(<CompositionTimeline {...props} />), lane = screen.getByTestId(`timeline-${id}`);
+  fireEvent.pointerDown(screen.getByRole("button", { name: `Timeline keyframe ${key}` }), { button: 0, clientX: 80 });
+  fireEvent.pointerMove(lane, { clientX: 100 }); expect(move).not.toHaveBeenCalled();
+  fireEvent.pointerUp(lane, { clientX: 100 }); await waitFor(() => expect(move).toHaveBeenCalledExactlyOnceWith(id, "x", key, 1.2));
+  fireEvent.pointerDown(screen.getByRole("button", { name: `Timeline keyframe ${key}` }), { button: 0, clientX: 80 });
+  view.rerender(<CompositionTimeline {...props} document={{ ...document, revision: 1 }} />);
+  fireEvent.pointerUp(lane, { clientX: 120 }); expect(move).toHaveBeenCalledTimes(1);
 });
 it('centers boundary keyframes at their exact time without adding an inset to drag time',async()=>{
  const document=createCompositionDocument(schema),id=document.rootInstanceId,key=document.instances[id].tracks.x.keyframes[0];key.time=0;const move=vi.fn(async()=>{});
@@ -242,11 +128,10 @@ it('group handles reorder on pointer release and cancellation never commits',asy
  const a=(values.a as {$instance:string}).$instance,b=(values.b as {$instance:string}).$instance;
  const reorder=vi.fn(async()=>{});render(<CompositionTimeline document={document} schema={nested} time={0} seek={()=>{}} move={async()=>{}} reorder={reorder}/>);
  const handle=screen.getByRole('button',{name:'调整A组前后顺序'}),target=screen.getByRole('button',{name:'选择B组'});
- Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>target});
- try {
+ await withPointTarget(target,async()=>{
   fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:80});fireEvent.pointerMove(handle,{clientX:40,clientY:30});expect(reorder).not.toHaveBeenCalled();fireEvent.keyDown(window,{key:'Escape'});fireEvent.pointerUp(handle,{clientX:40,clientY:30});expect(reorder).not.toHaveBeenCalled();
   fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:80});fireEvent.pointerMove(handle,{clientX:40,clientY:30});fireEvent.pointerUp(handle,{clientX:40,clientY:30});await waitFor(()=>expect(reorder).toHaveBeenCalledExactlyOnceWith(a,b,0));
- } finally {delete (window.document as any).elementFromPoint;}
+ });
 });
 
 it('keeps subtrees ordered while hidden groups become inline context instead of rows',()=>{
@@ -291,7 +176,7 @@ it('compacts nested hidden groups without changing keys, timing, selection or pr
  expect(document).toEqual(before);expect(commitTiming).not.toHaveBeenCalled();
 });
 
-it('keeps sibling-only reordering when hidden groups put unrelated leaves at the same display depth',()=>{
+it('keeps sibling-only reordering when hidden groups put unrelated leaves at the same display depth',async()=>{
  const Leaf=defineComponent({id:'compact-order-leaf',parameters:{},component:()=>null});
  const Group=defineComponent({id:'compact-order-group',parameters:{items:field.componentList({label:'元素',component:Leaf,initialItems:[{},{}]})},component:()=>null});
  const Root=defineComponent({id:'compact-order-root',parameters:{a:field.component({label:'A组',component:Group}),b:field.component({label:'B组',component:Group})},component:()=>null});
@@ -302,16 +187,13 @@ it('keeps sibling-only reordering when hidden groups put unrelated leaves at the
  const reorder=vi.fn(async()=>{});render(<CompositionTimeline document={document} schema={schema} time={0} seek={()=>{}} move={async()=>{}} reorder={reorder} hiddenInstances={[root,a,b]}/>);
  const row=(id:string)=>screen.getByTestId(`timeline-${id}`).closest<HTMLElement>('.studio-timeline-row')!;
  const handle=row(a1).querySelector('.studio-layer-drag-handle')!;
- Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>row(b1)});
- try{
-  fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:80});
-  expect(row(a2).hasAttribute('data-layer-drop-allowed')).toBe(false);
+ await withPointTarget(row(b1),()=>{
+  fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:80});expect(row(a2).hasAttribute('data-layer-drop-allowed')).toBe(false);
   fireEvent.pointerMove(handle,{clientX:40,clientY:30});
   expect(row(a2).dataset.layerDropAllowed).toBe('true');expect(row(b1).hasAttribute('data-layer-drop-allowed')).toBe(false);
-  expect(screen.getByRole('status').textContent).toBe('只能拖到同组图层，不能改变所属组');
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('只能拖到同组图层，不能改变所属组');expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.pointerUp(handle,{clientX:40,clientY:30});expect(reorder).not.toHaveBeenCalled();
- }finally{delete(window.document as any).elementFromPoint;}
+ });
 });
 
 it('only advertises sibling drop targets, rejects cross-group drops, and treats expanded sibling subtrees smoothly',async()=>{
@@ -327,29 +209,19 @@ it('only advertises sibling drop targets, rejects cross-group drops, and treats 
  render(<CompositionTimeline document={document} schema={schema} time={0} seek={()=>{}} move={async()=>{}} reorder={reorder}/>);
  const row=(id:string)=>screen.getByTestId(`timeline-${id}`).closest<HTMLElement>('.studio-timeline-row')!;
 
- const childHandle=row(a1).querySelector('.studio-layer-drag-handle')!;
- Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>row(b1)});
- try {
-  fireEvent.pointerDown(childHandle,{button:0,clientX:40,clientY:80});
-  fireEvent.pointerMove(childHandle,{clientX:40,clientY:30});
-  expect(row(b1).hasAttribute('data-layer-drop-allowed')).toBe(false);
-  expect(screen.getByRole('status').textContent).toBe('只能拖到同组图层，不能改变所属组');
-  expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.pointerUp(childHandle,{clientX:40,clientY:30});
-  expect(reorder).not.toHaveBeenCalled();expect(screen.queryByRole('status')).toBeNull();
- } finally {delete (window.document as any).elementFromPoint;}
+ await withPointTarget(row(b1),()=>{
+  const childHandle=row(a1).querySelector('.studio-layer-drag-handle')!;
+  fireEvent.pointerDown(childHandle,{button:0,clientX:40,clientY:80});fireEvent.pointerMove(childHandle,{clientX:40,clientY:30});
+  expect(row(b1).hasAttribute('data-layer-drop-allowed')).toBe(false);expect(screen.getByRole('status').textContent).toBe('只能拖到同组图层，不能改变所属组');expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.pointerUp(childHandle,{clientX:40,clientY:30});expect(reorder).not.toHaveBeenCalled();expect(screen.queryByRole('status')).toBeNull();
+ });
 
- const groupHandle=screen.getByRole('button',{name:'调整A组前后顺序'});
- Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>row(b1)});
- try {
-  fireEvent.pointerDown(groupHandle,{button:0,clientX:40,clientY:200});
-  fireEvent.pointerMove(groupHandle,{clientX:40,clientY:60});
-  expect(screen.queryByRole('status')).toBeNull();
-  expect(row(b).getAttribute('data-layer-drop-allowed')).toBe('true');
-  expect(row(b1).getAttribute('data-layer-drop-scope')).toBe('true');
-  fireEvent.pointerUp(groupHandle,{clientX:40,clientY:60});
-  await waitFor(()=>expect(reorder).toHaveBeenCalledExactlyOnceWith(a,b,0));
- } finally {delete (window.document as any).elementFromPoint;}
+ await withPointTarget(row(b1),async()=>{
+  const groupHandle=screen.getByRole('button',{name:'调整A组前后顺序'});
+  fireEvent.pointerDown(groupHandle,{button:0,clientX:40,clientY:200});fireEvent.pointerMove(groupHandle,{clientX:40,clientY:60});
+  expect(screen.queryByRole('status')).toBeNull();expect(row(b).getAttribute('data-layer-drop-allowed')).toBe('true');expect(row(b1).getAttribute('data-layer-drop-scope')).toBe('true');
+  fireEvent.pointerUp(groupHandle,{clientX:40,clientY:60});await waitFor(()=>expect(reorder).toHaveBeenCalledExactlyOnceWith(a,b,0));
+ });
 });
 
 it('applies optimistic reorder immediately on drop, marks the settled row, and rolls back if commit fails',async()=>{
@@ -363,21 +235,17 @@ it('applies optimistic reorder immediately on drop, marks the settled row, and r
  const view=render(<CompositionTimeline document={document} schema={schema} time={0} seek={()=>{}} move={async()=>{}} reorder={reorder}/>);
  const ids=()=>Array.from(view.container.querySelectorAll<HTMLElement>('.studio-timeline-row')).map(el=>el.dataset.timelineInstance);
  expect(ids()).toEqual([document.rootInstanceId,c,b,a]);
- const handle=screen.getByRole('button',{name:'调整层A前后顺序'});
- const targetC=screen.getByRole('button',{name:'选择层C'});
- Object.defineProperty(window.document,'elementFromPoint',{configurable:true,value:()=>targetC});
- try {
-  fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:160});
-  fireEvent.pointerMove(handle,{clientX:40,clientY:50});
-  expect(view.container.querySelector('.studio-layer-drag-ghost')).toBeTruthy();
-  expect(view.container.querySelector('.studio-layer-drop-beam')).toBeTruthy();
+ const handle=screen.getByRole('button',{name:'调整层A前后顺序'}),targetC=screen.getByRole('button',{name:'选择层C'});
+ await withPointTarget(targetC,async()=>{
+  fireEvent.pointerDown(handle,{button:0,clientX:40,clientY:160});fireEvent.pointerMove(handle,{clientX:40,clientY:50});
+  expect(view.container.querySelector('.studio-layer-drag-ghost')).toBeTruthy();expect(view.container.querySelector('.studio-layer-drop-beam')).toBeTruthy();
   fireEvent.pointerUp(handle,{clientX:40,clientY:50});
   expect(ids()).toEqual([document.rootInstanceId,a,c,b]);
   expect(view.container.querySelector(`[data-timeline-instance="${a}"]`)?.hasAttribute('data-layer-settled')).toBe(true);
   await act(async()=>{rejectCommit(new Error('排序失败'));});
   await waitFor(()=>expect(ids()).toEqual([document.rootInstanceId,c,b,a]));
   expect(screen.getByRole('alert').textContent).toBe('排序失败');
- } finally {delete (window.document as any).elementFromPoint;}
+ });
 });
 
 it('keeps the drop preview until save completes and does not scroll or start another edit mid-gesture',async()=>{
@@ -448,10 +316,7 @@ it('overrides the native keyframe context menu and dispatches removal for the cl
  expect(toggle).not.toHaveBeenCalled();
 });
 it('previews a range move with descendant keys, cancels on Escape and commits one timing edit on release', async () => {
-  const Child=defineComponent({id:'range-child',parameters:{x:field.number({label:'位置',default:0,animatable:true,defaultAnimation:{keyframes:[{time:0,value:0},{time:1,value:100}]}})},component:()=>null});
-  const Root=defineComponent({id:'range-root',parameters:{child:field.component({label:'标题',component:Child,timing:{start:.5,duration:1}})},component:()=>null});
-  const contract=discoverComposition(defineComposition({id:'ranges',component:Root,width:200,height:100,duration:5,fps:30}));
-  const document=createCompositionDocument(contract),id=(document.instances[document.rootInstanceId].values.child as {$instance:string}).$instance;
+  const {contract,document,childId:id}=makeTimedChild('ranges','标题',{start:.5,duration:1},{x:field.number({label:'位置',default:0,animatable:true,defaultAnimation:{keyframes:[{time:0,value:0},{time:1,value:100}]}})});
   const commit=vi.fn(async(_id:string,_timing:import('@motionharness/sdk').InstanceTiming,_revision:number)=>{}),preview=vi.fn();
   render(<CompositionTimeline document={document} schema={contract} time={0} view={createTimelineState({duration:5,fps:30,width:200,pixelsPerSecond:100})} seek={()=>{}} move={async()=>{}} selectedInstances={[id]} commitTiming={commit} previewTiming={preview}/>);
   let bar=screen.getByRole('button',{name:'整体移动标题'});
@@ -468,10 +333,8 @@ it('previews a range move with descendant keys, cancels on Escape and commits on
   expect(document.instances[id].timing.start).toBe(.5);
 });
 it('reveals keys from outside the viewport while moving a range and restores them on cancellation', async()=>{
- const Child=defineComponent({id:'moving-offscreen-child',parameters:{x:field.number({label:'X',default:0,animatable:true,defaultAnimation:{keyframes:[{time:0,value:0},{time:2,value:1}]}})},component:()=>null});
- const Root=defineComponent({id:'moving-offscreen-root',parameters:{child:field.component({label:'Offscreen',component:Child,timing:{start:-1,duration:4}})},component:()=>null});
- const contract=discoverComposition(defineComposition({id:'moving-offscreen',component:Root,width:200,height:100,duration:5,fps:30}));
- const document=createCompositionDocument(contract),id=(document.instances[document.rootInstanceId].values.child as {$instance:string}).$instance,key=document.instances[id].tracks.x.keyframes[0].id;
+ const {contract,document,childId:id}=makeTimedChild('moving-offscreen','Offscreen',{start:-1,duration:4},{x:field.number({label:'X',default:0,animatable:true,defaultAnimation:{keyframes:[{time:0,value:0},{time:2,value:1}]}})});
+ const key=document.instances[id].tracks.x.keyframes[0].id;
  render(<CompositionTimeline document={document} schema={contract} time={0} view={createTimelineState({duration:5,fps:30,width:200,pixelsPerSecond:100})} seek={()=>{}} move={async()=>{}} commitTiming={async()=>{}}/>);
  expect(screen.queryByRole('button',{name:`Timeline keyframe ${key}`})).toBeNull();
  const bar=screen.getByRole('button',{name:'整体移动Offscreen'});
@@ -481,10 +344,8 @@ it('reveals keys from outside the viewport while moving a range and restores the
  expect(screen.queryByRole('button',{name:`Timeline keyframe ${key}`})).toBeNull();
 });
 it('trims the head without moving keys and hides summary keys only while their property rows are expanded', async()=>{
-  const Child=defineComponent({id:'trim-child',parameters:{x:field.number({label:'位置',default:0,animatable:true,defaultAnimation:{keyframes:[{time:0,value:0},{time:1,value:100}]}})},component:()=>null});
-  const Root=defineComponent({id:'trim-root',parameters:{child:field.component({label:'标题',component:Child,timing:{start:.5,duration:1}})},component:()=>null});
-  const contract=discoverComposition(defineComposition({id:'trim',component:Root,width:200,height:100,duration:5,fps:30})),document=createCompositionDocument(contract);
-  const id=(document.instances[document.rootInstanceId].values.child as {$instance:string}).$instance,commit=vi.fn(async(_id:string,_timing:import('@motionharness/sdk').InstanceTiming,_revision:number)=>{});
+  const {contract,document,childId:id}=makeTimedChild('trim','标题',{start:.5,duration:1},{x:field.number({label:'位置',default:0,animatable:true,defaultAnimation:{keyframes:[{time:0,value:0},{time:1,value:100}]}})});
+  const commit=vi.fn(async(_id:string,_timing:import('@motionharness/sdk').InstanceTiming,_revision:number)=>{});
   render(<CompositionTimeline document={document} schema={contract} time={0} view={createTimelineState({duration:5,fps:30,width:200,pixelsPerSecond:100})} seek={()=>{}} move={async()=>{}} selectedInstances={[id]} commitTiming={commit}/>);
   const edge=screen.getByRole('button',{name:'调整标题开始时间'});
   fireEvent.pointerDown(edge,{button:0,clientX:100});fireEvent.pointerUp(edge,{clientX:120});
@@ -498,10 +359,8 @@ it('trims the head without moving keys and hides summary keys only while their p
 });
 
 it('clears only its own range preview on context changes and Activity hide, retaining no obsolete draft',async()=>{
- const Child=defineComponent({id:'range-lifetime-child',parameters:{},component:()=>null});
- const Root=defineComponent({id:'range-lifetime-root',parameters:{child:field.component({label:'标题',component:Child,timing:{start:.5,duration:1}})},component:()=>null});
- const contract=discoverComposition(defineComposition({id:'range-lifetime',component:Root,width:200,height:100,duration:5,fps:30}));
- const document=createCompositionDocument(contract),commit=vi.fn(async()=>{}),preview=vi.fn();
+ const {contract,document}=makeTimedChild('range-lifetime','标题',{start:.5,duration:1});
+ const commit=vi.fn(async()=>{}),preview=vi.fn();
  const props={document,schema:contract,time:0,view:createTimelineState({duration:5,fps:30,width:200,pixelsPerSecond:100}),seek:()=>{},move:async()=>{},commitTiming:commit,previewTiming:preview};
  const content=(context:string,hidden=false)=><Activity mode={hidden?'hidden':'visible'}><CompositionTimeline {...props} contextKey={context}/></Activity>;
  const view=render(content('before'));
@@ -520,9 +379,8 @@ it('clears only its own range preview on context changes and Activity hide, reta
 });
 
 it('keeps a trim handle focused and enabled when its preview is echoed by the parent',async()=>{
- const Child=defineComponent({id:'echo-trim-child',parameters:{},component:()=>null});
- const Root=defineComponent({id:'echo-trim-root',parameters:{child:field.component({label:'Trim',component:Child,timing:{start:.5,duration:1}})},component:()=>null});
- const contract=discoverComposition(defineComposition({id:'echo-trim',component:Root,width:200,height:100,duration:5,fps:30})),document=createCompositionDocument(contract),commit=vi.fn(async()=>{});
+ const {contract,document}=makeTimedChild('echo-trim','Trim',{start:.5,duration:1});
+ const commit=vi.fn(async()=>{});
  function App(){const [preview,setPreview]=useState<typeof document>();return <CompositionTimeline document={document} schema={contract} previewDocument={preview} previewTiming={next=>setPreview(next)} time={0} view={createTimelineState({duration:5,fps:30,width:200,pixelsPerSecond:100})} seek={()=>{}} move={async()=>{}} commitTiming={commit}/>;}
  render(<App/>);
  const edge=screen.getByRole('button',{name:'调整Trim结束时间'}) as HTMLButtonElement;
@@ -548,10 +406,8 @@ it('selects fixed range bars by pointer or keyboard without seeking or editing t
 });
 
 it('selects editable range bars immediately while a small click does not change time or timing',()=>{
- const Child=defineComponent({id:'click-child',parameters:{},component:()=>null});
- const Root=defineComponent({id:'click-root',parameters:{child:field.component({label:'标题',component:Child,timing:{start:.5,duration:1}})},component:()=>null});
- const contract=discoverComposition(defineComposition({id:'click-ranges',component:Root,width:200,height:100,duration:5,fps:30})),document=createCompositionDocument(contract);
- const id=(document.instances[document.rootInstanceId].values.child as {$instance:string}).$instance,selectInstance=vi.fn(),seek=vi.fn(),commitTiming=vi.fn(async()=>{});
+ const {contract,document,childId:id}=makeTimedChild('click-ranges','标题',{start:.5,duration:1});
+ const selectInstance=vi.fn(),seek=vi.fn(),commitTiming=vi.fn(async()=>{});
  render(<CompositionTimeline document={document} schema={contract} time={0} view={createTimelineState({duration:5,fps:30,width:200})} seek={seek} move={async()=>{}} selectInstance={selectInstance} commitTiming={commitTiming}/>);
  const bar=screen.getByRole('button',{name:'整体移动标题'});
  fireEvent.pointerDown(bar,{button:0,clientX:100});
@@ -593,10 +449,8 @@ it('memoized rows skip clock-only renders but use the command committed at point
  expect(first).not.toHaveBeenCalled();expect(later).not.toHaveBeenCalled();
 });
 it('memoized range controls use updated command callbacks without rebuilding their row',async()=>{
- const Child=defineComponent({id:'range-port-child',parameters:{},component:()=>null});
- const Root=defineComponent({id:'range-port-root',parameters:{child:field.component({label:'标题',component:Child,timing:{start:.5,duration:1}})},component:()=>null});
- const contract=discoverComposition(defineComposition({id:'range-port',component:Root,width:200,height:100,duration:5,fps:30}));
- const document=createCompositionDocument(contract),first=vi.fn(async()=>{}),latest=vi.fn(async()=>{}),checkbox=vi.fn(()=>null);
+ const {contract,document}=makeTimedChild('range-port','标题',{start:.5,duration:1});
+ const first=vi.fn(async()=>{}),latest=vi.fn(async()=>{}),checkbox=vi.fn(()=>null);
  const props={document,schema:contract,time:0,view:createTimelineState({duration:5,fps:30,width:200,pixelsPerSecond:100}),seek:()=>{},move:async()=>{},commitTiming:first,curveCheckbox:checkbox};
  const view=render(<CompositionTimeline {...props}/>);checkbox.mockClear();
  view.rerender(<CompositionTimeline {...props} commitTiming={latest}/>);
@@ -762,9 +616,7 @@ it('clears layer selection on track whitespace without selecting its row, and di
 });
 
 it('explains why a range whose timing the code fixes stays put when pressed',()=>{
- const Child=defineComponent({id:'fixed-child',parameters:{},component:()=>null});
- const Root=defineComponent({id:'fixed-root',parameters:{child:field.component({label:'片头',component:Child,editableTiming:false,timing:{start:.5,duration:1}})},component:()=>null});
- const contract=discoverComposition(defineComposition({id:'fixed-ranges',component:Root,width:200,height:100,duration:5,fps:30})),document=createCompositionDocument(contract);
+ const {contract,document}=makeTimedChild('fixed-ranges','片头',{start:.5,duration:1},{},false);
  const commitTiming=vi.fn(async()=>{}),selectInstance=vi.fn();
  render(<CompositionTimeline document={document} schema={contract} time={0} view={createTimelineState({duration:5,fps:30,width:200})} seek={vi.fn()} move={async()=>{}} selectInstance={selectInstance} commitTiming={commitTiming}/>);
  const bar=screen.getByRole('button',{name:'选择图层：片头'});

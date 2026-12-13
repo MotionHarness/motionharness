@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { access, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage } from './native-harness.mjs';
 
 test('Studio home supports searching, filtering, sorting, pinning, renaming, removing, and trashing projects', { timeout: 180000 }, async t => {
   const fixture = await nativeFixture(t, 'studio-home-manage');
@@ -32,13 +30,7 @@ test('Studio home supports searching, filtering, sorting, pinning, renaming, rem
   assert.equal(blockedDelete.ok, false);
   await access(outsideDir);
 
-  const browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 860 } });
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-
-  await page.goto(homeUrl.href);
+  const { page, errors } = await openBrowserPage(t, { locale: 'zh-CN', viewport: { width: 1280, height: 860 }, formatError: error => error.message, url: homeUrl.href });
   await page.getByRole('heading', { name: '最近工程', exact: true }).waitFor();
   const cards = page.locator('.home-project-tile');
   assert.equal(await cards.count(), 3);

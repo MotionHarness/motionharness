@@ -1,4 +1,4 @@
-import {afterEach,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {defineAudioComponent,defineComposition,discoverComposition} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
 import {audioSourceWaveform,audioWaveformLevels,type MappedAudioWaveform} from '@motionharness/core/composition-audio';
@@ -6,7 +6,6 @@ import type {CompositionResources} from '@motionharness/core/composition-resourc
 import {createAudioWaveformCache} from '../src/studio/audio-waveform-cache.js';
 import {computeAudioWaveform,type DisplayAudioWaveform} from '../src/studio/audio-waveform-computation.js';
 const window={start:0,end:2,width:200};
-afterEach(()=>vi.unstubAllGlobals());
 function fixture(){
  const component=defineAudioComponent({id:'cached-sound',asset:{$asset:'a'.repeat(64),kind:'audio',name:'sound.wav'}}),composition=defineComposition({id:'cached-waveform',component,width:100,height:100,fps:30,duration:4});
  const schema=discoverComposition(composition),document=createCompositionDocument(schema);

@@ -33,30 +33,6 @@ function waitForMediaEvent(
   });
 }
 
-const decodedImages = new WeakMap<HTMLImageElement, string>();
-const imageCloneSources = new WeakMap<HTMLImageElement, HTMLImageElement>();
-
-export function registerMhImageClone(clone: HTMLImageElement, source: HTMLImageElement) {
-  if (clone !== source) imageCloneSources.set(clone, source);
-}
-
-const imageRequest = (image: HTMLImageElement) => `${image.src}\n${image.srcset}\n${image.sizes}\n${image.crossOrigin}`;
-
-export async function prepareMhImage(image: HTMLImageElement, options: MediaPreparationOptions & { message?: string } = {}) {
-  const message = options.message ?? "图片素材无法解码";
-  const source = `${image.src}\n${image.currentSrc}\n${image.srcset}\n${image.sizes}`;
-  if (image.complete && image.naturalWidth && decodedImages.get(image) === source) return;
-  const original = imageCloneSources.get(image);
-  const sharedRequest = original && imageRequest(original) === imageRequest(image);
-  if (sharedRequest) await prepareMhImage(original, options);
-  if (!image.complete) await waitForMediaEvent(image, "load", message, options.timeoutMs);
-  if (!image.naturalWidth) throw new Error(message);
-  if (!sharedRequest || imageRequest(original) !== imageRequest(image)) {
-    try { await image.decode?.(); } catch { throw new Error(message); }
-  }
-  decodedImages.set(image, source);
-}
-
 export function mhVideoFrameTime(video: HTMLVideoElement, time: number, loop = video.loop) {
   const target = Math.max(0, time);
   const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;

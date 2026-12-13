@@ -1,7 +1,7 @@
-import {TimelinePlayhead,TimelineRuler} from '@motionharness/ui/timeline';
+import {TimelinePlayhead,TimelineRuler,TimelineRulerTicks} from '@motionharness/ui/timeline';
 import {ProAudioTimeline} from '../components/timeline/ProAudioTimeline.js';
 import type {AuthorComputed} from './work-runtime.js';
-import {timelineAxis,TimelineRulerTicks} from '../components/timeline/TimelineAxis.js';
+import {timelineAxis} from './timeline.js';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
 import { useTimelineCurves, type CurveSelection } from './timeline-curves.js';
 import type { ValueCurve } from './value-graph.js';
@@ -31,7 +31,7 @@ import { useTimelineRanges, type TimelineGeometry } from '../components/timeline
 import type { InstanceTiming } from '@motionharness/sdk';
 import { useMemo } from "react";
 import { studioKeyframes } from "./keyframe-index.js";
-import { animationDocument } from './animation-document.js';
+import { animationDocument } from '@motionharness/core/composition-surface';
 import { studioTimeRanges } from './time-range-cache.js';
 import type { TimelineRangeMove } from './timeline-range-preview.js';
 import { useVirtualTimelineRows } from './useVirtualTimelineRows.js';

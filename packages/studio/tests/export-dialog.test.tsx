@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import { act,cleanup,fireEvent,render,screen,waitFor } from "@testing-library/react";
-import { afterEach,expect,it,vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { useEffect, useState, type ComponentProps } from 'react';
 import { ExportPanel } from '../src/studio/ExportPanel.js';
 import type { StudioExport } from '../src/studio/ExportDialog.js';
@@ -14,7 +13,6 @@ function ExportDialog({reopenKey=0,...result}:Omit<ComponentProps<typeof ExportP
  return <ExportPanel open={open} setOpen={setOpen} fileName="project" result={{...exportResult,...result}} configuration={{format:'mp4',settings:{width:800,height:450,fps:30,duration:1},time:0,plan:async request=>({request,frameCount:30,encodedDuration:1,targetBitrate:null,estimatedBytes:null}),start:async()=>accepted('next')}}/>;
 }
 import { StudioThemeProvider } from "../src/lib/theme.js";
-afterEach(()=>{cleanup();sessionStorage.clear();vi.restoreAllMocks();setLocale('zh-CN');});
 it('restores preview cancellation after a reload without presenting it as a delivered export',()=>{
  const cancel=vi.fn(),task={id:'preview-reload',previewOnly:true,phase:'rendering',locked:true,cancelRequested:false,rendered:false,saved:false};
  const view=render(<ExportDialog task={task} cancel={cancel}/>,{wrapper:StudioThemeProvider});

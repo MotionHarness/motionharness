@@ -7,7 +7,7 @@ use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime},
 };
 
 #[derive(Default, Deserialize, Serialize)]
@@ -15,13 +15,6 @@ struct State {
     endpoint: String,
     next_attempt_ms: u64,
     acknowledged: BTreeSet<String>,
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
 }
 
 fn persist(base: &Path, state: &State) -> io::Result<()> {
@@ -69,7 +62,7 @@ fn backoff(
         .as_millis()
         .min(u64::MAX as u128) as u64;
     let jitter = u64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 4;
-    state.next_attempt_ms = now_ms().saturating_add(delay).saturating_add(jitter);
+    state.next_attempt_ms = crate::host::studio::now().saturating_add(delay).saturating_add(jitter);
     persist(base, state)
 }
 
@@ -96,7 +89,7 @@ pub fn flush(base: &Path, endpoint: &url::Url) -> io::Result<()> {
         state.epoch()
     };
     let mut state = load(base, endpoint.as_str());
-    if now_ms() < state.next_attempt_ms {
+    if crate::host::studio::now() < state.next_attempt_ms {
         return Ok(());
     }
     outbox::trim(base)?;

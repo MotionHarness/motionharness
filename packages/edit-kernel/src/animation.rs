@@ -1,4 +1,4 @@
-use super::{number, object};
+use super::number;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 
@@ -329,20 +329,8 @@ pub fn local_time(document: &Value, schema: &Value, instance_id: &str, time: f64
         if id == instance_id {
             return Ok(time);
         }
-        for child in crate::attached::references(instance){stack.push((super::string(&child["$instance"])?,time));}
-        let component = super::string(&instance["componentId"])?;
-        for (name, field) in object(&schema["components"][component]["parameters"])? {
-            if field["kind"] == "component" {
-                stack.push((super::string(&instance["values"][name]["$instance"])?, time));
-            }
-            if field["kind"] == "component-list" {
-                for child in instance["values"][name]
-                    .as_array()
-                    .context("Invalid component list")?
-                {
-                    stack.push((super::string(&child["$instance"])?, time));
-                }
-            }
+        for child in crate::commands::child_ids(document, schema, id)? {
+            stack.push((child, time));
         }
     }
     bail!("Unknown instance: {instance_id}")

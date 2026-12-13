@@ -3,30 +3,16 @@ import { createRequire } from 'node:module';
 import { join, basename, relative, isAbsolute } from 'node:path';
 import { assertNativeArchitecture, releasePlatform } from './platform.mjs';
 import { auditMedia } from './media/build.mjs';
-import { assertNativeDependencies, browserExportPackages, filesUnder, installedPackage, sha256 } from './dependencies.mjs';
-import { runtimeFiles, allowedRuntimeFiles } from './runtime-files.mjs';
+import { assertNativeDependencies, browserExportPackages, filesUnder, installedPackage, runPool, sha256 } from './dependencies.mjs';
 
 const inside = (root, path) => { const value = relative(root, path); return value !== '' && !value.startsWith('..') && !isAbsolute(value); };
 const forbiddenRuntimePackages = new Set(['@motionharness/builder', 'vite', '@motionharness/studio', '@motionharness/ui', 'typescript']);
-
-async function runPool(items, concurrency, worker) {
-  const results = new Array(items.length);
-  let cursor = 0;
-  const run = async () => {
-    while (cursor < items.length) {
-      const index = cursor++;
-      results[index] = await worker(items[index], index);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, run));
-  return results;
-}
+const allowedRuntimeFiles = new Set(['sdk-candidate.tgz']);
 
 export async function auditReleaseFile(file, platform, { forbiddenBuffers, firstPartyForbiddenBuffers }) {
   for (const name of browserExportPackages) if (`/${file.path}`.includes(`/node_modules/${name}/`)) throw new Error(`Browser export payload in native release: ${name}`);
   for (const name of forbiddenRuntimePackages) if (`/${file.path}`.includes(`/node_modules/${name}/`)) throw new Error(`Retired Node build chain payload in native release: ${name}`);
   if (!/^(?:node|prebuilt|native|shared|skills|dev-runtime|node_modules|licenses|media)\//.test(file.path) && !['package.json', 'README.md', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'release-manifest.json'].includes(file.path)) throw new Error(`Unexpected release root payload: ${file.path}`);
-  if (file.path === 'prebuilt/pro/capture.js') throw new Error('Development capture probe cannot ship in a release');
   const bytes = await readFile(file.absolute);
   const firstParty = file.path.startsWith('node_modules/@motionharness/') || file.path.startsWith('node_modules/@motionharness/sdk/');
   if (/(^|\/)(?:\.git|target|\.env)(?:\/|$)/.test(file.path) || /^(?:src|tests|dev-client)\//.test(file.path)) throw new Error(`Source/development payload in release: ${file.path}`);
@@ -68,7 +54,6 @@ export async function auditRelease(root, { forbiddenPaths = [], firstPartyForbid
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const present = new Set(files.map(file => file.path));
   const requiredFiles = [
-    ...Array.from(runtimeFiles.values(), name => `node/${name}`),
     `native/${platform.sceneBuilderLibrary}`,
     'prebuilt/manifest.json',
     'prebuilt/studio-home/studio-home.js',

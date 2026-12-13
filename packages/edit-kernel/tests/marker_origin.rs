@@ -1,17 +1,12 @@
-use mh_edit_kernel::{commands, document};
+mod common;
+use common::fixture;
+use mh_edit_kernel::commands;
 use serde_json::{json, Value};
 
-fn fixture() -> (Value, Value) {
-    let vectors: Value = serde_json::from_str(include_str!("../../../products/cli/tests/fixtures/domain-contract.json")).unwrap();
-    let schema = vectors["schema"].clone();
-    let document = document::create(&schema, &json!({})).unwrap();
-    (schema, document)
-}
 fn edit(document: &Value, schema: &Value, actor: &str, update: Value) -> Value {
-    commands::apply(document, schema, "markers", &json!({
-        "operation":"upsert", "markers":[update], "origin":actor,
-        "expectedRevision":document["revision"]
-    })).unwrap()
+    common::apply(document, schema, "markers", json!({
+        "operation":"upsert", "markers":[update], "origin":actor
+    }))
 }
 
 #[test]

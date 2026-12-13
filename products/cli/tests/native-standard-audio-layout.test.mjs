@@ -3,28 +3,22 @@ import {test} from 'node:test';
 import {mkdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 import {inspectCompositionPackage} from '../../../packages/project-format/dist/index.js';
 import {standardAudioEntries} from '../../../packages/studio/dist/standard/audio-keys.js';
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
+import {testTone} from './synthetic-media.mjs';
 
 const rowOf=(layout,audio,index)=>layout?.clips.find(clip=>clip.key===standardAudioEntries(audio)[index].key)?.row;
-import {nativeFixture} from './native-harness.mjs';
 
 test('Standard audio rows save before GUI export while CLI packages only saved metadata',{timeout:180000},async t=>{
- const f=await nativeFixture(t,'standard-audio-layout'),directory=join(f.root,'project');
- await f.run('new',directory);await mkdir(join(directory,'assets'));
- const wave=Buffer.alloc(44+96000);wave.write('RIFF');wave.writeUInt32LE(wave.length-8,4);wave.write('WAVEfmt ',8);wave.writeUInt32LE(16,16);wave.writeUInt16LE(1,20);wave.writeUInt16LE(1,22);wave.writeUInt32LE(48000,24);wave.writeUInt32LE(96000,28);wave.writeUInt16LE(2,32);wave.writeUInt16LE(16,34);wave.write('data',36);wave.writeUInt32LE(96000,40);
- for(let at=44;at<wave.length;at+=2)wave.writeInt16LE(8192,at);
- await writeFile(join(directory,'assets/hit.wav'),wave);
- const config=JSON.parse(await readFile(join(directory,'mh.json'),'utf8'));
- config.duration=6;config.audio=[{src:'assets/hit.wav',start:0,duration:.5},{src:'assets/hit.wav',start:0,duration:.5},{src:'assets/hit.wav',start:3,duration:.5}];
- await writeFile(join(directory,'mh.json'),JSON.stringify(config));
- const scene=await readFile(join(directory,'src/scene.js'),'utf8');
- const session=await f.run('open',directory),run=(...args)=>f.run(...args,'--project',directory);
- const state=async()=>{const r=await fetch(`${session.sessionUrl}/api/state`);assert(r.ok);return r.json();};
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
+ const f=await nativeFixture(t,'standard-audio-layout');
+ const session=await f.standardProject('project',{
+  config:{duration:6,audio:[{src:'assets/hit.wav',start:0,duration:.5},{src:'assets/hit.wav',start:0,duration:.5},{src:'assets/hit.wav',start:3,duration:.5}]},
+  files:{'assets/hit.wav':testTone({seconds:1,sample:()=>8192})},
+ });
+ const directory=session.directory,scene=await readFile(join(directory,'src/scene.js'),'utf8');
+ const run=(...args)=>f.run(...args,'--project',directory),{state}=sessionApi(session);
+ const {browser,page,errors}=await openBrowserPage(t,{viewport:{width:1440,height:900},locale:'zh-CN'});
  const evidence=process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR?join(process.env.MH_NATIVE_TEST_DIAGNOSTICS_DIR,'standard-audio-layout'):fileURLToPath(new URL('../../../.tmp/native-tests/standard-audio-layout/',import.meta.url));await mkdir(evidence,{recursive:true});
  async function ready(page){try{await page.locator('main[data-preview-current="true"]').waitFor();const toggle=page.locator('.studio-timeline-toggle');if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();await page.locator('[data-audio-clip="2"]').waitFor();}catch(error){
   await page.screenshot({path:join(evidence,'failure.png')});await writeFile(join(evidence,'failure.json'),JSON.stringify({errors,host:await state().catch(error=>String(error)),dom:await page.locator('body').innerText(),frames:page.frames().map(frame=>frame.url()),stage:await page.locator('.standard-stage').innerHTML()},null,2));throw error;
