@@ -1,9 +1,20 @@
 // @vitest-environment jsdom
 import {afterEach, expect, it, vi} from 'vitest';
 import {createStandardViewport, type StandardState} from '../../../packages/core/src/standard/viewport.js';
+import {mountStandardHost as mountStandardExportHost} from '../node/standard/export.js';
 
 const state = {generation:'1',styles:[],document:{settings:{width:320,height:180,duration:4,fps:30}}} as unknown as StandardState;
-afterEach(()=>{document.body.replaceChildren();vi.useRealTimers();});
+afterEach(()=>{
+  window.dispatchEvent(new Event('pagehide'));
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  document.head.replaceChildren();
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  delete (window as unknown as Record<string,unknown>).__mhExportFrame;
+  delete (window as unknown as Record<string,unknown>).__mhExportAudio;
+  delete (window as unknown as Record<string,unknown>).__mhExportDispose;
+});
 it('lowers preview drawing density while retaining logical viewport dimensions and output overrides',async()=>{
  const container=document.createElement('div');document.body.append(container);
  const viewport=createStandardViewport(container,'http://localhost/session',state,undefined,false,.25);
@@ -82,4 +93,40 @@ it('retires a failed single scene before a later request creates its replacement
  const next=viewport.prepareFrame(2),replacement=container.querySelector('iframe')!;
  Object.assign(replacement.contentWindow!,{__mhStandard:{prepareFrame:async()=>{},dispose:async()=>{}}});replacement.dispatchEvent(new Event('load'));
  await expect(next).resolves.toBe(true);expect(container.querySelectorAll('iframe')).toHaveLength(1);expect(replacement.style.opacity).toBe('1');await viewport.dispose();
+});
+
+it('exports Standard projects with saved values and tolerates parameter key ordering differences',async()=>{
+ document.head.innerHTML='<meta name="mh-api" content="http://127.0.0.1:4000/api"><meta name="mh-base" content="http://127.0.0.1:4000/session"><meta name="mh-export" content="exp-1"><meta name="mh-runner" content="r1">';
+ document.body.innerHTML='<div id="root"></div>';
+ const builtConfig={version:3 as const,projectType:'standard' as const,runtimeVersion:1 as const,entry:'scene.js',width:320,height:180,duration:4,fps:30,parameters:{b:{kind:'number' as const,default:2,min:0},a:{kind:'text' as const,default:'hi'}}};
+ const snapshotConfig={version:3 as const,projectType:'standard' as const,runtimeVersion:1 as const,entry:'scene.js',width:320,height:180,duration:4,fps:30,parameters:{a:{default:'hi',kind:'text' as const},b:{min:0,default:2,kind:'number' as const}}};
+ const saved={a:'Exported',b:5};
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue({
+  ok:true,
+  json:async()=>({
+   buildId:'exp-b',generation:'g1',styles:[],sourceAssets:[],captureConcurrency:1,captureQueueDepth:1,
+   schema:snapshotConfig,
+   document:{revision:4,settings:snapshotConfig,audio:[],values:saved},
+   request:{format:'mp4',width:640,height:360,fps:30,start:0,duration:4,quality:'high'},
+  }),
+ }));
+ await mountStandardExportHost({config:builtConfig,buildId:'exp-b',audio:[]});
+ const render=(window as unknown as {__mhExportFrame:(time:number)=>Promise<Record<string,number>>}).__mhExportFrame;
+ const dispose=(window as unknown as {__mhExportDispose:()=>Promise<void>}).__mhExportDispose;
+ const mounted=new Promise<HTMLIFrameElement & {__mhInitialValues?:unknown}>(resolve=>{
+  const observer=new MutationObserver(()=>{
+   const frame=document.querySelector('iframe');
+   if(frame){observer.disconnect();resolve(frame);}
+  });
+  observer.observe(document.body,{childList:true,subtree:true});
+ });
+ const framePromise=render(1);
+ const iframe=await mounted;
+ expect(iframe.__mhInitialValues).toEqual(saved);
+ const prepare=vi.fn().mockResolvedValue(undefined);
+ Object.assign(iframe.contentWindow!,{__mhStandard:{prepareFrame:prepare,stopNativeVideo(){},dispose:async()=>{}}});
+ iframe.dispatchEvent(new Event('load'));
+ await framePromise;
+ expect(prepare).toHaveBeenLastCalledWith(1,false);
+ await dispose();
 });

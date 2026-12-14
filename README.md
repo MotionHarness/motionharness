@@ -167,7 +167,7 @@ MotionHarness has two sides. Standard gives AI room to explore a look with minim
 
 | Project type | What it's for | Stack and editing |
 | --- | --- | --- |
-| **Standard** (default) | Covers 90% of day-to-day creation and experimentation with minimal context | Use any frontend stack, including HTML, CSS, JavaScript, SVG, Canvas, WebGL, Three.js, and GSAP, with a small core contract. Preview, place markers by time and position, compare versions, and export in Studio |
+| **Standard** (default) | Covers 90% of day-to-day creation and experimentation with minimal context | Use any frontend stack, including HTML, CSS, JavaScript, SVG, Canvas, WebGL, Three.js, and GSAP, with a small core contract. Adjust [optional parameters and chart data](products/cli/skills/mh-author/standard/parameters.md), preview, place markers, compare versions, and export in Studio |
 | **Pro** | Polish the final 10% by hand and reuse templates on commercial projects | Use React and `@motionharness/sdk` to expose controls as needed. Edit layers, parameters, audio tracks, keyframes, and easing curves in Studio |
 
 ### Why start in Standard and use Pro as needed?

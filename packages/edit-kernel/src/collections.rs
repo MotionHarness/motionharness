@@ -116,12 +116,20 @@ pub fn reset(document: &mut Value, schema: &Value, request: &Value) -> Result<()
             string(&target["instanceId"])?,
             string(&target["parameter"])?,
         );
+        let component = string(&document["instances"][id]["componentId"])?.to_owned();
         let field = commands::field(document, schema, id, name)?.clone();
         document["instances"][id]["tracks"]
             .as_object_mut()
             .unwrap()
             .shift_remove(name);
         migration::initialize_field(document, schema, id, name)?;
+        crate::document::follow_default(
+            &mut document["instances"][id],
+            schema,
+            &component,
+            name,
+            false,
+        );
         if matches!(field["kind"].as_str(), Some("table" | "effects")) {
             for row in document["instances"][id]["values"][name]
                 .as_array_mut()
@@ -280,6 +288,7 @@ pub fn sequence(document: &mut Value, schema: &Value, request: &Value) -> Result
         }
         if let Some(mode) = &mode_parameter {
             document["instances"][&id]["values"][mode] = json!("override");
+            crate::document::unfollow_default(&mut document["instances"][&id], mode);
         }
         let scale = number(&document["instances"][&id]["values"][item_progress])?;
         let mut keys = samples
@@ -301,6 +310,7 @@ pub fn sequence(document: &mut Value, schema: &Value, request: &Value) -> Result
         for pair in keys.windows(2){if pair[0]["time"]==pair[1]["time"]&&pair[0]["value"]!=pair[1]["value"]{bail!("Sequence has different values at the same child content time; reset its time remap or sample a single occurrence");}}
         keys.dedup_by(|a,b|a["time"]==b["time"]);
         document["instances"][&id]["tracks"][item_progress] = json!({"keyframes":keys});
+        crate::document::unfollow_default(&mut document["instances"][&id], item_progress);
     }
     Ok(())
 }

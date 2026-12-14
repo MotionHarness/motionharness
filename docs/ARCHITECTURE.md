@@ -1,6 +1,8 @@
 # MotionHarness 架构说明
 
-当前默认入口是 **Standard**：普通浏览器场景接收绝对秒制时间，独立运行，不创建 Pro 实例树、参数 schema 或逐层求值。新配置明确保存 `projectType`，两种工程共用导出、VMG v2 与 checkpoint 存储，场景运行器按类型接入。作者入口见 [短版指南](../products/cli/skills/mh-author/SKILL.md)。
+当前默认入口是 **Standard**：普通浏览器场景接收绝对秒制时间，独立运行，可在 `mh.json` 的 `parameters` 中声明[场景参数](../products/cli/skills/mh-author/standard/parameters.md)，无需创建 Pro 实例树或逐层求值。新配置明确保存 `projectType`，两种工程共用导出、VMG v2 与 checkpoint 存储，场景运行器按类型接入。作者入口见 [短版指南](../products/cli/skills/mh-author/SKILL.md)。
+
+Standard 的 `document.json` 在场景级保存 `values`，Pro 在各实例保存 `values`。`followDefaults` 记录仍随声明更新的参数名。显式编辑取消跟随，重置让支持跟随的参数重新采用默认值。旧 Pro 实例缺少跟随记录时保留原值。
 
 Standard Studio 的主监视器通过本地独立站点的预览宿主页加载场景，界面与预览使用 `MessageChannel` 交换目标时间和实际显示回执。预览端独自拥有串行、合并最新目标的帧调度，不对拖动预览另设帧率限制。请求版本阻止旧目标覆盖新的准确目标。宿主页内部沿用同源场景双缓冲；公共 `createStandardViewport`、作者接口和正式导出路径保持原有语义。
 

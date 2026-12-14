@@ -27,6 +27,7 @@ mh unpack motion.vmg ../another-motion
 命令默认使用当前目录；跨工程传 `--project <directory>`。`new` 默认创建 Standard，
 直接编辑 `src/scene.js` 和 `mh.json`。`new --type pro` 创建独立 Pro 工程并默认安装依赖，
 `--no-install` 可跳过这次安装，`--sdk <version-or-path>` 指定 Pro SDK；
+Standard 可在 `mh.json` 声明[场景参数](skills/mh-author/standard/parameters.md)，用 `mh inspect --view parameters` 查看当前值，`mh param set speed --value 1.5` 保存修改。
 Pro 保存参数使用 `mh param set <instance> opacity --value 0.5` 等编辑命令。
 运行需要 Node.js 22.15+，预览和导出使用 Chrome 或 Chromium；找不到时回退到 Microsoft Edge（Windows 上尚未实机验收）。只有工程需要安装依赖时才需要 pnpm 10 或更新版本。
 普通工程操作按需启动 daemon、建立或复用 session，不要求先 open。
@@ -148,9 +149,9 @@ Windows 重试命令使用 PowerShell，只等待本次原生命令退出并保�
 `mh-<uid>`（Windows 为 `%TEMP%\mh`）目录并在 stderr 说明；设置、凭据和遥测选择不会迁移。
 
 `mh skill --list` 列出技术指南及按主题读取的命令。`--reference` 使用规范名称，
-如 `pro`、`materials`、`audio`、`rendering`；旧名称和文件路径会报错并提示正确入口。
+如 `pro`、`materials`、`audio`、`rendering`、`parameters`；旧名称和文件路径会报错并提示正确入口。
 以下 `authoring`、`editing`、`time-remapping` 和 SDK 符号示例适用于 Pro，请在 Pro 工程目录执行；
-Standard 直接读取默认指南及 `materials`、`audio`、`rendering` 参考。
+Standard 直接读取默认指南及 `materials`、`audio`、`rendering`、`parameters` 参考。
 例如 `mh skill --reference authoring --section "SVG path trim and endpoint binding"`
 只读取一个小节。`mh skill --symbol TrimPath`、
 `mh skill --symbol field.table` 查询工程实际安装的

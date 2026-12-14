@@ -167,7 +167,7 @@ MotionHarness 拥有一体两面的架构设计：Standard 负责用最短上下
 
 | 工程类型 | 核心定位 | 技术栈与编辑方式 |
 | --- | --- | --- |
-| **Standard**（默认） | 覆盖 90% 的日常创作与创意探索，最小化上下文开销 | 任意前端技术栈（HTML/CSS/JS、SVG、Canvas、WebGL、Three.js、GSAP 等），仅遵循极简核心契约；在 Studio 预览、时空标注、版本对比与导出 |
+| **Standard**（默认） | 覆盖 90% 的日常创作与创意探索，最小化上下文开销 | 任意前端技术栈（HTML/CSS/JS、SVG、Canvas、WebGL、Three.js、GSAP 等），仅遵循极简核心契约；在 Studio 调整[可选参数和图表数据](products/cli/skills/mh-author/standard/parameters.md)、预览、标注、对比版本和导出 |
 | **Pro** | 解决最后 10% 的精细手调，以及商业项目模板复用 | 基于 React 与 `@motionharness/sdk` 按需开放编辑控件；在 Studio 手调图层、参数、音轨、关键帧和缓动曲线 |
 
 ### 为什么推荐「先 Standard，再按需进 Pro」？

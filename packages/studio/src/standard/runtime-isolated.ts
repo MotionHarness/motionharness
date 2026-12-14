@@ -47,7 +47,7 @@ function bufferedPreview(container: HTMLElement, size: {width: number; height: n
   const buffers: {preview: StandardPreview; requests: number}[] = [];
   type Target = Parameters<StandardPreview['setTarget']>[0];
   let front = -1, disposed = false, target: Target | undefined;
-  let active: {back: number; request: number} | undefined;
+  let active: {back: number; request: number; target: Target} | undefined;
   const send = () => {
     if (disposed || active || !target) return;
     const back = front === 0 ? 1 : 0;
@@ -56,11 +56,12 @@ function bufferedPreview(container: HTMLElement, size: {width: number; height: n
       const preview = create(element, {
         presented(frame) {
           if (disposed || active?.back !== back || frame.id !== active.request) return;
+          const settled = active;
           active = undefined;
           if (target && frame.epoch === target.epoch && frame.revision === target.revision) {
             for (const [index, entry] of buffers.entries()) entry.preview.element.style.opacity = index === back ? '1' : '0';
             front = back;
-            if (frame.time === target.time) target = undefined;
+            if (target === settled.target) target = undefined;
             callbacks.presented(frame);
           }
           send();
@@ -70,8 +71,9 @@ function bufferedPreview(container: HTMLElement, size: {width: number; height: n
       Object.assign(preview.element.style, {position: 'absolute', left: '0', top: '0', opacity: '0'});
       buffers[back] = buffer = {preview, requests: 0};
     }
-    active = {back, request: ++buffer.requests};
-    buffer.preview.setTarget(target);
+    const next = target;
+    active = {back, request: ++buffer.requests, target: next};
+    buffer.preview.setTarget(next);
   };
   return {
     element,

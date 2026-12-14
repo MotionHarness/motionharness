@@ -1,10 +1,12 @@
-import type { StandardSceneFactory, StandardScene } from '@motionharness/sdk/standard';
+import type { StandardSceneFactory, StandardScene, StandardValues } from '@motionharness/sdk/standard';
 import { createStandardMedia } from './media.js';
 import type { StandardConfig } from '@motionharness/project-format';
-export interface SceneOptions { config: StandardConfig; buildId: string; createScene: StandardSceneFactory }
+import { defaultStandardValues, snapshotStandardValues } from './values.js';
+export interface SceneOptions<V = StandardValues> { config: StandardConfig; buildId: string; createScene: StandardSceneFactory<V>; values?: StandardValues }
 
-export async function mountScene(options: SceneOptions, root: HTMLElement, pixelRatio = devicePixelRatio) {
+export async function mountScene<V = StandardValues>(options: SceneOptions<V>, root: HTMLElement, pixelRatio = devicePixelRatio, initialValues?: StandardValues) {
   if (typeof options.createScene !== 'function') throw new Error('Standard entry must export a default scene factory');
+  let queuedValues = snapshotStandardValues(initialValues ?? options.values ?? defaultStandardValues(options.config));
   const attribute = 'data-mh-scene-root', previous = root.getAttribute(attribute);
   const id = crypto.getRandomValues(new Uint32Array(4)).join('-'), style = root.ownerDocument.createElement('style');
   root.setAttribute(attribute, id);
@@ -20,16 +22,20 @@ export async function mountScene(options: SceneOptions, root: HTMLElement, pixel
     nativeVideo = undefined;
     media.stopNativeVideo();
   };
-  let scene: StandardScene;
-  try { scene = await options.createScene({ root, width: options.config.width, height: options.config.height, pixelRatio, media }); }
+  let scene: StandardScene<V>;
+  try { scene = await options.createScene({ root, width: options.config.width, height: options.config.height, pixelRatio, media, values: queuedValues as Readonly<V> }); }
   catch (error) { cancellation.abort(); releaseStyle(); throw await sceneError(error, 'Scene setup'); }
   if (!scene || typeof scene.prepareFrame !== 'function' || typeof scene.dispose !== 'function') { cancellation.abort(); releaseStyle(); throw new Error('Standard scene must return prepareFrame(time) and dispose()'); }
   let disposed = false, work: Promise<void> = Promise.resolve();
   const adopted = new WeakSet<Animation>();
   return {
     stopNativeVideo,
-    prepareFrame(time: number, playNativeVideo = false) {
+    prepareFrame(time: number, playNativeVideo = false, values?: StandardValues) {
       if (!Number.isFinite(time) || time < 0 || time > options.config.duration) return Promise.reject(new Error('Invalid project time'));
+      let frameValues: StandardValues;
+      try { frameValues = values === undefined ? queuedValues : snapshotStandardValues(values); }
+      catch (error) { return Promise.reject(error instanceof Error ? error : new Error(String(error))); }
+      queuedValues = frameValues;
       if (!playNativeVideo) stopNativeVideo();
       const frame = playNativeVideo ? (nativeVideo ??= new AbortController()) : undefined;
       const next = work.then(async () => {
@@ -37,7 +43,7 @@ export async function mountScene(options: SceneOptions, root: HTMLElement, pixel
         if (frame?.signal.aborted) return;
         nativeFrame = frame && {time, signal: frame.signal};
         pinBrowserAnimations(root.ownerDocument, time, adopted, true);
-        try { await scene.prepareFrame(time); }
+        try { await scene.prepareFrame(time, frameValues as Readonly<V>); }
         catch (error) { if (frame?.signal.aborted) return; throw await sceneError(error, `prepareFrame(${time})`); }
         finally { nativeFrame = undefined; }
         if (frame?.signal.aborted) return;

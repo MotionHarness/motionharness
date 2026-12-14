@@ -89,6 +89,7 @@ export async function auditRelease(root, { forbiddenPaths = [], firstPartyForbid
     'skills/mh-author/standard/materials.md',
     'skills/mh-author/standard/audio.md',
     'skills/mh-author/standard/rendering.md',
+    'skills/mh-author/standard/parameters.md',
     'skills/mh-author/hub.md',
     'skills/mh-author/pro/references/authoring.md',
     'skills/mh-author/pro/references/editing.md',

@@ -1067,7 +1067,7 @@ pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Opti
                         r#"<!doctype html><html><head><meta charset="utf-8">{studio_links}<style>html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}}</style></head><body><div id="root"></div><script type="module" src="runtime.js"></script></body></html>"#
                     ),
                 )?;
-                json!({
+                let mut fields = json!({
                     "projectType": project_type,
                     "config": config,
                     "settings": {
@@ -1076,13 +1076,24 @@ pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Opti
                         "duration": config["duration"],
                         "fps": config["fps"],
                     },
-                })
+                });
+                if config["parameters"].as_object().is_some_and(|p| !p.is_empty()) {
+                    let path = project_root.join("document.json");
+                    let doc = if path.is_file() {
+                        let saved = crate::host::files::json(&path)?;
+                        crate::host::domain::migration::open_saved(saved, &config)?
+                    } else {
+                        crate::host::domain::standard::create(&config)?
+                    };
+                    fields["document"] = json!({"values":doc["values"],"followDefaults":doc.get("followDefaults").cloned().unwrap_or(json!([]))});
+                }
+                fields
             }
             "pro" => {
                 let schema = discover_hub_pro_schema(&compiled_root, &browser_scratch, &cancel).await?;
                 let doc_path = project_root.join("document.json");
                 let document = if doc_path.is_file() {
-                    crate::host::files::json(&doc_path)?
+                    crate::host::domain::migration::open_saved(crate::host::files::json(&doc_path)?, &schema)?
                 } else {
                     crate::host::domain::document::create(&schema, &json!({}))?
                 };

@@ -21,7 +21,7 @@ test('Standard CLI exposes relevant arguments and current results without Pro st
   assert.equal(completion.cliRequestSchema.properties.operation.const, 'complete');
   assert(completion.cliRequestSchema.properties.completions.items.required.includes('requestVersion'));
   assert.equal(completion.requestSchema, undefined);
-  const proOnly = await f.run('describe', 'param set', ...args);
+  const proOnly = await f.run('describe', 'keyframe set', ...args);
   assert.equal(proOnly.available, false); assert.match(proOnly.reason, /requires Pro/);
   assert.equal(proOnly.requestSchema, undefined);
   assert.equal((await f.run('daemon', 'status')).running, false, 'offline descriptions do not start a session');

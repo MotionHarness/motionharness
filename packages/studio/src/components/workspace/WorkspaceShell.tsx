@@ -56,7 +56,7 @@ export const defaultWorkspaceLayout: WorkspaceLayout = {
   railExpanded: false,
 };
 const tabs: Record<StudioProjectType, readonly (readonly [DockTab, string, string, string, string])[]> = {
-  standard: [["notes", "修改单", "Notes", "NOTES", "修改单"], ["history", "版本", "History", "FILES", "工程与历史"]],
+  standard: [["notes", "修改单", "Notes", "NOTES", "修改单"], ["properties", "参数", "Parameters", "PARAMS", "参数"], ["history", "版本", "History", "FILES", "工程与历史"]],
   pro: [["notes", "修改单", "Notes", "NOTES", "修改单"], ["global", "全局调整", "Global", "GLOBAL", "全局调整"], ["controls", "自定义控件", "Controls", "CONTROLS", "自定义控件"], ["properties", "属性", "Props", "PROP", "属性"], ["camera", "摄像机", "Camera", "CAM", "摄像机"], ["history", "版本", "History", "FILES", "工程与历史"]],
 };
 export function WorkspaceShell({
@@ -108,6 +108,7 @@ export function WorkspaceShell({
   onThemeChange,
   onCanvasSize,
   quickControls,
+  parameters,
   standardPanel: _standardPanel,
   standardTimeline,
   onToolChange,
@@ -117,6 +118,7 @@ export function WorkspaceShell({
   ...metadata
 }: HTMLAttributes<HTMLElement> & {
   quickControls?: ReactNode;
+  parameters?: ReactNode;
   standardPanel?: ReactNode;
   standardTimeline?: ReactNode;
   proNavigation?: object;
@@ -230,11 +232,12 @@ export function WorkspaceShell({
     target:assetTarget,open(name?:string){setActiveTool('assets');setAssetTarget({name});},
   }:undefined;
   const mode = projectType;
-  const shown = tabs[projectType].filter(([id]) => (id !== "controls" || quickControls) && (id !== "notes" || notes !== undefined) && (!review || id === "notes"))
+  const hasParameters = standard && Boolean(parameters);
+  const shown = tabs[projectType].filter(([id]) => (id !== "controls" || quickControls) && (id !== "properties" || !standard || hasParameters) && (id !== "notes" || notes !== undefined) && (!review || id === "notes"))
     .map(entry => features.comments && entry[0] === "notes" ? ["notes", "评论", "Comments", "COMMENTS", "评论"] as const : entry);
   const available = shown.map(([id]) => id);
   const activeTab = available.includes(tab) ? tab : available[0];
-  useEffect(()=>{if(!available.includes(tab))setTab(available[0]);},[projectType,tab,Boolean(quickControls),notes!==undefined]);
+  useEffect(()=>{if(!available.includes(tab))setTab(available[0]);},[projectType,tab,Boolean(quickControls),hasParameters,notes!==undefined]);
   const [compactSettings, setCompactSettings] = useState(false);
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
   const fullscreen = useMemo(() => ({
@@ -371,7 +374,7 @@ export function WorkspaceShell({
       {timelineOpen ? <PanelBottomClose /> : <PanelBottomOpen />}
     </Button>
   );
-  const currentPanel = { properties: inspector, controls: quickControls, notes, global: settings, history, camera }[activeTab];
+  const currentPanel = { properties: standard ? parameters : inspector, controls: quickControls, notes, global: settings, history, camera }[activeTab];
   return (
     <div style={{width:'100%',height:'100%',minWidth:0,minHeight:0,containerType:'size',containerName:'studio-workspace'}}>
     <PreviewFullscreen.Provider value={splitting ? null : fullscreen}>
@@ -456,8 +459,8 @@ export function WorkspaceShell({
         </section>
         {(!dockOpen || compactDock) && <StudioChrome className="studio-dock-handle-slot" data-open={dockOpen || undefined}>
           <button type="button" className="studio-dock-handle" data-quick-start-anchor="notes-handle" data-mh-ui-backdrop="" data-telemetry-id="dock.handle" aria-controls={dockId} aria-expanded={dockOpen}
-            aria-label={text(dockOpen ? (standard ? "收起修改单" : "收起侧栏") : (standard ? "展开修改单" : "展开侧栏"))}
-            title={text(dockOpen ? (standard ? "收起修改单" : "收起侧栏") : (standard ? "展开修改单" : "展开侧栏"))} onClick={toggleDock}>
+            aria-label={text(dockOpen ? (standard && !hasParameters ? "收起修改单" : "收起侧栏") : (standard && !hasParameters ? "展开修改单" : "展开侧栏"))}
+            title={text(dockOpen ? (standard && !hasParameters ? "收起修改单" : "收起侧栏") : (standard && !hasParameters ? "展开修改单" : "展开侧栏"))} onClick={toggleDock}>
             <i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
             {standard && !dockOpen && notesBadge !== undefined && notesBadge !== null && <b aria-hidden="true">{notesBadge}</b>}
           </button>
@@ -465,15 +468,15 @@ export function WorkspaceShell({
         <StudioChrome id={dockId} className="studio-right-dock" data-mh-ui-backdrop={compactDock?undefined:''} data-telemetry-region="inspector" data-tab={activeTab}>
           <nav aria-label={text("设置面板")} className="studio-dock-tabs">
             {shown.map(([id, label, english, tag, chineseTag]) => (
-              <button data-telemetry-id={`dock.${id}`}
+              <button data-telemetry-id={standard && id === "properties" ? "dock.parameters" : `dock.${id}`}
                 key={id}
                 type="button"
                 data-quick-start-anchor={id === "notes" ? "notes-tab" : undefined}
-                data-keyframe-interaction={(id === "properties" || id === "camera") ? "" : undefined}
+                data-keyframe-interaction={!standard && (id === "properties" || id === "camera") ? "" : undefined}
                 disabled={id === "camera" && !camera || id === "controls" && !quickControls}
                 hidden={id === "controls" && !quickControls}
                 aria-pressed={activeTab === id}
-                title={text(label)}
+                title={locale === "en" ? english : text(label)}
                 onClick={() => chooseTab(id)}
               >
                 <span>{locale==="en"?english:text(label)}</span>
@@ -532,7 +535,7 @@ export function WorkspaceShell({
       </div>
       {standard && <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
         <CornerFrame asChild tone="neutral" surface><DialogContent className="studio-project-info-dialog">
-          <DialogHeading title={text("工程信息")} description={text("Standard 的画面、尺寸、时长和声音由工程源码决定，请让 Agent 修改源码来调整。")}/>
+          <DialogHeading title={text("工程信息")} description={text(hasParameters ? "Standard 可在参数面板调整已开放的内容。其他画面改动可交给 Agent。" : "Standard 的画面、尺寸、时长和声音由工程源码决定，请让 Agent 修改源码来调整。")}/>
           {settings}
         </DialogContent></CornerFrame>
       </Dialog>}

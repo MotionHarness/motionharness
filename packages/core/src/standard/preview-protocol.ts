@@ -1,4 +1,5 @@
-import type { StandardAudioTrack } from '@motionharness/sdk/standard';
+import type { StandardAudioTrack, StandardValues } from '@motionharness/sdk/standard';
+import { isValidStandardValues } from './values.js';
 
 export interface PreviewTarget {
   id: number;
@@ -6,10 +7,19 @@ export interface PreviewTarget {
   revision: number;
   time: number;
   nativeVideoPlaying?: boolean;
+  values?: StandardValues;
 }
-export interface PreviewReceipt extends PreviewTarget {
+export interface PreviewReceipt {
+  id: number;
+  epoch: number;
+  revision: number;
+  time: number;
+  nativeVideoPlaying?: boolean;
   buildId: string;
   generation: string;
+}
+export interface WirePreviewTarget extends PreviewReceipt {
+  values?: StandardValues;
 }
 export type PreviewReply =
   | { type: 'frame'; frame: PreviewReceipt; presented: boolean }
@@ -23,7 +33,20 @@ export function validPreviewTarget(value: unknown): value is PreviewTarget {
     && Number.isSafeInteger(target.epoch) && target.epoch >= 0
     && Number.isSafeInteger(target.revision) && target.revision >= 0
     && Number.isFinite(target.time) && target.time >= 0
-    && (target.nativeVideoPlaying === undefined || typeof target.nativeVideoPlaying === 'boolean');
+    && (target.nativeVideoPlaying === undefined || typeof target.nativeVideoPlaying === 'boolean')
+    && (target.values === undefined || isValidStandardValues(target.values));
+}
+
+export function previewReceipt(target: WirePreviewTarget): PreviewReceipt {
+  return {
+    id: target.id,
+    epoch: target.epoch,
+    revision: target.revision,
+    time: target.time,
+    buildId: target.buildId,
+    generation: target.generation,
+    ...(typeof target.nativeVideoPlaying === 'boolean' ? { nativeVideoPlaying: target.nativeVideoPlaying } : {}),
+  };
 }
 
 export function readPreviewReply(value: unknown): PreviewReply | undefined {

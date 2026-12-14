@@ -83,6 +83,7 @@ pub(crate) fn instantiate_list_item(
     let component = string(&field["componentId"])?;
     let mut created =
         document::create_component(schema, Some(&document["settings"]), component, initial)?;
+    document::preserve_legacy_defaults(document, &mut created)?;
     let root = string(&created["rootInstanceId"])?.to_owned();
     created["instances"][&root]["timing"] =
         field.get("timing").cloned().unwrap_or(json!({"start":0}));
@@ -281,6 +282,7 @@ pub fn apply_with_marker_policy(document: &Value, schema: &Value, operation: &st
                     );
                 } else {
                     next["instances"][id]["values"][name] = request["value"].clone();
+                    document::unfollow_default(&mut next["instances"][id], name);
                     if field["kind"] == "asset" {
                         crate::audio::reset_source_track(
                             &mut next["instances"][id], schema, name, &instance["values"][name],
@@ -329,6 +331,7 @@ pub fn apply_with_marker_policy(document: &Value, schema: &Value, operation: &st
                 if next["instances"][id]["tracks"].get(name).is_none() {
                     next["instances"][id]["tracks"][name] = json!({"keyframes":[]});
                 }
+                document::unfollow_default(&mut next["instances"][id], name);
                 if next["instances"][id]["drivers"].get(name).is_some() {
                     next["instances"][id]["drivers"][name] = json!("keyframes");
                 }

@@ -19,6 +19,14 @@ describe('published template runtime', () => {
     expect(readTemplateRuntime(input, {sourceSha256, toolchainDigest: input.toolchainDigest})).toEqual(input);
   });
 
+  it('keeps saved Standard values separate from defaults', () => {
+    const input = fixture();
+    const config = {...input.config, parameters: {speed: {kind: 'number', default: 1}}};
+    const document = {values: {speed: 2}, followDefaults: []};
+    expect(readTemplateRuntime({...input, config, document})).toMatchObject({config, document});
+    expect(() => readTemplateRuntime({...input, config, document: {values: {stale: 2}}})).toThrow('snapshot');
+  });
+
   it('rejects missing entries, conflicting names, wrong MIME and provenance', () => {
     const missing = fixture(); missing.files.pop();
     expect(() => readTemplateRuntime(missing)).toThrow();

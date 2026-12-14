@@ -51,7 +51,13 @@ export default function ({ root, width, height, pixelRatio }) {
 the same frame. Use functions of time or seekable animation libraries. Return a
 Promise for unfinished drawing; MotionHarness waits. Use `pixelRatio` for Canvas/WebGL buffers
 and logical `width`/`height` for layout. Keep the scene mounted and release resources
-in `dispose`. Standard needs no MotionHarness layers or parameters.
+in `dispose`. No layers required.
+
+Optionally expose a few likely edits (titles, colors, chart data) in `mh.json`.
+For `"parameters":{"title":{"kind":"text","default":"Hello"}}`, read `values.title`
+in `prepareFrame(time, values)`. Other kinds include `number`, `color`, `boolean`,
+`select`, `table`. Untouched values follow defaults. For options, tables or saved
+edits read `mh skill --reference parameters`.
 
 Use project-local asset URLs, such as `new URL('../assets/logo.svg', import.meta.url).href`.
 MotionHarness waits for DOM images and fonts; await custom texture uploads. System fonts work

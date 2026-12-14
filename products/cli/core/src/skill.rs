@@ -13,6 +13,7 @@ pub enum Reference {
     Materials,
     Audio,
     Rendering,
+    Parameters,
     #[value(hide = true)]
     Davinci,
     #[value(hide = true)]
@@ -25,10 +26,10 @@ pub enum Reference {
 
 impl Reference {
     fn name(self) -> &'static str {
-        match self { Self::Pro => "pro", Self::Authoring => "authoring", Self::Editing => "editing", Self::Materials => "materials", Self::Audio => "audio", Self::Rendering => "rendering", Self::Davinci => "davinci", Self::TimeRemapping => "time-remapping", Self::Conversion => "conversion", Self::Hub => "hub" }
+        match self { Self::Pro => "pro", Self::Authoring => "authoring", Self::Editing => "editing", Self::Materials => "materials", Self::Audio => "audio", Self::Rendering => "rendering", Self::Parameters => "parameters", Self::Davinci => "davinci", Self::TimeRemapping => "time-remapping", Self::Conversion => "conversion", Self::Hub => "hub" }
     }
     fn file(self) -> &'static str {
-        match self { Self::Pro => "guide.md", Self::Authoring => "references/authoring.md", Self::Editing => "references/editing.md", Self::Materials => "references/materials.md", Self::Audio => "references/audio.md", Self::Rendering => "references/rendering.md", Self::Davinci => "references/davinci.md", Self::TimeRemapping => "references/time-remapping.md", Self::Conversion => "conversion.md", Self::Hub => "hub.md" }
+        match self { Self::Pro => "guide.md", Self::Authoring => "references/authoring.md", Self::Editing => "references/editing.md", Self::Materials => "references/materials.md", Self::Audio => "references/audio.md", Self::Rendering => "references/rendering.md", Self::Parameters => "references/editing.md", Self::Davinci => "references/davinci.md", Self::TimeRemapping => "references/time-remapping.md", Self::Conversion => "conversion.md", Self::Hub => "hub.md" }
     }
 }
 
@@ -153,7 +154,7 @@ pub fn read(project: &Path, name: Option<&str>, reference: Option<Reference>, se
     let root = skills_root.join("mh-author");
     let (kind, diagnostic) = crate::host::capabilities::discovery_project_type(project);
     let pro = kind == "pro";
-    let topics = [Reference::Materials, Reference::Audio, Reference::Rendering];
+    let topics = [Reference::Materials, Reference::Audio, Reference::Rendering, Reference::Parameters];
     let references = topics.iter().map(|reference| reference.name()).collect::<Vec<_>>();
     let relative = match reference {
         Some(Reference::Pro) => "pro/guide.md".to_owned(),

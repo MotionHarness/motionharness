@@ -21,8 +21,25 @@
  .studio-component-editor[data-placement="standard"] .studio-asset-picker-controls>small{grid-column:1/-1}
 
  .studio-component-editor[data-placement="standard"] .studio-numeric-editor>input[type="range"]{margin:8px 0;height:5px}
+ .studio-standard-parameters{display:grid;gap:12px;min-width:0;container-type:inline-size;container-name:standard-parameters}
+ .studio-standard-parameters-fieldset{margin:0;padding:0;border:0;min-width:0;display:grid;gap:12px}
+ .studio-standard-parameter-card{min-width:0;padding:0 12px}
+ .studio-standard-parameter-fields{display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
+ .studio-standard-parameter-fields>.studio-parameter-field:last-child,
+ .studio-standard-parameter-fields>.studio-standard-table-field:last-child{border-bottom:0}
+ .studio-standard-table-field{position:relative;min-width:0;border-bottom:1px solid color-mix(in srgb,var(--studio-border) 60%,transparent)}
+ .studio-standard-table-field>.studio-table-editor>header{padding-inline-end:30px}
+ .studio-standard-table-reset{position:absolute;top:8px;inset-inline-end:0;width:24px;height:24px;color:var(--studio-muted)}
+ .studio-standard-parameters .studio-numeric-editor>input[type="range"]{margin:8px 0;height:5px}
+ @container standard-parameters (min-width:520px){
+  .studio-standard-parameter-fields{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+  .studio-standard-parameter-fields>.studio-standard-table-field{grid-column:1/-1}
+ }
 }
 
 @scope ([data-studio-shell][data-mode="standard"]) to ([data-mh-scene]){
  .studio-timeline-body{display:none}
+}
+@scope ([data-studio-shell][data-mode="standard"][data-compact="true"]) to ([data-mh-scene]){
+ .studio-standard-parameters .studio-table-scroll{max-height:220px}
 }

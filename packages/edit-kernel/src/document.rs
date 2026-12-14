@@ -3,6 +3,101 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
+pub(crate) fn preserve_legacy_defaults(document: &Value, subtree: &mut Value) -> Result<()> {
+    let root = string(&document["rootInstanceId"])?;
+    if document["instances"][root].get("followDefaults").is_none() {
+        for child in subtree["instances"].as_object_mut().unwrap().values_mut() {
+            child.as_object_mut().unwrap().shift_remove("followDefaults");
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn is_follow_eligible_field(schema: &Value, component: &str, name: &str) -> bool {
+    if schema["cameraComponentId"].as_str() == Some(component)
+        || component == crate::audio::COMPONENT
+        || component == crate::elements::TEXT
+    {
+        return false;
+    }
+    let Some(contract) = schema["components"].get(component) else {
+        return false;
+    };
+    let Some(field) = contract["parameters"].get(name) else {
+        return false;
+    };
+    if !matches!(
+        field["kind"].as_str(),
+        Some("text" | "number" | "color" | "boolean" | "select")
+    ) {
+        return false;
+    }
+    if field.get("default").is_none_or(Value::is_null) {
+        return false;
+    }
+    if field.get("defaultAnimation").is_some_and(|value| !value.is_null()) {
+        return false;
+    }
+    if field.get("basicProperty").is_some_and(|value| !value.is_null()) {
+        return false;
+    }
+    if field["technical"] == true {
+        return false;
+    }
+    if contract["outputs"]
+        .as_object()
+        .is_some_and(|outputs| outputs.values().any(|output| output["parameter"] == name))
+    {
+        return false;
+    }
+    if ["audio", "video"].iter().any(|section| {
+        contract
+            .get(*section)
+            .and_then(Value::as_object)
+            .is_some_and(|binding| binding.values().any(|target| target == name))
+    }) {
+        return false;
+    }
+    true
+}
+
+pub(crate) fn unfollow_default(instance: &mut Value, name: &str) {
+    if let Some(follow) = instance
+        .get_mut("followDefaults")
+        .and_then(Value::as_array_mut)
+    {
+        follow.retain(|item| item.as_str() != Some(name));
+    }
+}
+
+pub(crate) fn follow_default(
+    instance: &mut Value,
+    schema: &Value,
+    component: &str,
+    name: &str,
+    create_if_missing: bool,
+) {
+    if !create_if_missing && instance.get("followDefaults").is_none() {
+        return;
+    }
+    if !is_follow_eligible_field(schema, component, name)
+        || instance["tracks"].get(name).is_some()
+        || instance["drivers"].get(name).is_some()
+    {
+        unfollow_default(instance, name);
+        return;
+    }
+    if let Some(fields) = schema["components"][component]["parameters"].as_object() {
+        link_default(instance, fields, name);
+    }
+}
+
+pub(crate) fn link_default(item: &mut Value, fields: &Map<String, Value>, name: &str) {
+    let mut linked: HashSet<_> = item["followDefaults"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    linked.insert(name);
+    item["followDefaults"] = Value::Array(fields.keys().filter(|key| linked.contains(key.as_str())).map(|key| json!(key)).collect());
+}
+
 pub fn computed(instance: &Value, schema: &Value, parameter: &str) -> bool {
     instance["componentId"]
         .as_str()
@@ -124,11 +219,15 @@ pub(crate) fn create_component(
     if let Some(settings) = settings {
         sub["settings"] = settings.clone();
     }
-    create(&sub, initial)
+    create_pro(&sub, initial, false)
 }
 
 pub fn create(schema: &Value, initial: &Value) -> Result<Value> {
     if crate::standard::is_standard(schema) { return crate::standard::create(schema); }
+    create_pro(schema, initial, true)
+}
+
+fn create_pro(schema: &Value, initial: &Value, project_root: bool) -> Result<Value> {
     fn instantiate(
         schema: &Value,
         component: &str,
@@ -151,6 +250,8 @@ pub fn create(schema: &Value, initial: &Value) -> Result<Value> {
         );
         let mut fields = Map::new();
         let mut tracks = Map::new();
+        let mut has_eligible_follow = false;
+        let mut followed = Vec::new();
         for (name, field) in object(&contract["parameters"])? {
             let value = match field["kind"].as_str() {
                 Some("component") => {
@@ -197,11 +298,20 @@ pub fn create(schema: &Value, initial: &Value) -> Result<Value> {
                 track["keyframes"] = json!(frames);
                 tracks.insert(name.clone(), track);
             }
+            if is_follow_eligible_field(schema, component, name) {
+                has_eligible_follow = true;
+                if initial.get(name).is_none() && tracks.get(name).is_none() {
+                    followed.push(Value::String(name.clone()));
+                }
+            }
             fields.insert(name.clone(), value);
         }
         let instance = instances.get_mut(&id_text).unwrap();
         instance["values"] = Value::Object(fields);
         instance["tracks"] = Value::Object(tracks);
+        if has_eligible_follow {
+            instance["followDefaults"] = Value::Array(followed);
+        }
         ancestors.remove(component);
         Ok(id)
     }
@@ -214,6 +324,10 @@ pub fn create(schema: &Value, initial: &Value) -> Result<Value> {
         &mut instances,
         &mut HashSet::new(),
     )?;
+    if project_root {
+        instances.get_mut(string(&root)?).unwrap().as_object_mut().unwrap()
+            .entry("followDefaults").or_insert_with(|| json!([]));
+    }
     let version=if instances.values().any(|instance|schema["components"][instance["componentId"].as_str().unwrap()]["audio"].is_object()){2}else{1};
     let mut document = json!({"version":version,"compositionId":schema["id"],"revision":0,"rootInstanceId":root,"settings":schema["settings"],"instances":instances});
     validate(&document, schema)?;
@@ -437,6 +551,23 @@ pub fn validate(document: &Value, schema: &Value) -> Result<()> {
                         || key["value"]["aspectLocked"] != instance["values"][name]["aspectLocked"])
                 {
                     bail!("Geometry tracks must share base units and aspect lock; use the geometry operation to convert all keys");
+                }
+            }
+        }
+        if let Some(follow) = instance.get("followDefaults") {
+            let items = follow
+                .as_array()
+                .with_context(|| format!("Invalid followDefaults: {id}"))?;
+            let mut seen = HashSet::new();
+            for item in items {
+                let name = string(item)
+                    .with_context(|| format!("Invalid followDefaults entry: {id}"))?;
+                if !seen.insert(name)
+                    || !is_follow_eligible_field(schema, expected, name)
+                    || instance["tracks"].get(name).is_some()
+                    || instance["drivers"].get(name).is_some()
+                {
+                    bail!("Invalid followDefaults parameter: {id}.{name}");
                 }
             }
         }

@@ -38,7 +38,7 @@ function StandardScene({ source: { runtime, state }, time, epoch, presented, fai
     };
   }, [runtime, state, doubleBuffered]);
   useLayoutEffect(() => {
-    preview.current?.setTarget({ time, epoch, revision: state.document.revision });
+    preview.current?.setTarget({ time, epoch, revision: state.document.revision, ...(state.document.values && {values: state.document.values}) });
   }, [time, epoch, state, runtime, doubleBuffered]);
   return <div ref={element} style={{ width: '100%', height: '100%' }}/>;
 }

@@ -75,6 +75,7 @@ pub fn execute(input: &Value) -> Result<Value> {
     let document = &input["document"];
     match string(&input["operation"])? {
         "create" => document::create(schema, &input["initial"]),
+        "openSaved" => crate::migration::open_saved(document.clone(), schema),
         "validate" => {
             document::validate(document, schema)?;
             Ok(Value::Null)

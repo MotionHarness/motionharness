@@ -599,13 +599,7 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
             }
             input
         },
-        "edit" => {
-            let mut input = json!({"instanceId":argument(args,0)?,"parameter":argument(args,1)?,"value":serde_json::from_str::<Value>(argument(args,2)?)?});
-            if let Some(time) = args.get(3) {
-                input["time"] = json!(numeric(time)?);
-            }
-            input
-        }
+        "edit" => edit_input(&state, argument(args, 0)?)?,
         "rename" => json!({"title":argument(args,0)?}),
         "reload" => {
             route = "document/reload".into();
@@ -644,7 +638,9 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         "audio-config" => {route="audio/config".into();serde_json::from_str(argument(args,0)?)?}
         "time-retime" => {route="time-remap/retime".into();serde_json::from_str(argument(args,0)?)?}
         "time-stretch" => {route="time-remap/stretch".into();serde_json::from_str(argument(args,0)?)?}
-        "time-remap" | "audio" | "camera" | "geometry" | "effects" | "reset" | "sequence" | "table" | "stagger" | "bake" => {
+        "reset" => reset_input(&state, argument(args, 0)?)?,
+        "table" => table_input(&state, argument(args, 0)?)?,
+        "time-remap" | "audio" | "camera" | "geometry" | "effects" | "sequence" | "stagger" | "bake" => {
             serde_json::from_str(argument(args, 0)?)?
         }
         "control" => {
@@ -718,6 +714,57 @@ fn project_command(command: &str, args: &[String]) -> Result<()> {
         _ => bail!("Unknown native project command"),
     };
     mutate(&session, &state, &route, input, json!({}))
+}
+
+fn edit_input(state: &Value, raw: &str) -> Result<Value> {
+    let mut input: Value = serde_json::from_str(raw)?;
+    let standard = state["projectType"] == "standard";
+    if standard && input.get("instanceId").is_some() {
+        bail!("Standard param set takes only a parameter. Use mh param set <parameter> --value <JSON>");
+    }
+    if !standard && input.get("instanceId").is_none() {
+        bail!("Pro param set requires an instance. Use mh param set <instance> <parameter> --value <JSON>");
+    }
+    if let Some(time) = input.get("time") {
+        if standard { bail!("Standard parameters are static. Omit --time"); }
+        input["time"] = json!(numeric(super::domain::string(time)?)?);
+    }
+    input["value"] = serde_json::from_str(super::domain::string(&input["value"])?)
+        .context("Pass a JSON value to --value")?;
+    Ok(input)
+}
+
+fn reset_input(state: &Value, raw: &str) -> Result<Value> {
+    let input: Value = serde_json::from_str(raw)?;
+    let object = super::domain::object(&input)?;
+    if state["projectType"] == "standard" {
+        if object.contains_key("settings") || object.contains_key("timings") {
+            bail!("Standard param reset only resets declared parameters in mh.json");
+        }
+        if let Some(items) = object.get("parameters").and_then(Value::as_array) {
+            if items.iter().any(|item| item.get("instanceId").is_some()) {
+                bail!("Standard param reset does not take instanceId; omit instanceId");
+            }
+        }
+    } else if let Some(items) = object.get("parameters").and_then(Value::as_array) {
+        if items.iter().any(|item| item.get("instanceId").is_none()) {
+            bail!("Pro param reset requires instanceId on each parameter target");
+        }
+    }
+    Ok(input)
+}
+
+fn table_input(state: &Value, raw: &str) -> Result<Value> {
+    let input: Value = serde_json::from_str(raw)?;
+    let object = super::domain::object(&input)?;
+    if state["projectType"] == "standard" {
+        if object.contains_key("instanceId") {
+            bail!("Standard table import does not take instanceId; omit instanceId");
+        }
+    } else if !object.contains_key("instanceId") {
+        bail!("Pro table import requires instanceId");
+    }
+    Ok(input)
 }
 
 struct BackgroundSessionClose {
@@ -1275,6 +1322,57 @@ mod project_directory_tests {
             fs::write(project.path().join(marker), b"{}")?;
             require_project(project.path(), "")?;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn parameter_and_table_inputs_enforce_standard_and_pro_boundaries() -> Result<()> {
+        let standard = json!({"projectType": "standard"});
+        let pro = json!({"projectType": "pro"});
+
+        assert_eq!(
+            edit_input(&standard, &json!({"parameter": "title", "value": "\"Hello\""}).to_string())?,
+            json!({"parameter": "title", "value": "Hello"})
+        );
+        assert!(edit_input(&standard, &json!({"instanceId": "root", "parameter": "title", "value": "\"Hello\""}).to_string()).is_err());
+        assert!(edit_input(&standard, &json!({"parameter": "speed", "value": "1.5", "time": "0.5"}).to_string()).is_err());
+
+        assert_eq!(
+            edit_input(&pro, &json!({"instanceId": "inst-1", "parameter": "x", "value": "10", "time": "0.25"}).to_string())?,
+            json!({"instanceId": "inst-1", "parameter": "x", "value": 10, "time": 0.25})
+        );
+        assert!(edit_input(&pro, &json!({"parameter": "x", "value": "10"}).to_string()).is_err());
+
+        assert_eq!(
+            reset_input(&standard, r#"{"parameters":[{"parameter":"title"}]}"#)?,
+            json!({"parameters":[{"parameter":"title"}]})
+        );
+        assert!(reset_input(&standard, r#"{"parameters":[{"instanceId":"inst-1","parameter":"title"}]}"#).is_err());
+        assert!(reset_input(&standard, r#"{"settings":["fps"]}"#).is_err());
+        assert!(reset_input(&standard, r#"{"timings":["inst-1"]}"#).is_err());
+
+        assert_eq!(
+            reset_input(&pro, r#"{"parameters":[{"instanceId":"inst-1","parameter":"title"}]}"#)?,
+            json!({"parameters":[{"instanceId":"inst-1","parameter":"title"}]})
+        );
+        assert_eq!(reset_input(&pro, r#"{"settings":["fps"]}"#)?, json!({"settings":["fps"]}));
+        assert!(reset_input(&pro, r#"{"parameters":[{"parameter":"title"}]}"#).is_err());
+
+        assert_eq!(
+            table_input(&standard, r#"{"parameter":"data","rows":[{"id":"a","score":1}]}"#)?,
+            json!({"parameter":"data","rows":[{"id":"a","score":1}]})
+        );
+        assert_eq!(
+            table_input(&standard, r#"{"parameter":"data","text":"id\tscore\na\t1","delimiter":"\t"}"#)?,
+            json!({"parameter":"data","text":"id\tscore\na\t1","delimiter":"\t"})
+        );
+        assert!(table_input(&standard, r#"{"instanceId":"inst-1","parameter":"data","rows":[]}"#).is_err());
+
+        assert_eq!(
+            table_input(&pro, r#"{"instanceId":"inst-1","parameter":"grid","rows":[]}"#)?,
+            json!({"instanceId":"inst-1","parameter":"grid","rows":[]})
+        );
+        assert!(table_input(&pro, r#"{"parameter":"grid","rows":[]}"#).is_err());
         Ok(())
     }
 }

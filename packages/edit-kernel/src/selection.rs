@@ -548,6 +548,7 @@ fn ensure_paste_track(document: &mut Value, schema: &Value, target: &Value) -> R
     if created {
         document["instances"][id]["tracks"][name] = json!({"keyframes": []});
     }
+    crate::document::unfollow_default(&mut document["instances"][id], name);
     if document["instances"][id]["drivers"].get(name).is_some() {
         document["instances"][id]["drivers"][name] = json!("keyframes");
     }

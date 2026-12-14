@@ -1,6 +1,9 @@
 import { exportPerformanceMessages } from './export-performance.js';
 import { errorMessages } from './errors.js';
 export default {
+  "参数": "Parameters",
+  "场景参数": "Scene parameters",
+  "常规": "General",
   "使用统计与诊断": "Usage statistics and diagnostics",
   "使用统计不会记录您的账号信息、作品内容、素材原件、文件路径或输入的文字。": "Usage statistics do not include your account information, project contents, original media, file paths, or anything you type.",
   "感谢您使用 MotionHarness！如果您愿意分享使用统计，这些数据会对项目改进很有帮助。我们会用它们了解哪些功能最常用、哪些操作可以更流畅，以及哪些问题需要优先修复。": "Thank you for using MotionHarness! If you choose to share usage statistics, they make a real difference to our work. They help us see which features people use most, where things could run faster, and which issues to fix first.",
@@ -2226,6 +2229,7 @@ export default {
   "版本与历史": "Versions and history",
   "工程信息": "Project information",
   "Standard 的画面、尺寸、时长和声音由工程源码决定，请让 Agent 修改源码来调整。": "In Standard, the picture, size, duration and sound come from the project source. Ask your Agent to change the source.",
+  "Standard 可在参数面板调整已开放的内容。其他画面改动可交给 Agent。": "In Standard, use the Parameters panel for exposed inputs. Ask your agent for other visual changes.",
   "版本": "Versions",
   "快捷参数": "Quick controls",
   "自定义控件": "Custom controls",

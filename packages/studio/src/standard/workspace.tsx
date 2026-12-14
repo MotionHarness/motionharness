@@ -72,7 +72,9 @@ import {TelemetryControls} from '../studio/TelemetryControls.js';
 import type {StudioTelemetryController} from '../studio/telemetry-controller.js';
 import {StudioFeaturesProvider,markersEnabled,type StudioFeatures} from '../studio/studio-features.js';
 import type {StudioTopbarActions} from '../components/workspace/WorkspaceTopbar.js';
+import {hasStandardParameters,type StandardTableChange} from './standard-parameters.js';
 
+const StandardParametersPanel = lazyFeature(async () => (await import('./StandardParametersPanel.js')).StandardParametersPanel);
 const PerformancePanel = lazyFeature(async () => (await import('../components/performance/PerformancePanel.js')).PerformancePanel);
 const NotesPanel = lazyFeature(async () => (await import('../components/notes/NotesPanel.js')).NotesPanel);
 const ProjectSavePanel = lazyFeature(async () => (await import('../components/history/ProjectSavePanel.js')).ProjectSavePanel);
@@ -121,6 +123,13 @@ interface Actions {
   playback(operation:PlaybackOperation):void; pointMarker(active:boolean):void;
   proMarker(active:boolean):void;
   annotate(x:number,y:number):void;
+  startParameterEdit?():void;
+  previewParameter?(parameter:string,value:unknown|undefined):void;
+  editParameter?(parameter:string,value:unknown):Promise<void>;
+  tableParameter?(parameter:string,change:StandardTableChange):Promise<void>;
+  resetParameter?(parameter:string):Promise<void>;
+  clearParameterDraft?():void;
+  hasParameterDraft?():boolean;
 }
 interface Nodes {area:HTMLElement}
 const Slot=memo(function Slot({node,className}:{node:HTMLElement;className?:string}) {
@@ -289,6 +298,21 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     </div>;
     const pendingNotes=dialogs.data.markers.filter(item=>!item.completion&&item.origin!=='agent'&&item.intent?.kind!=='pro-edit').length;
     const splitMarker=dialogs.aiMarkers.markers.find(marker=>marker.id===dialogs.marker.markerEditor?.id&&marker.intent?.kind==='pro-edit');
+    const parametersLocked=editingLocked||disconnected;
+    const declaredParameters=hasStandardParameters(state.schema.parameters)?state.schema.parameters:undefined;
+    const parametersPanel=declaredParameters?<StandardParametersPanel
+      parameters={declaredParameters}
+      values={state.document.values}
+      revision={state.document.revision}
+      buildId={state.buildId}
+      generation={state.generation}
+      disabled={parametersLocked}
+      onStart={actions.startParameterEdit??(()=>actions.playback({type:'pause'}))}
+      onPreview={(parameter,value)=>actions.previewParameter?.(parameter,value)}
+      onCommit={actions.editParameter??(async(parameter,value)=>{await actions.command('edit',{parameter,value,expectedRevision:state.document.revision});})}
+      onCommitTable={actions.tableParameter??(async(parameter,change)=>{await actions.command('table',{parameter,...change,expectedRevision:state.document.revision});})}
+      onReset={actions.resetParameter??(async parameter=>{await actions.command('reset',{parameters:[{parameter}],expectedRevision:state.document.revision});})}
+    />:undefined;
     return <ProWorkflowProvider disabled={!features.agent} projectDirectory={state.projectDirectory} projectType="standard" marking={view.proMode} markers={state.document.timeMarkers} handoff={state.proHandoff} request={actions.request} locked={locked}
       onMarkingChange={async active=>{if(!await dialogs.savePending())throw new Error(text('当前不能编辑'));dialogs.closeMarkerEditor();actions.proMarker(active);}}
       onDiscard={async()=>{const document=read().state.document,ids=proRequestIds(document.timeMarkers,true);if(ids.length)await actions.command('markers',{operation:'remove',ids,expectedRevision:document.revision});dialogs.clearSelection();}}
@@ -313,7 +337,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
         redo={!editingLocked&&state.undoHistory?.redo?()=>invoke(()=>actions.undoRedo('redo')):undefined}
         openExport={locked?undefined:actions.exportVideo} exportLabel="导出视频" exportHidden={!actions.features.export}/>
       </>}
-      inspector={null} settings={settingsPanel} history={history}
+      inspector={null} parameters={parametersPanel} settings={settingsPanel} history={history}
       notes={!markersOn?undefined:<NotesPanel markers={dialogs.data.markers} retryTarget={dialogs.retryTarget} types={dialogs.data.types} selected={dialogs.aiMarkers.selected} expanded={dialogs.expanded} setExpanded={dialogs.setExpanded}
         locked={locked} revision={state.document.revision} command={actions.command} select={(id,time,toggle)=>dialogs.aiMarkers.select(id,time,toggle)} setSelected={dialogs.aiMarkers.setSelected}
         creationColor={dialogs.creationColor} setCreationColor={dialogs.marker.setCreationColor} registerSave={dialogs.marker.registerMarkerSave} creation={dialogs.marker.markerCreation} editorTarget={dialogs.marker.markerEditor} access={dialogs.access}/>}
@@ -411,16 +435,19 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     hasPending(){return Boolean(interactions?.pending);},
     async prepareArchive(){
       await interactions?.prepareArchive();
+      if(actions.hasParameterDraft?.()||container.ownerDocument.querySelector('[data-studio-value-draft="editing"]'))throw new Error(t('请先确认或取消当前编辑，再导出。'));
       if(audioLayout.hasActiveGesture())throw new Error(t('请先完成音频拖动或保存，再导出工程。'));
       await audioLayout.flush();
       await actions.flushWrites();
+      if(actions.hasParameterDraft?.()||container.ownerDocument.querySelector('[data-studio-value-draft="editing"]'))throw new Error(t('请先确认或取消当前编辑，再导出。'));
       if(audioLayout.hasActiveGesture())throw new Error(t('请先完成音频拖动或保存，再导出工程。'));
     },
     async prepareProjectReopen(options?:{discardDraft?:boolean}){
       const check=()=>{
-        if(!options?.discardDraft&&(interactions?.hasPendingMarker()||audioLayout.hasActiveGesture()||container.ownerDocument.querySelector('[data-studio-draft="true"], [data-gesture-active="true"]')))
+        if(!options?.discardDraft&&(interactions?.hasPendingMarker()||audioLayout.hasActiveGesture()||actions.hasParameterDraft?.()||container.ownerDocument.querySelector('[data-studio-draft="true"], [data-gesture-active="true"], [data-studio-value-draft="editing"]')))
           throw new Error(t('请先确认或取消当前编辑，再重新打开工程。'));
       };
+      if(options?.discardDraft)actions.clearParameterDraft?.();
       check();
       try{await actions.flushWrites();}catch(error){if(!options?.discardDraft)throw error;}
       check();

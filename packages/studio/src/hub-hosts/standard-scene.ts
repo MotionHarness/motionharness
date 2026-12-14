@@ -2,13 +2,15 @@ import {mountScene, type SceneOptions} from '@motionharness/core/standard-scene'
 import {createStandardAudio} from '@motionharness/core/standard-audio';
 import type {StandardAudioTrack} from '@motionharness/sdk/standard';
 import {createTemplateAudio} from './audio.js';
-import {connectParent, createPageDisposer, envelope, frameIdentity, matchesIdentity, readTarget, targetStatus} from './wire.js';
+import {connectParent, createPageDisposer, envelope, frameContext, frameIdentity, matchesIdentity, readTarget, targetStatus} from './wire.js';
 
 export async function mountStandardHost(options: SceneOptions & {audio?: readonly StandardAudioTrack[]}) {
   const identity = frameIdentity(options.buildId);
   const root = document.getElementById('root')!;
   root.style.cssText = `position:relative;width:${options.config.width}px;height:${options.config.height}px;transform-origin:top left;`;
-  const scene = await mountScene(options, root, 1);
+  const manifest = options.config.parameters ? await frameContext() : undefined;
+  if (manifest && (manifest.projectType !== 'standard' || manifest.buildId !== options.buildId)) throw new Error('Standard preview build changed');
+  const scene = await mountScene(options, root, 1, manifest?.document?.values);
   const {port, locale} = await connectParent(identity);
   const cancellation = new AbortController();
   const tracks = options.audio?.map(track => ({...track, src: new URL(track.src, location.href).href})) ?? [];

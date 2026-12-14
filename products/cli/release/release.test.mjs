@@ -185,6 +185,7 @@ test('resource audit enforces bundled TS7 and allows upstream runner paths while
     'skills/mh-author/standard/materials.md',
     'skills/mh-author/standard/audio.md',
     'skills/mh-author/standard/rendering.md',
+    'skills/mh-author/standard/parameters.md',
     'skills/mh-author/hub.md',
     ...['authoring', 'editing', 'materials', 'audio', 'rendering', 'time-remapping'].map(name => `skills/mh-author/pro/references/${name}.md`),
     'LICENSE',

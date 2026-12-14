@@ -6,6 +6,7 @@ import {readMonitorMuted,restoreMonitorVolume,writeMonitorMuted} from '../studio
 import {initializeBrowserI18n,t} from '@motionharness/core/i18n';
 import type {StandardConfig} from '@motionharness/project-format';
 import type {MarkerAnchor} from '@motionharness/sdk';
+import type {StandardValues} from '@motionharness/sdk/standard';
 import type {ReactNode} from 'react';
 import {flushSync} from 'react-dom';
 import {createCanvasMarkerPicker,isCanvasOverlay} from '../studio/canvas-marker-picker.js';
@@ -41,6 +42,7 @@ import {createStudioTelemetryController,type StudioTelemetryController} from '..
 import type {StandardWorkRuntime,StandardPreview} from './runtime.js';
 import type {StandardStudioUrls} from './dialogs.js';
 import {createDirectStandardRuntime} from './runtime-direct.js';
+import {hasStandardParameters,resolveStandardPreviewValues,type StandardParameterDraft} from './standard-parameters.js';
 
 export type {StandardWorkRuntime,StandardWorkRuntimeCapabilities,StandardPreview,StandardPreviewCallbacks,StandardPreviewOptions,StandardExportPreviewProps} from './runtime.js';
 export {createDirectStandardRuntime} from './runtime-direct.js';
@@ -134,7 +136,16 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   const nativeVideoExperiment = Boolean(local) && nativeVideoExperimentEnabled();
   let exactFramePending = false;
   let nativeVideoPlaying = false;
+  let parameterDraft: StandardParameterDraft | undefined;
+  const currentParameterDraft = (): StandardParameterDraft | undefined => {
+    if (!parameterDraft) return undefined;
+    const parameters = state.schema.parameters;
+    if (parameterDraft.buildId !== state.buildId || parameterDraft.generation !== state.generation || parameterDraft.revision !== state.document.revision || !hasStandardParameters(parameters) || !Object.hasOwn(parameters, parameterDraft.parameter)) return undefined;
+    return parameterDraft;
+  };
+  const previewValues = (): StandardValues | undefined => resolveStandardPreviewValues(state.document.values, currentParameterDraft());
   const shouldPlayNativeVideo = () => {
+    if (currentParameterDraft()) return false;
     const view = playback.read().view;
     return nativeVideoExperiment && view.playing && !view.starting && !previewSettings.doubleBuffered && playbackMode === 1;
   };
@@ -190,7 +201,8 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   };
   const resize=new ResizeObserver(fit);resize.observe(area);resize.observe(clear);
   const updateReceipt=()=>{
-    main.dataset.previewCurrent=String(Boolean(project.getSnapshot().connection==='connected'&&shown&&activePreview&&displayedTime===time&&(!nativeVideoExperiment||!exactFramePending&&!nativeVideoPlaying)&&!activePreview?.failed&&!main.dataset.previewRecovering&&!main.dataset.previewError&&state.sourceCurrent&&shown.buildId===state.buildId&&shown.document.revision===state.document.revision));
+    const drafting=Boolean(currentParameterDraft());
+    main.dataset.previewCurrent=String(Boolean(!drafting&&!displayed.current?.draft&&project.getSnapshot().connection==='connected'&&shown&&activePreview&&displayedTime===time&&(!nativeVideoExperiment||!exactFramePending&&!nativeVideoPlaying)&&!activePreview?.failed&&!main.dataset.previewRecovering&&!main.dataset.previewError&&state.sourceCurrent&&shown.buildId===state.buildId&&shown.document.revision===state.document.revision));
     main.dataset.previewBuildId=shown?.buildId??'';main.dataset.previewRevision=String(shown?.document.revision??-1);main.dataset.previewTime=String(displayedTime);
   };
   const retire=(preview:Preview|undefined)=>{if(preview){void preview.renderer.dispose().catch(()=>{});preview.layer.remove();}};
@@ -220,11 +232,12 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
           if(recoveryStarted){emitStudioTelemetry(main,'preview.recovery_completed',{duration_ms:Math.round(performance.now()-recoveryStarted)});recoveryStarted=0;}
           if (nativeVideoExperiment && Boolean(frame.nativeVideoPlaying) !== nativeVideoPlaying) return;
           if (!frame.nativeVideoPlaying) exactFramePending = false;
+          const drafting=Boolean(currentParameterDraft());
           shown=state;displayedTime=frame.time;setPreviewError('');delete main.dataset.previewError;delete main.dataset.previewRecovering;
-          displayed.current={buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time,draft:false,nativeVideoPlaying:frame.nativeVideoPlaying};
+          displayed.current={buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time,draft:drafting,nativeVideoPlaying:frame.nativeVideoPlaying};
           displayedAt.current=performance.now();fit();updateReceipt();
-          if (!frame.nativeVideoPlaying) void call('preview/ack',{buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time}).catch(()=>{});
-          if(resumeAfterPreview){resumeAfterPreview=false;playback.dispatch({type:'play'});}
+          if (!frame.nativeVideoPlaying && !drafting) void call('preview/ack',{buildId:frame.buildId,generation:frame.generation,revision:frame.revision,time:frame.time}).catch(()=>{});
+          if(resumeAfterPreview && !drafting){resumeAfterPreview=false;playback.dispatch({type:'play'});}
         },
         failed(error){
           if(closed||activePreview!==candidate||candidate.failed)return;
@@ -251,7 +264,35 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       candidate={generation:state.generation,display,resolution:previewSettings.resolution,doubleBuffered:previewSettings.doubleBuffered,failed:false,layer:candidateLayer,renderer};
       activePreview=candidate;
     }
-    activePreview.renderer.setTarget({time,epoch:seekVersion,revision:state.document.revision, ...(nativeVideoExperiment ? {nativeVideoPlaying} : {})});
+    const values=previewValues();
+    activePreview.renderer.setTarget({time,epoch:seekVersion,revision:state.document.revision,...(values!==undefined?{values}:{}),...(nativeVideoExperiment?{nativeVideoPlaying}:{})});
+  };
+  const clearParameterDraft=(rerender=true)=>{
+    if(!parameterDraft)return;
+    parameterDraft=undefined;
+    if(rerender){
+      seekVersion++;
+      activePreview?.renderer.invalidate(seekVersion);
+      updateReceipt();
+      updateWorkspace();
+      requestFrame();
+    }
+  };
+  const previewParameter=(parameter:string,value:unknown|undefined)=>{
+    if(value===undefined){
+      if(parameterDraft?.parameter===parameter)clearParameterDraft(true);
+      return;
+    }
+    if(locked()||!features.editing||project.getSnapshot().connection==='disconnected')return;
+    const parameters=state.schema.parameters;
+    if(!hasStandardParameters(parameters)||!Object.hasOwn(parameters,parameter))return;
+    const entering=!currentParameterDraft();
+    pause();
+    parameterDraft={parameter,value,buildId:state.buildId,generation:state.generation,revision:state.document.revision};
+    if(entering)seekVersion++;
+    updateReceipt();
+    if(entering)updateWorkspace();
+    requestFrame();
   };
   let resolution:MediaQueryList|undefined;
   const displayChanged=()=>{
@@ -295,6 +336,20 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   });
   const commands=createStudioCommands({transport:project.transport,read:()=>state,locked,publish:async()=>{}});
   const mutate=commands.mutate;
+  const commitParameter=async(route:'edit'|'table'|'reset',body:Record<string,unknown>)=>{
+    const draft=parameterDraft;
+    try{
+      if(!features.editing||project.getSnapshot().connection==='disconnected')throw new Error('Studio editing is locked');
+      pause();
+      await mutate(route,body);
+      failure(undefined);
+    }catch(error){
+      failure(error);
+      throw error;
+    }finally{
+      if(draft&&parameterDraft===draft)clearParameterDraft();
+    }
+  };
   function editMarker(id?:string,anchor?:MarkerAnchor,forPro=proMode){if(markersEnabled(features)&&!locked()){pause();workspace?.editMarker(id,anchor,forPro);}}
   const markerPicker=markersEnabled(features)?createCanvasMarkerPicker(anchor=>workspace?.updatePointSelection(anchor)):undefined;
   const cancelPoint=()=>markerPicker?.cancel();
@@ -325,10 +380,11 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
   function refresh(){
     const resume=wasLocked&&!locked();
     const readyAgain=wasRebuilding&&!rebuilding();wasRebuilding=rebuilding();
-    if(!wasLocked&&locked()){seekVersion++;activePreview?.renderer.invalidate(seekVersion);}
+    if(!wasLocked&&locked()){parameterDraft=undefined;seekVersion++;activePreview?.renderer.invalidate(seekVersion);}
     wasLocked=locked();
     if(local)document.title=`${state.document.title??'MotionHarness'} · Standard`;
     if(locked())pause();
+    if(parameterDraft&&!currentParameterDraft())parameterDraft=undefined;
     viewGestures?.update();
     if(rebuilding()&&activePreview)clearPreview();
     updateReceipt();if(resume||readyAgain)requestFrame();updatePlayback();updateWorkspace();
@@ -339,13 +395,14 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     if(next&&next!==state){
       const changed=next.generation!==state.generation||next.document.revision!==state.document.revision;
       const audioChanged=JSON.stringify(next.document.audio)!==JSON.stringify(state.document.audio);
-      const sameVisualDocument=JSON.stringify({...next.document,audio:undefined,revision:undefined,timeMarkers:undefined})===JSON.stringify({...state.document,audio:undefined,revision:undefined,timeMarkers:undefined});
+      const sameVisualDocument=audioChanged&&JSON.stringify({...next.document,audio:undefined,revision:undefined,timeMarkers:undefined})===JSON.stringify({...state.document,audio:undefined,revision:undefined,timeMarkers:undefined});
       const retain=audioChanged&&next.buildId===state.buildId&&next.generation===state.generation&&next.standardAudioMutable===true&&sameVisualDocument
         &&next.sourceCurrent&&!next.preparing&&!next.error&&shown?.document.revision===state.document.revision&&shown.generation===next.generation
-        &&activePreview&&!activePreview.failed&&displayedTime===time&&!nativeVideoPlaying&&!exactFramePending;
+        &&activePreview&&!activePreview.failed&&displayedTime===time&&!nativeVideoPlaying&&!exactFramePending&&!displayed.current?.draft;
       if(next.generation!==state.generation||audioChanged){audioCancellation.abort();audioCancellation=new AbortController();audio=undefined;}
       state=next;
       if(changed){
+        parameterDraft=undefined;
         pause();previewRetried=false;setPreviewError('');delete main.dataset.previewError;seekVersion++;playback.dispatch({type:'configure',duration:state.document.settings.duration});
         if(retain){
           activePreview!.renderer.invalidate(seekVersion);shown=state;
@@ -356,7 +413,7 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
       }
     }
     const wasDisconnected=disconnected;disconnected=project.getSnapshot().connection==='disconnected';
-    if(disconnected)pause();
+    if(disconnected){parameterDraft=undefined;pause();}
     else if(wasDisconnected){previewRetried=false;requestFrame();}
     refresh();
   });
@@ -424,7 +481,14 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     playback:controlPlayback,loadAudio,audioTracks,
     proMarker:active=>{if(active&&!features.agent)return;proMode=active;pointMode=active;hand=false;pause();updateWorkspace();},
     pointMarker:active=>{if(active&&!markersEnabled(features))return;cancelPoint();proMode=false;pointMode=active;hand=false;pause();fit();updateWorkspace();},
-    rename:async title=>{pause();await mutate('rename',{title});},undoRedo:async operation=>{pause();await mutate(operation,{});},
+    rename:async title=>{pause();await mutate('rename',{title});},undoRedo:async operation=>{pause();clearParameterDraft(false);await mutate(operation,{});},
+    startParameterEdit:pause,
+    previewParameter,
+    editParameter:(parameter,value)=>commitParameter('edit',{parameter,value}),
+    tableParameter:(parameter,change)=>commitParameter('table',{parameter,...change}),
+    resetParameter:parameter=>commitParameter('reset',{parameters:[{parameter}]}),
+    clearParameterDraft:()=>clearParameterDraft(true),
+    hasParameterDraft:()=>Boolean(currentParameterDraft()),
     checkpoint:label=>sourceAction('checkpoints/create',{label}),restore:id=>sourceAction('checkpoints/restore',{id}),seekHistory:id=>sourceAction('history/seek',{id}),
     preferences:async preferences=>{await call('studio/preferences',preferences);await project.refresh();},
     launch:async value=>{pause();await project.transport.flush();return call('project/launch',value);},
@@ -472,7 +536,10 @@ function start(host:StandardStudioOptions,local?:Local):{dispose():void} {
     if(event.defaultPrevented||event.isComposing||event.altKey||locked()||closed||!main.isConnected)return;
     if(event.target instanceof Element&&event.target.closest('dialog,[role="dialog"],[role="menu"],[role="listbox"]'))return;
     if(event.ctrlKey||event.metaKey||workspace?.dialogsOpen())return;
-    if(event.key==='Escape'&&markerPicker){markerPicker.cancel();if(proMode)return;if(pointMode){pointMode=false;updateWorkspace();}else workspace?.cancelPending();return;}
+    if(event.key==='Escape'){
+      if(currentParameterDraft()){clearParameterDraft(true);return;}
+      if(markerPicker){markerPicker.cancel();if(proMode)return;if(pointMode){pointMode=false;updateWorkspace();}else workspace?.cancelPending();return;}
+    }
   };
   addEventListener('keydown',keydown);
   return {dispose(){

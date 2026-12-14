@@ -37,8 +37,10 @@ test('focused public queries discover and scale keys, then capture a consistent 
  const guide=await f.run('skill','--output-format','json','--reference','authoring','--section','SVG path trim and endpoint binding',...args);
  assert.match(guide.content,/TrimPath/);assert(!guide.content.includes('Three.js and React Three Fiber'));
  assert.equal((await f.run('skill','--output-format','json','--reference','audio',...args)).file,'pro/references/audio.md');
- const index=await f.run('skill','--output-format','json','--list',...args);assert.match(index.content,/This is a Pro project/);assert.match(index.content,/--section "Common edits"/);assert.deepEqual(index.index,[]);assert.equal(index.file,null);
- await assert.rejects(f.run('skill','--reference','unknown',...args),/possible values: pro, materials, audio, rendering\]/);
+ const index=await f.run('skill','--output-format','json','--list',...args);assert.match(index.content,/This is a Pro project/);assert.match(index.content,/--section "Common edits"/);assert.equal(index.file,null);
+ const hubEnabled=index.content.includes('--reference hub');
+ assert.deepEqual(index.index.map(entry=>entry.name),hubEnabled?['hub']:[]);
+ await assert.rejects(f.run('skill','--reference','unknown',...args),hubEnabled?/possible values: pro, materials, audio, rendering, parameters, hub\]/:/possible values: pro, materials, audio, rendering, parameters\]/);
  const pathApi=await f.run('skill','--output-format','json','--symbol','TrimPath',...args);assert.match(pathApi.signature,/strokeDasharray/);assert.match(pathApi.documentation,/Owns pathLength/);assert.equal(pathApi.sdk.version,sdkManifest.version);
  const tableApi=await f.run('skill','--output-format','json','--symbol','field.table',...args);assert.match(tableApi.signature,/minItems/);assert.match(tableApi.documentation,/minimum row count/);
  assert(tableApi.related.some(row=>row.name==='TableRow'));

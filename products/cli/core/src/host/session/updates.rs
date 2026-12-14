@@ -333,9 +333,6 @@ impl Session {
                 match fs::read(self.root.join("document.json")) {
                     Ok(bytes) => {
                         let document = serde_json::from_slice(&bytes)?;
-                        if domain::standard::is_standard(&candidate.state["schema"]) {
-                            return domain::standard::reconcile(&document, &candidate.state["schema"], &candidate.state["schema"], operations);
-                        }
                         if let Some(previous) = initial_schema {
                             domain::migration::reconcile(
                                 &document,
@@ -344,7 +341,7 @@ impl Session {
                                 operations,
                             )
                         } else {
-                            Ok(document)
+                            domain::migration::open_saved(document, &candidate.state["schema"])
                         }
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import type { StandardState } from '@motionharness/core/standard-viewport';
 import type { PreviewReceipt } from '@motionharness/core/standard-preview';
-import type { StandardAudioTrack } from '@motionharness/sdk/standard';
+import type { StandardAudioTrack, StandardValues } from '@motionharness/sdk/standard';
 
 export interface StandardWorkRuntime {
   readonly mode: 'direct' | 'isolated';
@@ -22,7 +22,7 @@ export interface StandardPreviewCallbacks {
 export interface StandardPreviewOptions { doubleBuffered?: boolean; drawingPixelRatio?: number }
 export interface StandardPreview {
   readonly element: HTMLElement;
-  setTarget(value: { time: number; epoch: number; revision: number; nativeVideoPlaying?: boolean }): void;
+  setTarget(value: { time: number; epoch: number; revision: number; values?: StandardValues; nativeVideoPlaying?: boolean }): void;
   invalidate(epoch: number): void;
   dispose(): Promise<void>;
 }

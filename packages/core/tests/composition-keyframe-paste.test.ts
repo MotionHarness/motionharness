@@ -13,7 +13,7 @@ const Root=defineComponent({id:'paste-root',parameters:{
  child:field.component({label:'Child',component:Child,timing:{start:.5}}),outside:field.component({label:'Outside',component:Child}),
 },controls:{child:{label:'Child',parameters:['child'],component:()=>null}},component:()=>null});
 const schema=discoverComposition(defineComposition({id:'paste',component:Root,width:100,height:100,duration:4,fps:30}));
-const fixture=()=>{const document=createCompositionDocument(schema),id=document.rootInstanceId;return {document,id,child:(document.instances[id].values.child as {$instance:string}).$instance,outside:(document.instances[id].values.outside as {$instance:string}).$instance};};
+const fixture=()=>{const document=createCompositionDocument(schema,undefined,{x:0}),id=document.rootInstanceId;return {document,id,child:(document.instances[id].values.child as {$instance:string}).$instance,outside:(document.instances[id].values.outside as {$instance:string}).$instance};};
 const paste=(document:ReturnType<typeof createCompositionDocument>,keyframes:readonly CopiedKeyframe[],time:number,timeSpace:'project'|'local'='project')=>editCompositionKeyframeSelection(document,schema,{operation:'paste',keyframes,time,timeSpace,expectedRevision:document.revision});
 
 it('restores cut number, transform and effect snapshots with new identities, curves and loops',()=>{

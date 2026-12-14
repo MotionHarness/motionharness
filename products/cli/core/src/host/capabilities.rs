@@ -55,7 +55,8 @@ pub fn command_help(path: &str, standard: bool) -> Option<String> {
         "render" => "Examples (output path is positional; options use --json):",
         "studio.control" => "Examples (clientId is optional for one page; otherwise use mh studio sessions to choose it):",
         "studio.seek" | "studio.play" | "studio.pause" => "Examples (--client is optional for one page; otherwise choose an ID from mh studio sessions):",
-        "inspect" | "keyframes.list" => "Examples (optional instance IDs come from mh inspect --view instances):",
+        "inspect" if !standard => "Examples (optional instance IDs come from mh inspect --view instances):",
+        "keyframes.list" => "Examples (optional instance IDs come from mh inspect --view instances):",
         "keyframe.edit" | "keyframes.selection" => "Examples (use instanceId, parameter and keyframeId from mh keyframe list):",
         "time-remap" | "time-stretch" => "Examples (instanceId comes from mh inspect --view instances):",
         _ => "Examples:",
@@ -83,7 +84,7 @@ fn truthy(value: &Value) -> bool {
     }
 }
 pub fn standard_action(id:&str)->bool {
-    offline_command(id).is_some() || matches!(id,"audio.config"|"inspect"|"preview"|"rename"|"undo"|"redo"|"reload"|"studio.list"|"studio.control"|"studio.seek"|"studio.play"|"studio.pause"|"markers")
+    offline_command(id).is_some() || matches!(id,"audio.config"|"inspect"|"preview"|"rename"|"edit"|"reset"|"table"|"undo"|"redo"|"reload"|"studio.list"|"studio.control"|"studio.seek"|"studio.play"|"studio.pause"|"markers")
         || id.starts_with("markers.") || id.starts_with("checkpoint.") || id == "render" || id.starts_with("render.")
 }
 pub fn availability(id: &str, state: Option<&Value>) -> Value {
@@ -93,7 +94,26 @@ pub fn availability(id: &str, state: Option<&Value>) -> Value {
         return unavailable("No active project session. Project commands start it on demand; use mh open for a Studio URL.");
     };
     if id == "audio.config" && state["projectType"] != "standard" { return unavailable("Pro audio uses sound instances and their existing parameter/timing commands"); }
-    if state["projectType"] == "standard" && !standard_action(id) { return unavailable("This operation requires Pro; Standard edits its scene source directly"); }
+    if state["projectType"] == "standard" {
+        if !standard_action(id) {
+            return unavailable("This operation requires Pro; Standard edits its scene source directly");
+        }
+        if matches!(id, "edit" | "reset" | "table") {
+            let parameters = state["schema"]
+                .get("parameters")
+                .and_then(Value::as_object)
+                .filter(|parameters| !parameters.is_empty());
+            let Some(parameters) = parameters else {
+                return unavailable("No parameters are declared in mh.json.");
+            };
+            if id == "edit" && !parameters.values().any(|field| field["kind"] != "table") {
+                return unavailable("No scalar parameters are declared in mh.json; use table import for table parameters.");
+            }
+            if id == "table" && !parameters.values().any(|field| field["kind"] == "table") {
+                return unavailable("No table parameters are declared in mh.json.");
+            }
+        }
+    }
     if matches!(id, "undo" | "redo") && !truthy(&state["undoHistory"][id]) {
         return unavailable(&format!("Nothing to {id} in this session."));
     }
@@ -215,7 +235,7 @@ fn merge(value: &mut Value, change: Value) {
 fn value_schema(field: &Value) -> Value {
     match field["kind"].as_str() {
         Some("select") => {
-            json!({"type":"string","enum":field["options"].as_array().unwrap().iter().map(|option|&option["value"]).collect::<Vec<_>>()})
+            json!({"type":"string","enum":field["options"].as_array().into_iter().flatten().filter_map(|option| option.get("value").or_else(|| option.is_string().then_some(option))).collect::<Vec<_>>()})
         }
         Some("number") => {
             let mut value = json!({"type":"number"});
@@ -298,6 +318,48 @@ pub fn describe(id: &str, state: Option<&Value>, target: &Value) -> Result<Value
     }
     if let Some(state) = state {
         result["expected"] = json!({"expectedRevision":state["document"]["revision"],"expectedBuildId":state["buildId"]});
+    }
+    if state.is_some_and(|state| state["projectType"] == "standard") && matches!(id, "edit" | "reset" | "table") {
+        let state = state.unwrap();
+        if target.get("instanceId").is_some() && target.get("parameter").is_some() {
+            merge(&mut result, unavailable("Standard parameters have no instance; omit the instance argument."));
+            return Ok(result);
+        }
+        if let Some(name) = target
+            .get("parameter")
+            .and_then(Value::as_str)
+            .or_else(|| target.get("instanceId").and_then(Value::as_str))
+        {
+            let field = state["schema"]
+                .get("parameters")
+                .and_then(|parameters| parameters.get(name));
+            let Some(field) = field else {
+                merge(&mut result, unavailable("Target parameter does not exist."));
+                return Ok(result);
+            };
+            let mut contract = field.clone();
+            if contract.get("label").is_none_or(Value::is_null) {
+                contract["label"] = json!(name);
+            }
+            result["target"] = json!({"parameter": name, "contract": contract});
+            if id == "edit" {
+                if field["kind"] == "table" {
+                    merge(&mut result, unavailable("This operation is not supported by the selected parameter contract."));
+                    return Ok(result);
+                }
+                if result["requestSchema"]["properties"].get("value").is_some() {
+                    result["requestSchema"]["properties"]["value"] = value_schema(field);
+                }
+            }
+            if id == "table" {
+                if field["kind"] != "table" {
+                    merge(&mut result, unavailable("Requires a table parameter."));
+                    return Ok(result);
+                }
+                result["target"]["table"] = json!({"identity": field["identity"], "columns": field["columns"]});
+            }
+        }
+        return Ok(result);
     }
     if let Some(instance_id) = target.get("instanceId") {
         let empty = Value::Null;
@@ -532,6 +594,100 @@ fn standard_description(result: &mut Value, id: &str) {
             for key in ["source", "target", "context", "intent"] { properties.shift_remove(key); }
             properties.insert("timeSpace".into(), json!({"enum":["project","none"],"default":"project"}));
         }
+    } else if id == "inspect" {
+        result["description"] = json!("Read Standard project status, declared parameter values/defaults, or full state.");
+        result["cli"] = json!("inspect [--view <value>] [--parameter <value>] [--offset <value>] [--limit <value>] [--project <directory>]");
+        if result.get("requestSchema").is_some() {
+            if let Some(properties) = result.pointer_mut("/requestSchema/properties").and_then(Value::as_object_mut) {
+                if let Some(view) = properties.get_mut("view").and_then(Value::as_object_mut) {
+                    view.insert("enum".into(), json!(["full", "summary", "parameters"]));
+                }
+                properties.shift_remove("instance");
+                properties.shift_remove("query");
+            }
+            result["cliExamples"] = json!([
+                "mh inspect --view summary",
+                "mh inspect --view parameters",
+                "mh inspect --view parameters --parameter <key>"
+            ]);
+        }
+    } else if id == "edit" {
+        result["description"] = json!("Set a saved Standard parameter value declared in mh.json. Scalar kinds only (text, number, color, boolean, select); use table import for table parameters.");
+        result["cli"] = json!("param set <parameter> --value <value> [--project <directory>]");
+        if result.get("requestSchema").is_some() {
+            let has_target = result.get("target").is_some();
+            if let Some(schema) = result.get_mut("requestSchema").and_then(Value::as_object_mut) {
+                if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+                    properties.shift_remove("instanceId");
+                    properties.shift_remove("time");
+                    if !has_target {
+                        properties.insert("value".into(), json!({"oneOf":[{"type":"string"},{"type":"number"},{"type":"boolean"}]}));
+                    }
+                }
+                if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+                    required.retain(|key| key != "instanceId");
+                }
+            }
+            result["cliExamples"] = json!([
+                "mh param set title --value '\"Hello\"'",
+                "mh param set speed --value '1.5'"
+            ]);
+        }
+    } else if id == "reset" {
+        result["description"] = json!("Restore selected Standard parameters to their mh.json defaults and relink followDefaults.");
+        result["cli"] = json!("param reset --json <JSON> | --file <PATH> | --stdin [--project <directory>]");
+        if result.get("requestSchema").is_some() {
+            if let Some(schema) = result.get_mut("requestSchema").and_then(Value::as_object_mut) {
+                if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+                    properties.shift_remove("settings");
+                    properties.shift_remove("timings");
+                    properties.insert(
+                        "parameters".into(),
+                        json!({
+                            "type": "array",
+                            "minItems": 1,
+                            "uniqueItems": true,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "parameter": {"type": "string"}
+                                },
+                                "required": ["parameter"],
+                                "additionalProperties": false
+                            }
+                        }),
+                    );
+                }
+                schema.shift_remove("anyOf");
+                if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+                    if !required.iter().any(|key| key == "parameters") {
+                        required.push(json!("parameters"));
+                    }
+                }
+            }
+            result["cliExamples"] = json!([
+                "mh param reset --json '{\"parameters\":[{\"parameter\":\"title\"}]}'"
+            ]);
+        }
+    } else if id == "table" {
+        result["description"] = json!("Replace a Standard table parameter declared in mh.json with plain row objects or CSV/TSV text using the table's declared identity column.");
+        result["cli"] = json!("table import --json <JSON> | --file <PATH> | --stdin [--project <directory>]");
+        if result.get("requestSchema").is_some() {
+            if let Some(schema) = result.get_mut("requestSchema").and_then(Value::as_object_mut) {
+                if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+                    properties.shift_remove("instanceId");
+                    properties.shift_remove("identity");
+                    properties.shift_remove("columns");
+                }
+                if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+                    required.retain(|key| key != "instanceId");
+                }
+            }
+            result["cliExamples"] = json!([
+                "mh table import --json '{\"parameter\":\"data\",\"rows\":[{\"id\":\"a\",\"value\":1}]}'",
+                "mh table import --json '{\"parameter\":\"data\",\"text\":\"id,value\\na,1\",\"delimiter\":\",\"}'"
+            ]);
+        }
     }
 }
 
@@ -543,7 +699,9 @@ pub fn cli_view(mut result: Value, standard: bool, command: Option<&str>) -> Val
         for action in actions {
             let id = action["id"].as_str().unwrap().to_owned();
             cli_checkpoint_preparation(action);
-            standard_description(action, &id);
+            if standard || !matches!(id.as_str(), "edit" | "reset" | "table" | "inspect") {
+                standard_description(action, &id);
+            }
             action.as_object_mut().unwrap().shift_remove("projectType");
         }
         result["scope"] = json!("Common and Standard commands. Use describe <command> for focused arguments; mh skill --reference pro opens Pro authoring and editing guidance. Availability reports current preconditions, not a reservation.");
@@ -801,6 +959,98 @@ mod tests {
         assert!(pro.get("requestSchema").is_none());
         let catalog = cli_view(catalog(Some(&state))?, true, None);
         assert!(catalog["actions"].as_array().unwrap().iter().all(|action| action.get("requestSchema").is_none() && action.get("cliRequestSchema").is_none()));
+        Ok(())
+    }
+    #[test]
+    fn standard_parameters_capabilities_and_descriptions_stay_scoped_without_leaking_pro() -> Result<()> {
+        let plain = standard();
+        let plain_catalog = catalog(Some(&plain))?;
+        for id in ["edit", "reset", "table"] {
+            let action = plain_catalog["actions"].as_array().unwrap().iter().find(|action| action["id"] == id).unwrap();
+            assert_eq!(action["available"], false, "{id}");
+            assert!(action["reason"].as_str().unwrap().contains("mh.json"), "{id}: {action}");
+        }
+        assert!(plain_catalog["actions"].as_array().unwrap().iter().all(|action| action.get("requestSchema").is_none() && action.get("cliExamples").is_none()));
+
+        let mut with_params = standard();
+        with_params["schema"] = json!({
+            "parameters": {
+                "title": {"kind": "text", "default": "Hello"},
+                "speed": {"kind": "number", "default": 1.0, "min": 0.5, "max": 4.0, "step": 0.5, "unit": "x"},
+                "mode": {"kind": "select", "default": "fast", "options": [{"label": "Fast", "value": "fast"}, {"label": "Slow", "value": "slow"}]},
+                "data": {
+                    "kind": "table",
+                    "identity": "id",
+                    "columns": {"id": {"kind": "text", "default": ""}, "score": {"kind": "number", "default": 0}},
+                    "default": [{"id": "a", "score": 1}]
+                }
+            }
+        });
+        for id in ["edit", "reset", "table"] {
+            assert_eq!(availability(id, Some(&with_params))["available"], true, "{id}");
+        }
+
+        let edit_http = describe("edit", Some(&with_params), &json!({}))?;
+        assert_eq!(edit_http["available"], true);
+        assert_eq!(edit_http["cli"], "param set <parameter> --value <value> [--project <directory>]");
+        assert!(edit_http["requestSchema"]["properties"].get("instanceId").is_none());
+        assert!(edit_http["requestSchema"]["properties"].get("time").is_none());
+        assert_eq!(edit_http["requestSchema"]["required"], json!(["expectedRevision", "expectedBuildId", "parameter", "value"]));
+        let edit_cli = cli_view(edit_http.clone(), true, Some("param set"));
+        assert!(edit_cli.get("requiresProjectType").is_none());
+        assert_eq!(edit_cli["cliRequestSchema"]["required"], json!(["parameter", "value"]));
+
+        let speed_http = describe("edit", Some(&with_params), &json!({"instanceId": "speed"}))?;
+        assert_eq!(speed_http["available"], true);
+        assert_eq!(speed_http["target"]["parameter"], "speed");
+        assert_eq!(speed_http["requestSchema"]["properties"]["value"], json!({"type": "number", "minimum": 0.5, "maximum": 4.0}));
+        let speed_cli = cli_view(speed_http, true, Some("param set"));
+        assert_eq!(speed_cli["cliRequestSchema"]["properties"]["value"], json!({"type": "number", "minimum": 0.5, "maximum": 4.0}));
+
+        let mode_http = describe("edit", Some(&with_params), &json!({"parameter": "mode"}))?;
+        assert_eq!(mode_http["requestSchema"]["properties"]["value"], json!({"type": "string", "enum": ["fast", "slow"]}));
+
+        let table_edit = describe("edit", Some(&with_params), &json!({"parameter": "data"}))?;
+        assert_eq!(table_edit["available"], false);
+        let two_arg = describe("edit", Some(&with_params), &json!({"instanceId": "root", "parameter": "title"}))?;
+        assert_eq!(two_arg["available"], false);
+
+        let reset_http = describe("reset", Some(&with_params), &json!({}))?;
+        assert!(reset_http["requestSchema"]["properties"].get("settings").is_none());
+        assert!(reset_http["requestSchema"]["properties"].get("timings").is_none());
+        assert!(reset_http["requestSchema"].get("anyOf").is_none());
+        assert_eq!(reset_http["requestSchema"]["properties"]["parameters"]["items"]["required"], json!(["parameter"]));
+        assert!(reset_http["requestSchema"]["properties"]["parameters"]["items"]["properties"].get("instanceId").is_none());
+        let reset_cli = cli_view(reset_http, true, Some("param reset"));
+        assert_eq!(reset_cli["cliRequestSchema"]["required"], json!(["parameters"]));
+
+        let table_http = describe("table", Some(&with_params), &json!({"parameter": "data"}))?;
+        assert_eq!(table_http["available"], true);
+        assert!(table_http["requestSchema"]["properties"].get("instanceId").is_none());
+        assert!(table_http["requestSchema"]["properties"].get("identity").is_none());
+        assert_eq!(table_http["target"]["table"]["identity"], "id");
+        assert_eq!(describe("table", Some(&with_params), &json!({"parameter": "title"}))?["available"], false);
+
+        let inspect_http = describe("inspect", Some(&with_params), &json!({}))?;
+        assert_eq!(inspect_http["requestSchema"]["properties"]["view"]["enum"], json!(["full", "summary", "parameters"]));
+        assert!(inspect_http["requestSchema"]["properties"].get("instance").is_none());
+        assert!(inspect_http["requestSchema"]["properties"].get("query").is_none());
+        assert!(!command_help("inspect", true).unwrap().contains("--view instances"));
+        assert!(command_help("inspect", true).unwrap().contains("--view parameters"));
+        assert!(command_help("inspect", false).unwrap().contains("--view instances"));
+        assert!(!command_help("param set", true).unwrap().contains("--time"));
+
+        let pro_catalog = cli_view(catalog(None)?, false, None);
+        let pro_edit = pro_catalog["actions"].as_array().unwrap().iter().find(|row| row["id"] == "edit").unwrap();
+        assert!(pro_edit["cli"].as_str().unwrap().contains("<instance>"));
+        let pro_offline = cli_view(describe("edit", None, &json!({}))?, false, Some("param set"));
+        assert!(pro_offline["cliRequestSchema"]["properties"].get("instanceId").is_some());
+        assert!(pro_offline["cliRequestSchema"]["properties"].get("time").is_some());
+        assert!(pro_offline["cli"].as_str().unwrap().contains("<instance>"));
+
+        let keyframe_std = cli_view(describe("keyframe.set", None, &json!({}))?, true, Some("keyframe set"));
+        assert_eq!(keyframe_std["available"], false);
+        assert_eq!(keyframe_std["requiresProjectType"], "pro");
         Ok(())
     }
 }

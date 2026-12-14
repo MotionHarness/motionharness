@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import {useState} from 'react';
 import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {setLocale} from '@motionharness/core/i18n';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {PreviewSettingsMenu} from '../src/components/canvas/PreviewSettingsMenu.js';
 import {TimelineTransport} from '../src/components/timeline/TimelineTransport.js';
@@ -269,4 +270,28 @@ it('places Global before Controls and Properties in Pro and opens Global first w
  expect(templateOrder).toEqual(['dock.global','dock.controls','dock.properties','dock.camera','dock.history']);
  expect(template.container.querySelector('.studio-right-dock')?.getAttribute('data-tab')).toBe('global');
  expect(screen.getByText('Project settings')).toBeTruthy();
+});
+
+it('shows the Standard Parameters tab only when declared, localizes it, and falls back when removed',()=>{
+ const baseline=render(<StudioThemeProvider><WorkspaceShell {...props} projectType="standard" notes={<p>Standard notes</p>}/></StudioThemeProvider>);
+ const baselineOrder=[...baseline.container.querySelectorAll<HTMLElement>('.studio-dock-tabs > button')].map(button=>button.dataset.telemetryId);
+ expect(baselineOrder).toEqual(['dock.notes','dock.history']);
+ cleanup();
+
+ const view=render(<StudioThemeProvider><WorkspaceShell {...props} projectType="standard" notes={<p>Standard notes</p>} parameters={<p>Declared parameters</p>}/></StudioThemeProvider>);
+ const order=[...view.container.querySelectorAll<HTMLElement>('.studio-dock-tabs > button')].map(button=>button.dataset.telemetryId);
+ expect(order).toEqual(['dock.notes','dock.parameters','dock.history']);
+ const tab=screen.getByRole('button',{name:'参数 PARAMS'});
+ fireEvent.click(tab);
+ expect(screen.getByText('Declared parameters')).toBeTruthy();
+ expect(view.container.querySelector('.studio-right-dock')?.getAttribute('data-tab')).toBe('properties');
+
+ act(()=>setLocale('en'));
+ expect(screen.getByRole('button',{name:'Parameters 参数'}).getAttribute('title')).toBe('Parameters');
+
+ view.rerender(<StudioThemeProvider><WorkspaceShell {...props} projectType="standard" notes={<p>Standard notes</p>} parameters={undefined}/></StudioThemeProvider>);
+ const afterOrder=[...view.container.querySelectorAll<HTMLElement>('.studio-dock-tabs > button')].map(button=>button.dataset.telemetryId);
+ expect(afterOrder).toEqual(['dock.notes','dock.history']);
+ expect(screen.getByText('Standard notes')).toBeTruthy();
+ expect(screen.queryByText('Declared parameters')).toBeNull();
 });

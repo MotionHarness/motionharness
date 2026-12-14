@@ -41,6 +41,9 @@ pub fn validate(config: &Value) -> Result<&str> {
                 for key in ["muted","loop"] { if track.get(key).is_some_and(|value|!value.is_boolean()){bail!("Audio {key} must be a boolean");} }
             }
         }
+        if let Some(parameters) = config.get("parameters") {
+            crate::standard::validate_parameters(parameters)?;
+        }
     }
     Ok(kind)
 }

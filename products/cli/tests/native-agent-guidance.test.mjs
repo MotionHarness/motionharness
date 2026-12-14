@@ -18,7 +18,7 @@ test('Standard guide commands read the intended reference and recover path and c
   const commands = [...guide.content.matchAll(/`mh skill --reference (\S+)(?: --section (?:"([^"]+)"|(\S+)))?`/g)]
     .map(([, reference, quotedSection, section]) => ({ reference, section: quotedSection ?? section }));
   const references = [...new Set(commands.map(command => command.reference))];
-  assert.deepEqual([...references].sort(), ['audio', 'conversion', 'hub', 'materials', 'pro', 'rendering']);
+  assert.deepEqual([...references].sort(), ['audio', 'conversion', 'hub', 'materials', 'parameters', 'pro', 'rendering']);
   for (const reference of references) {
     await assert.rejects(f.run('skill', '--reference', `standard/${reference}.md`, '--project', project),
       error => error.message.includes(`Use mh skill --reference ${reference}.`));
@@ -88,9 +88,11 @@ test('discovery starts with Standard and opens Pro only through a requested topi
     const catalog = await f.run('capabilities', ...args);
     assert.equal(catalog.projectType, kind);
     assert(catalog.actions.some(action => action.id === 'render'));
-    assert(!catalog.actions.some(action => action.id === 'edit' || action.id.startsWith('keyframe.')));
+    assert(!catalog.actions.some(action => action.id.startsWith('keyframe.')));
+    assert(catalog.actions.some(action => action.id === 'edit' && !action.available));
     const help = await execute(binary, ['--help', ...args], f.env);
-    assert(!/^  (param|keyframe|instance)\s/m.test(help));
+    assert(!/^  (keyframe|instance)\s/m.test(help));
+    assert.match(help, /^  param\s/m);
     assert.match(help, /^  audio\s/m);
     const audioHelp = await execute(binary, ['audio', '--help', ...args], f.env);
     assert.match(audioHelp, /^  config\s/m);
@@ -138,7 +140,7 @@ test('discovery starts with Standard and opens Pro only through a requested topi
     assert(edit.cliRequestSchema.properties.value);
     assert.equal(edit.requestSchema, undefined);
     assert.equal(edit.available, false);
-    if (kind === 'standard') assert.equal(edit.requiresProjectType, 'pro');
+    if (kind === 'standard') assert.equal(edit.cliRequestSchema.properties.instanceId, undefined);
     assert.deepEqual(JSON.parse(await readFile(configPath, 'utf8')), config);
     const render = await f.run('describe', 'render', ...args);
     assert.deepEqual(render.cliRequestSchema, base.cliRequestSchema);

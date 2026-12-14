@@ -1,10 +1,11 @@
 import type { StandardState } from './viewport.js';
-import type { StandardAudioTrack } from '@motionharness/sdk/standard';
-import { previewProtocol, readPreviewReply, readStandardAudioDeclarations, standardStudioProtocol, validPreviewTarget, type PreviewReceipt, type PreviewTarget } from './preview-protocol.js';
+import type { StandardAudioTrack, StandardValues } from '@motionharness/sdk/standard';
+import { previewProtocol, previewReceipt, readPreviewReply, readStandardAudioDeclarations, standardStudioProtocol, validPreviewTarget, type PreviewReceipt, type PreviewTarget, type WirePreviewTarget } from './preview-protocol.js';
+import { isValidStandardValues, snapshotStandardValues } from './values.js';
 import {beginMetric,endMetric,recordPreviewMetric,type MetricToken} from '../performance.js';
 declare const __MH_PERF__: boolean;
 
-export type { PreviewReceipt } from './preview-protocol.js';
+export type { PreviewReceipt, PreviewTarget } from './preview-protocol.js';
 
 export interface StandardPreviewCallbacks {
   presented(frame: PreviewReceipt): void;
@@ -42,6 +43,7 @@ type Source = { url: URL; sandboxed: false } | { url: URL; sandboxed: true; runt
 
 function openPreview(container: HTMLElement, source: Source, state: StandardState, callbacks: StandardPreviewCallbacks, options: StandardPreviewOptions) {
   if (options.drawingPixelRatio !== undefined && (!Number.isFinite(options.drawingPixelRatio) || options.drawingPixelRatio <= 0)) throw new Error('Drawing pixel ratio must be positive');
+  const initialStateValues = state.document.values !== undefined ? snapshotStandardValues(state.document.values) : undefined;
   const url = source.url;
   const element = document.createElement('iframe');
   element.title = 'MotionHarness preview';
@@ -50,7 +52,11 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
   Object.assign(element.style, { width: `${state.document.settings.width}px`, height: `${state.document.settings.height}px`, border: '0', pointerEvents: 'none' });
   const channel = new MessageChannel();
   let disposed = false, unavailable = false, connected = false, id = 0, epoch = 0, lastSettled = -1;
-  let target: PreviewReceipt | undefined, inFlight: PreviewReceipt | undefined;
+  let target: WirePreviewTarget | undefined, inFlight: WirePreviewTarget | undefined;
+  let syncedValues: StandardValues | undefined, syncedRevision = -1;
+  let lastInputValues: StandardValues | undefined = state.document.values;
+  let lastInputRevision = state.document.revision;
+  let lastInputSnapshot: StandardValues | undefined = initialStateValues;
   const captures = typeof __MH_PERF__ !== 'undefined' && __MH_PERF__ ? new Map<number,MetricToken>() : undefined;
   const finishCaptures = (stage:string,through=Infinity) => {
     if(typeof __MH_PERF__ !== 'undefined' && __MH_PERF__)for(const [request,token] of captures!){
@@ -74,18 +80,29 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
   const sendTarget = () => {
     if (disposed || unavailable || !connected || inFlight || !target || target.id <= lastSettled) return;
     inFlight = target;
-    channel.port1.postMessage({ type: 'target', target }); arm();
+    const includeValues = target.values !== undefined
+      && (target.values !== syncedValues || target.revision !== syncedRevision);
+    const wireTarget: WirePreviewTarget = includeValues ? target : previewReceipt(target);
+    channel.port1.postMessage({ type: 'target', target: wireTarget }); arm();
   };
   const readyTimer = setTimeout(() => { if (!connected) fail(new Error('Preview initialization timed out')); }, 30000);
-  const connect = {
-    generation: state.generation, revision: state.document.revision, styles: state.styles, doubleBuffered: options.doubleBuffered===true, drawingPixelRatio: options.drawingPixelRatio,
+  const buildConnect = () => {
+    const initialValues = target?.values ?? initialStateValues;
+    const initialRevision = target?.values !== undefined ? target.revision : state.document.revision;
+    syncedValues = initialValues;
+    syncedRevision = initialRevision;
+    return {
+      generation: state.generation, revision: initialRevision, styles: state.styles,
+      doubleBuffered: options.doubleBuffered === true, drawingPixelRatio: options.drawingPixelRatio,
+      ...(initialValues !== undefined ? { values: initialValues } : {}),
+    };
   };
   const ready = (event: MessageEvent) => {
     if (disposed || unavailable || connected || event.source !== element.contentWindow) return;
     if (!source.sandboxed) {
       if (event.origin !== url.origin || event.data?.protocol !== previewProtocol || event.data?.type !== 'ready') return;
       connected = true; clearTimeout(readyTimer); window.removeEventListener('message', ready);
-      element.contentWindow!.postMessage({ protocol: previewProtocol, type: 'connect', ...connect }, url.origin, [channel.port2]);
+      element.contentWindow!.postMessage({ protocol: previewProtocol, type: 'connect', ...buildConnect() }, url.origin, [channel.port2]);
       sendTarget();
       return;
     }
@@ -96,7 +113,7 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
     catch (error) { fail(error instanceof Error ? error : new Error(String(error))); return; }
     connected = true; clearTimeout(readyTimer); window.removeEventListener('message', ready);
     source.declared?.(audio);
-    element.contentWindow!.postMessage({ protocol: standardStudioProtocol, type: 'connect', ...connect }, '*', [channel.port2]);
+    element.contentWindow!.postMessage({ protocol: standardStudioProtocol, type: 'connect', ...buildConnect() }, '*', [channel.port2]);
     sendTarget();
   };
   channel.port1.onmessage = (event: MessageEvent<unknown>) => {
@@ -107,6 +124,10 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
     if (!inFlight || frame.buildId !== state.buildId || frame.generation !== state.generation
       || frame.id !== inFlight.id || frame.epoch !== inFlight.epoch
       || frame.revision !== inFlight.revision || frame.time !== inFlight.time || frame.nativeVideoPlaying !== inFlight.nativeVideoPlaying) return;
+    if (inFlight.values !== undefined) {
+      syncedValues = inFlight.values;
+      syncedRevision = inFlight.revision;
+    }
     inFlight = undefined;
     lastSettled = frame.id;
     clearWatchdog();
@@ -133,12 +154,35 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
     element,
     setTarget(value: Omit<PreviewTarget, 'id'>) {
       if (disposed || unavailable) return;
+      let nextValues: StandardValues | undefined;
+      if (value.values !== undefined) {
+        if (value.values === lastInputValues && value.revision === lastInputRevision) {
+          nextValues = lastInputSnapshot;
+        } else {
+          if (!isValidStandardValues(value.values)) throw new Error('Invalid Standard preview target');
+          nextValues = snapshotStandardValues(value.values);
+          lastInputValues = value.values;
+          lastInputRevision = value.revision;
+          lastInputSnapshot = nextValues;
+        }
+      }
+      const nextTarget: WirePreviewTarget = {
+        id: id + 1,
+        epoch: value.epoch,
+        revision: value.revision,
+        time: value.time,
+        buildId: state.buildId,
+        generation: state.generation,
+        ...(value.nativeVideoPlaying !== undefined ? { nativeVideoPlaying: value.nativeVideoPlaying } : {}),
+        ...(nextValues !== undefined ? { values: nextValues } : {}),
+      };
+      if (!validPreviewTarget(nextTarget)) throw new Error('Invalid Standard preview target');
       if(typeof __MH_PERF__ !== 'undefined' && __MH_PERF__ && target && target !== inFlight){
         endMetric(captures!.get(target.id),'preview.cancelled-wait'); captures!.delete(target.id);
       }
+      id = nextTarget.id;
       epoch = value.epoch;
-      target = { ...value, id: ++id, buildId: state.buildId, generation: state.generation };
-      if (!validPreviewTarget(target)) throw new Error('Invalid Standard preview target');
+      target = nextTarget;
       if(typeof __MH_PERF__ !== 'undefined' && __MH_PERF__){const token=beginMetric();if(token)captures!.set(target.id,token);}
       if (connected) { arm(); sendTarget(); }
     },

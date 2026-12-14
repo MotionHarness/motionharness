@@ -26,9 +26,38 @@ globalThis.__mhFrameConnect = bridge => {
 };
 </script>"#;
 
+fn standard_prepare_frame_expression(time: f64, values: Option<&Value>) -> Result<String> {
+    if let Some(values) = values.filter(|value| value.is_object()) {
+        let values = serde_json::to_string(values)?;
+        Ok(format!(
+            "(async () => {{ await globalThis.__mhMount; await globalThis.__mhStandard.prepareFrame({time}, false, {values}); return {{buildId:globalThis.__mhBuildId,time:{time}}}; }})()"
+        ))
+    } else {
+        Ok(format!(
+            "(async () => {{ await globalThis.__mhMount; await globalThis.__mhStandard.prepareFrame({time}); return {{buildId:globalThis.__mhBuildId,time:{time}}}; }})()"
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standard_preview_expression_passes_values_only_when_declared() -> Result<()> {
+        assert_eq!(
+            standard_prepare_frame_expression(0.5, None)?,
+            "(async () => { await globalThis.__mhMount; await globalThis.__mhStandard.prepareFrame(0.5); return {buildId:globalThis.__mhBuildId,time:0.5}; })()"
+        );
+        assert_eq!(
+            standard_prepare_frame_expression(0.5, Some(&Value::Null))?,
+            "(async () => { await globalThis.__mhMount; await globalThis.__mhStandard.prepareFrame(0.5); return {buildId:globalThis.__mhBuildId,time:0.5}; })()"
+        );
+        let expression = standard_prepare_frame_expression(1.25, Some(&json!({"title": "Hello", "count": 2})))?;
+        assert!(expression.contains("prepareFrame(1.25, false, {\"count\":2,\"title\":\"Hello\"})")
+            || expression.contains("prepareFrame(1.25, false, {\"title\":\"Hello\",\"count\":2})"), "{expression}");
+        Ok(())
+    }
 
     #[tokio::test]
     #[ignore = "requires installed Chrome; run explicitly for capture lifecycle verification"]
@@ -103,17 +132,27 @@ impl Session {
     }
 
     pub(super) async fn preview_frame_page(&self, generation: &str, standard: bool) -> Result<Response> {
-        let state = {
+        let (state, values) = {
             let current = self.active.read().await;
             let state = &current.as_ref().context("Composition is preparing")?.state;
             if state["generation"].as_str() != Some(generation) || (state["projectType"] == "standard") != standard {
                 bail!("Preview frame version is no longer available");
             }
-            json!({"generation":generation,"styles":state["styles"],"schema":{"projectType":state["projectType"]}})
+            (
+                json!({"generation":generation,"styles":state["styles"],"schema":{"projectType":state["projectType"]}}),
+                standard.then(|| state["document"].get("values").filter(|value| value.is_object()).cloned()).flatten(),
+            )
         };
         let base = if standard { format!("{}/preview/{generation}", self.base) } else { format!("{}/", self.base) };
         let bridge = if standard { "" } else { COMPOSITION_CAPTURE_BRIDGE };
-        let metas = format!("<base href=\"{base}\">{bridge}");
+        let values_script = match values {
+            Some(values) => format!(
+                r#"<script id="mh-standard-values" type="application/json">{}</script>"#,
+                serde_json::to_string(&values)?.replace('<', "\\u003c")
+            ),
+            None => String::new(),
+        };
+        let metas = format!("<base href=\"{base}\">{values_script}{bridge}");
         Ok(content("text/html", self.html(Some(&state), Some("frame"), &metas).await?.into_bytes()))
     }
 
@@ -195,7 +234,7 @@ impl Session {
             for (index, time) in times.iter().copied().enumerate() {
                 self.require_preview_version(&initial,epoch).await?;
                 let expression = if standard {
-                    format!("(async () => {{ await globalThis.__mhMount; await globalThis.__mhStandard.prepareFrame({time}); return {{buildId:globalThis.__mhBuildId,time:{time}}}; }})()")
+                    standard_prepare_frame_expression(time, initial.state["document"].get("values").filter(|_| index == 0))?
                 } else {
                     format!("(async () => {{ await globalThis.__mhMount; return globalThis.__mhCaptureFrame({time}); }})()")
                 };

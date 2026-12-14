@@ -931,6 +931,7 @@ export const hostErrorMessages = {
   "无法读取 Studio 的响应；重试前请先检查当前作品": "Studio response was not readable; inspect current work before retrying",
   "Studio 连接已关闭": "Studio connection is closed",
   "Studio 路由无效": "Invalid Studio route",
+  "标准版预览版本已更改": "Standard preview build changed",
   "Studio 编辑已锁定": "Studio editing is locked",
   "文档在这些 Studio 编辑之外被修改；应用下一次编辑前请先检查": "Document changed outside these Studio edits; inspect before applying the next edit",
   "AI 笔记不可用": "AI notes are unavailable",
