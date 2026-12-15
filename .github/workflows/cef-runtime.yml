@@ -46,7 +46,14 @@ jobs:
           node-version: '22.15.0'
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja cmake
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          missing=()
+          command -v ninja >/dev/null 2>&1 || missing+=(ninja)
+          command -v cmake >/dev/null 2>&1 || missing+=(cmake)
+          if [ "${#missing[@]}" -gt 0 ]; then brew install "${missing[@]}"; fi
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build build-essential libglib2.0-dev libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64
@@ -67,6 +74,7 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 call "%ProgramFiles%\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
+          where cmake ninja cl tar
           node products/cli/release/cef/build.mjs --platform win32-x64 --work .tmp/cef-build/win32-x64 --source-cache .tmp/cef-sources
       - name: Pack CEF runtime
         run: node products/cli/release/cef/pack.mjs --platform "${{ matrix.platform }}" --runtime ".tmp/cef-build/${{ matrix.platform }}/result" --out ".tmp/cef-artifacts/${{ matrix.platform }}"
