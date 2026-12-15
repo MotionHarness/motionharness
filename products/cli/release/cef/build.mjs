@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs';
 import { chmod, copyFile, cp, lstat, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import { releasePlatforms } from '../platform.mjs';
 
-const execFileAsync = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../../../..');
 const workerSourceDir = join(repoRoot, 'packages', 'cef-worker');
@@ -27,8 +26,24 @@ async function hashFile(path, algorithm) {
   return hash.digest('hex');
 }
 
+function log(message) {
+  process.stderr.write(`[cef-build ${new Date().toISOString()}] ${message}\n`);
+}
+
 async function run(program, args, options = {}) {
-  await execFileAsync(program, args, { maxBuffer: 32 * 1024 * 1024, ...options });
+  log(`run ${program} ${args.join(' ')}`);
+  await new Promise((resolvePromise, reject) => {
+    const child = spawn(program, args, {
+      stdio: ['ignore', process.stderr, process.stderr],
+      windowsHide: true,
+      ...options,
+    });
+    child.once('error', reject);
+    child.once('exit', (code, signal) => {
+      if (code === 0) resolvePromise();
+      else reject(new Error(`${program} failed (${signal ?? code})`));
+    });
+  });
 }
 
 function escapeXml(value) {
@@ -93,7 +108,8 @@ async function ensureSdk({ platform, workDir, sourceCache, sdkDir }) {
   }
   if (needDownload) {
     const url = `${cefSources.baseUrl.replace(/\/$/, '')}/${encodeURIComponent(spec.archive)}`;
-    const response = await fetch(url);
+    log(`downloading ${spec.archive} (${spec.size} bytes)`);
+    const response = await fetch(url, { signal: AbortSignal.timeout(10 * 60 * 1000) });
     if (!response.ok || !response.body) {
       throw new Error(`Failed to download CEF SDK from ${url}: HTTP ${response.status}`);
     }
@@ -110,12 +126,17 @@ async function ensureSdk({ platform, workDir, sourceCache, sdkDir }) {
       throw new Error(`CEF SDK SHA-1 mismatch: expected ${spec.sha1}, got ${digest}`);
     }
     await rename(partPath, archivePath);
+    log(`downloaded and verified ${spec.archive}`);
+  } else {
+    log(`using cached ${spec.archive}`);
   }
   const extracted = join(workDir, 'sdk');
   if (!existsSync(join(extracted, 'CMakeLists.txt'))) {
     await rm(extracted, { recursive: true, force: true });
     await mkdir(extracted, { recursive: true });
+    log(`extracting ${spec.archive}`);
     await run('tar', ['-xjf', archivePath, '--strip-components=1', '-C', extracted]);
+    log(`extracted ${spec.archive}`);
   }
   return extracted;
 }
@@ -189,7 +210,7 @@ export async function buildCefRuntime({
   wrapperLib,
   cmakeBin = 'cmake',
   ninjaBin,
-  jobs = 8,
+  jobs = Math.max(1, availableParallelism()),
 }) {
   assert(Object.hasOwn(releasePlatforms, platform), `Unsupported platform: ${platform}`);
   const spec = cefSources.platforms[platform];
@@ -257,6 +278,7 @@ export async function buildCefRuntime({
   assert(existsSync(builtBinary), `Missing built worker binary at ${builtBinary}`);
 
   const resultDir = join(workDir, 'result');
+  log(`assembling runtime for ${platform}`);
   await rm(resultDir, { recursive: true, force: true });
   if (platform.startsWith('darwin-')) {
     await assembleMacos(resolvedSdk, builtBinary, resultDir);
@@ -300,7 +322,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   let wrapperLib;
   let cmakeBin = 'cmake';
   let ninjaBin;
-  let jobs = 8;
+  let jobs = Math.max(1, availableParallelism());
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--platform') platform = args[++i];
