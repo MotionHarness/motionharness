@@ -203,7 +203,10 @@ export async function runContributionPlan(plan, { root = workspace, env = proces
   writeFileSync(join(directory, 'plan.json'), JSON.stringify(plan, null, 2) + '\n');
   const report = { completed: [], success: false };
   try {
-    if (plan.requiresBrowser) executionEnv.MH_BROWSER_PATH = findBrowserExecutable({ env: executionEnv });
+    if (plan.requiresBrowser) {
+      executionEnv.MH_BROWSER_PATH = findBrowserExecutable({ env: executionEnv });
+      if (executionEnv.MH_RENDER_ENGINE === undefined) executionEnv.MH_RENDER_ENGINE = 'chromium';
+    }
     for (const command of plan.commands) {
       console.log(`[contribution] ${command.id}`);
       report.running = command.id;

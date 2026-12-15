@@ -6,7 +6,7 @@ import { createPlan } from './workspace.mjs';
 import { nodeCommand } from './node-command.mjs';
 test('Rust builds keep portable toolchain, network and temporary-directory configuration', () => {
   const config = JSON.parse(readFileSync(new URL('../turbo.json', import.meta.url), 'utf8'));
-  for (const name of ['CARGO_HOME', 'CARGO_TARGET_DIR', 'RUSTUP_HOME', 'CARGO_BUILD_JOBS', 'CARGO_HTTP_PROXY', 'CARGO_HTTP_CAINFO', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy', 'TMPDIR', 'TEMP', 'TMP', 'MH_BROWSER_PATH']) {
+  for (const name of ['CARGO_HOME', 'CARGO_TARGET_DIR', 'RUSTUP_HOME', 'CARGO_BUILD_JOBS', 'CARGO_HTTP_PROXY', 'CARGO_HTTP_CAINFO', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy', 'TMPDIR', 'TEMP', 'TMP', 'MH_BROWSER_PATH', 'MH_RENDER_ENGINE']) {
     assert(config.globalPassThroughEnv.includes(name), `${name} must reach the Rust build without entering cache keys`);
   }
 });

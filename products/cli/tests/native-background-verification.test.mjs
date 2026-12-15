@@ -12,6 +12,7 @@ const pro=`import{defineComponent,defineComposition,useFrame,useTime}from'@motio
 
 for(const type of ['standard','pro'])test(`${type} background frames, clips and mixes preserve paused, frozen and playing Studio through failure/cancellation`,{timeout:180000},async t=>{
   const f=await nativeFixture(t,`background-verification-${type}`);
+  f.env.MH_RENDER_ENGINE='chromium';
   let directory;
   if(type==='standard'){
     ({directory}=await f.standardProject('project',{scene:standard,config:{width:64,height:48,duration,fps:10,audio:[{src:'tone.wav',duration:4}]},files:{'tone.wav':testTone(4)},open:false}));

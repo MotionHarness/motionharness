@@ -246,6 +246,8 @@ export async function verifyBinaryArtifact(tag, platform, artifactsDirectory, { 
       MH_TELEMETRY_DATA_DIR: join(workRoot, 'telemetry'),
       MH_TELEMETRY_ENDPOINT: '',
       MH_MEDIA_AUTO_DOWNLOAD: '0',
+      MH_CEF_AUTO_DOWNLOAD: '0',
+      MH_RENDER_ENGINE: 'chromium',
     };
     const nativeVersion = (await command(executable, ['--version'], { cwd: workRoot, env: runEnv, capture: true })).stdout.trim();
     assert.equal(nativeVersion, `mh ${version}`, 'Verified binary version differs');

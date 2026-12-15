@@ -25,8 +25,8 @@ pub use mh_frame_runtime::{page_error, session::BrowserKind};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Engine {
-    #[default]
     Auto,
+    #[default]
     Cef,
     Chromium,
 }
@@ -34,8 +34,8 @@ pub enum Engine {
 impl Engine {
     pub fn parse(value: &str) -> Result<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "" | "auto" => Ok(Self::Auto),
-            "cef" => Ok(Self::Cef),
+            "" | "cef" => Ok(Self::Cef),
+            "auto" => Ok(Self::Auto),
             "chromium" | "chrome" => Ok(Self::Chromium),
             other => bail!("Render engine must be auto, cef or chromium, not {other}"),
         }
@@ -44,7 +44,7 @@ impl Engine {
     pub fn from_env() -> Result<Self> {
         match std::env::var("MH_RENDER_ENGINE") {
             Ok(value) => Self::parse(&value),
-            Err(std::env::VarError::NotPresent) => Ok(Self::Auto),
+            Err(std::env::VarError::NotPresent) => Ok(Self::Cef),
             Err(_) => bail!("MH_RENDER_ENGINE must be valid Unicode"),
         }
     }
@@ -797,7 +797,8 @@ mod capture_tests {
 
     #[test]
     fn parses_render_engine_names() -> Result<()> {
-        assert_eq!(Engine::parse("")?, Engine::Auto);
+        assert_eq!(Engine::default(), Engine::Cef);
+        assert_eq!(Engine::parse("")?, Engine::Cef);
         assert_eq!(Engine::parse("auto")?, Engine::Auto);
         assert_eq!(Engine::parse("CEF")?, Engine::Cef);
         assert_eq!(Engine::parse("chromium")?, Engine::Chromium);

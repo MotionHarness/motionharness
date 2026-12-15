@@ -67,8 +67,7 @@ MP4 保留 sRGB 明暗曲线，使用 BT.709 YUV 矩阵与视频范围，并同�
 使用主 CLI 创建和更新动效。开发安装方法、恢复方式和原生侧栏的当前限制见
 [达芬奇组件说明](../../packages/bridge/davinci/README.md)。
 
-Linux 源码开发也可使用 Chromium。CLI 自动从 PATH 查找浏览器；macOS 同时支持标准 Applications
-安装位置。Chrome/Chromium 都找不到时再查找 Microsoft Edge。`mh doctor` 的 `browser` 字段报告找到的路径、来源和版本，`browser.launch.gpu` 报告 Chrome 的 GPU 合成、光栅化和 WebGL 状态；软件合成时给出警告。设置 `MH_BROWSER_PATH` 可指定可执行文件或 PATH 中的命令名，显式设置无效时会直接报错。`MH_BROWSER_ARGS` 可为 MotionHarness 启动的浏览器追加以空格分隔的 Chromium 开关（用于诊断，例如 `--use-angle=d3d11`），不能包含 `--headless`、`--remote-debugging-*` 和 `--user-data-dir`。
+默认情况下 CLI 使用按需受控下载的 CEF 运行时（可用 `MH_CEF_RUNTIME_DIR` 指定本地目录），不会静默回退系统 Chrome/Edge，也会忽略 `MH_BROWSER_PATH`。如需使用系统 Chrome/Chromium/Edge 或 `MH_BROWSER_PATH`，请显式传入 `--engine chromium`／`--engine auto` 或设置 `MH_RENDER_ENGINE=chromium`／`auto`（Chrome/Chromium 都找不到时再查找 Microsoft Edge；显式设置无效的 `MH_BROWSER_PATH` 会直接报错）。`mh doctor` 的 `browser` 字段报告找到的引擎、路径、来源和版本，`browser.launch.gpu` 报告 GPU 合成、光栅化和 WebGL 状态；软件合成时给出警告。`MH_BROWSER_ARGS` 可为 MotionHarness 启动的浏览器追加以空格分隔的 Chromium 开关（用于诊断，例如 `--use-angle=d3d11`），不能包含 `--headless`、`--remote-debugging-*`、`--user-data-dir`、`--mh-profile` 和 `--mh-log`。
 
 MP4、MOV、GIF、WebP、APNG 和 PNG 序列导出用多个并行截图 worker，每个 worker 是一个独立的无头浏览器进程；
 同一浏览器的多个窗口共用一个合成器，加窗口不再变快。

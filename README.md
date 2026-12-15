@@ -303,7 +303,7 @@ products/cli/target/debug/MotionHarness new .tmp/demo --type pro --sdk "file:$(p
 products/cli/target/debug/MotionHarness open .tmp/demo --local-only
 ```
 
-The example paths are for macOS and Linux. The Windows executable is `MotionHarness.exe`. Use `MH_BROWSER_PATH` to specify a browser executable or a command on `PATH`. Run `mh doctor` to see which browser the CLI resolved.
+The example paths are for macOS and Linux. The Windows executable is `MotionHarness.exe`. By default `mh` uses the managed CEF runtime downloaded on demand (override with `MH_CEF_RUNTIME_DIR`). To use external Chrome, Chromium, or Edge (and `MH_BROWSER_PATH`), pass `--engine chromium` / `--engine auto` or set `MH_RENDER_ENGINE=chromium` / `auto`. Run `mh doctor` to see which engine the CLI resolved.
 
 macOS and Windows release packages include standalone FFmpeg and ffprobe (**GPL-2.0-or-later**, built with `libx264` and `libx265`). The package includes the corresponding sources, licenses, and rebuild scripts under `licenses/media`. Linux uses system FFmpeg and ffprobe. Use `MH_FFMPEG` and `MH_FFPROBE` to select compatible executables. MotionHarness writes PNG, APNG, PNG sequences, and WAV directly.
 

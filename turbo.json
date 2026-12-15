@@ -63,6 +63,7 @@
     "TMPDIR",
     "TEMP",
     "TMP",
-    "MH_BROWSER_PATH"
+    "MH_BROWSER_PATH",
+    "MH_RENDER_ENGINE"
   ]
 }

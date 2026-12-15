@@ -8,6 +8,7 @@ import { execute, nativeBinary, nativeFixture, readPng, readPngPixel } from './n
 
 test('optional saved-media playback completes silently without touching a Studio or changing the file', {timeout:90000}, async t=>{
  const f=await nativeFixture(t,'file-playback');
+ f.env.MH_RENDER_ENGINE='chromium';
  const file=join(f.root,'encoded <clip> #.mp4');
  await copyFile(new URL('./fixtures/video-original.mp4',import.meta.url),file);
  const before=await readFile(file),project=join(f.root,'no-project');
@@ -35,6 +36,7 @@ test('optional saved-media playback completes silently without touching a Studio
 
 test('cancelling a running file playback closes its isolated browser and preserves the media', {timeout:60000,skip:process.platform==='win32'}, async t=>{
   const f=await nativeFixture(t,'file-playback-cancel'),file=join(f.root,'long.wav'),project=join(f.root,'inspection');
+  f.env.MH_RENDER_ENGINE='chromium';
   await execute(process.env.MH_FFMPEG??'ffmpeg',['-v','error','-nostdin','-f','lavfi','-i','sine=duration=20','-c:a','pcm_s16le',file],f.env,f.root);
   const original=await readFile(file),scratch=join(project,'.tmp/previews');
   const child=spawn(nativeBinary,['preview','--file',file,'--check-playback','--project',project],{env:f.env,stdio:['ignore','pipe','pipe']});
