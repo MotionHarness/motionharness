@@ -39,21 +39,15 @@ pub fn timing_editable(document: &Value, schema: &Value, id: &str) -> Result<boo
     declared_timing_editable(document, schema, id)
 }
 
-pub(crate) fn declared_timing_editable(document: &Value, schema: &Value, id: &str) -> Result<bool> {
+pub fn declared_timing_editable(document: &Value, schema: &Value, id: &str) -> Result<bool> {
     for owner in object(&document["instances"])?.values() {
-        if crate::attached::references(owner).any(|r| r["$instance"] == id)
-        {
+        if crate::attached::references(owner).any(|r| r["$instance"] == id) {
             return Ok(true);
         }
         for (name, field) in
             object(&schema["components"][string(&owner["componentId"])?]["parameters"])?
         {
-            if field["kind"] == "component" && owner["values"][name]["$instance"] == id
-                || field["kind"] == "component-list"
-                    && owner["values"][name]
-                        .as_array()
-                        .is_some_and(|refs| refs.iter().any(|r| r["$instance"] == id))
-            {
+            if commands::field_children(field, &owner["values"][name])?.contains(&id) {
                 return Ok(field["editableTiming"] != false);
             }
         }

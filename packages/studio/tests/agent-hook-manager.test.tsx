@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
-import {act,cleanup,fireEvent,render,waitFor,within} from '@testing-library/react';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {StudioI18nProvider} from '../src/lib/i18n.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {AgentHookProvider} from '../src/components/workspace/agent-hooks.js';
@@ -9,8 +8,6 @@ import {WorkspaceTopbar} from '../src/components/workspace/WorkspaceTopbar.js';
 import type {AgentSyncStatus} from '../src/studio/agent-sync.js';
 import type {StudioRequest} from '../src/studio/transport.js';
 
-beforeEach(()=>vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}}));
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 const name='Automatic marker sync';
 const shortcut=()=>document.querySelector<HTMLButtonElement>('[data-telemetry-id="topbar.agent-hooks"]');
 function mount(request:StudioRequest){

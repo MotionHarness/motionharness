@@ -1,86 +1,12 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
-import {createServer} from 'node:http';
 import {appendFile,readFile,access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {nativeFixture} from './native-harness.mjs';
+import {createMockHubServer} from './fixtures/mock-hub-server.mjs';
 
-const sha = bytes => createHash('sha256').update(bytes).digest('hex');
-const projectId='R9ipT3mn',buildIds=['qXD96Wq4','qXD96Wq5','qXD96Wq6','qXD96Wq7'];
-const now = () => Math.floor(Date.now()/1000);
-
-async function cloudFixture(t,f) {
-  const state={project:null,builds:[],comments:[],uploads:[],completions:[],keys:[],share:null};
-  const view=()=>({...state.project,share:state.share?{active:true,createdAt:now()}:{active:false,createdAt:null},
-    currentBuild:[...state.builds].reverse().find(build=>build.state==='succeeded')??null,latestBuild:state.builds.at(-1)??null,
-    openComments:state.comments.filter(comment=>comment.state==='open').length,closedComments:state.comments.filter(comment=>comment.state==='closed').length});
-  const server=createServer(async(req,res)=>{
-    const url=new URL(req.url,'http://localhost'),path=url.pathname;
-    const body=Buffer.concat(await Array.fromAsync(req));
-    const reply=(value,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(value));};
-    const session=()=>({user:{id:'author',providerKey:'test:author',displayName:'Author'},credential:{id:'credential',deviceName:'Test CLI',createdAt:now(),expiresAt:now()+3600,scope:'hub'}});
-    if(path==='/auth/device/code')return reply({device_code:'d'.repeat(43),user_code:'ABCD-EFGH',verification_uri:origin+'/device',expires_in:600,interval:1});
-    if(path==='/auth/device/token')return reply({access_token:'mh_cli_'+'x'.repeat(43),token_type:'Bearer',expires_in:3600,scope:'hub',...session()});
-    if(path==='/auth/cli/session')return reply(session());
-    if(path==='/upload'){state.uploads.push(body);return reply({});}
-    if(path==='/v1/hub/projects'&&req.method==='POST'){
-      state.keys.push(req.headers['idempotency-key']);
-      state.project??={id:projectId,...JSON.parse(body),ownerUserId:'author',ownerName:'Author',commentsEnabled:true,createdAt:now(),updatedAt:now()};
-      return reply(view(),201);
-    }
-    if(path===`/v1/hub/projects/${projectId}`){
-      if(req.method==='PATCH')Object.assign(state.project,JSON.parse(body));
-      return reply(view());
-    }
-    if(path===`/v1/hub/projects/${projectId}/builds`){
-      state.keys.push(req.headers['idempotency-key']);
-      const input=JSON.parse(body);
-      const build={id:buildIds[state.builds.length],projectId,number:state.builds.length+1,state:'uploading',projectType:state.project.projectType,sourceSha256:input.sourceSha256,uploadSha256:input.uploadSha256,closedComments:0,createdAt:now(),finishedAt:null,job:null};
-      state.builds.push(build);
-      return reply({build,upload:{method:'PUT',url:origin+'/upload',expiresAt:now()+900,maxBytes:input.uploadBytes,headers:{}}},201);
-    }
-    const build=/^\/v1\/hub\/projects\/builds\/([^/]+)(\/complete)?$/.exec(path);
-    if(build){
-      const item=state.builds.find(value=>value.id===build[1]);
-      if(build[2]){
-        state.completions.push(JSON.parse(body));
-        assert.equal(sha(state.uploads.at(-1)),item.uploadSha256);
-        item.state='processing';item.job={id:'job',state:'queued',phase:'queued',attempt:1,errorCode:null,retryable:false};
-        return reply(item,202);
-      }
-      if(item.state==='processing'){
-        item.state='succeeded';item.finishedAt=now();item.job={...item.job,state:'succeeded',phase:'validate'};
-        for(const comment of state.comments.filter(value=>value.state==='open')){comment.state='closed';comment.closedByBuildNumber=item.number;item.closedComments++;}
-      }
-      return reply({...item,diagnostics:[]});
-    }
-    if(path===`/v1/hub/projects/${projectId}/comments`){
-      const items=state.comments.filter(comment=>comment.state===(url.searchParams.get('state')??'open'));
-      return reply({items,commentsEnabled:state.project.commentsEnabled,markerSequence:state.comments.length});
-    }
-    if(path===`/v1/hub/projects/${projectId}/share`){
-      const {action}=JSON.parse(body);
-      if(action==='create'&&state.share)return reply({error:'share_exists',hint:'The link is shown only once. Reset it to get a new link.'},409);
-      state.share=action==='revoke'?null:'token-'+(state.builds.length+Math.random());
-      return reply({share:{active:!!state.share,createdAt:state.share?now():null},token:state.share,url:state.share&&origin+'/s/'+state.share+'/'});
-    }
-    return reply({error:'not_found',hint:'Not found'},404);
-  });
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const origin='http://localhost:'+server.address().port;
-  t.after(()=>new Promise(resolve=>server.close(resolve)));
-  Object.assign(f.env,{MH_AUTH_DIR:join(f.root,'auth'),MH_API_BASE_URL:origin,MH_HUB_SITE_URL:origin});
-  await f.run('auth','login','--no-wait');
-  await f.run('auth','wait');
-  const comment=(id,marker,name='Client')=>{
-    const number=state.comments.length+1;
-    const item={id,number,marker:{id,timeSpace:'project',number,...marker},author:{name,avatar:null},state:'open',buildNumber:state.builds.length,closedByBuildNumber:null,agentComment:null,editable:false,deletable:true,createdAt:now(),updatedAt:now(),closedAt:null};
-    state.comments.push(item);
-    return item;
-  };
-  return {state,origin,comment};
-}
+const projectId='R9ipT3mn';
+const cloudFixture = (t, f) => createMockHubServer(t, f, { projectId, autoLogin: true, strictShareCreate: true });
 
 test('cloud push, pull and share keep comments and local markers in step',{timeout:240000},async t=>{
   const f=await nativeFixture(t,'cloud');

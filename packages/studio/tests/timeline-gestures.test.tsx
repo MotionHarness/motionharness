@@ -1,8 +1,7 @@
-// @vitest-environment jsdom
 import { useMemo, useRef, useState } from 'react';
 import {createStandardAudioLayout} from '../src/standard/audio-layout.js';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { fireEvent, render, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { defineComponent, defineComposition, discoverComposition } from '@motionharness/sdk';
 import { createCompositionDocument } from '@motionharness/core/composition';
 import type { StandardState } from '@motionharness/core/standard-viewport';
@@ -31,13 +30,7 @@ function Fixture({kind,locked=false}:{kind:'standard'|'pro';locked?:boolean}) {
       :<CompositionTimeline document={document} schema={schema} view={view} time={view.time} locked={locked} seek={()=>{}} move={async()=>{}} operation={operation}/>}
   </StudioThemeProvider></StudioScopeProvider></div></>;
 }
-beforeEach(()=>{
-  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
-  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(400);
-  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(200);
-  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue(new DOMRect(20,0,200,100));
-});
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
+beforeEach(() => { vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(400); vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(200); vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue(new DOMRect(20,0,200,100)); });
 const wheel = (target:Element,init:WheelEventInit) => { const event=new WheelEvent('wheel',{bubbles:true,cancelable:true,...init});fireEvent(target,event);return event; };
 const gesture = (target:Element|Window,type:string,scale=1) => {const event=new Event(type,{bubbles:true,cancelable:true});Object.assign(event,{scale,clientX:70,clientY:50});fireEvent(target,event);return event;};
 

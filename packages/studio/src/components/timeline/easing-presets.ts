@@ -6,4 +6,3 @@ export const easingLabels: Record<(typeof NAMED_EASINGS)[number], string> = {
   "power4-out": "四次缓出", "power4-in-out": "四次缓入缓出", "expo-in-out": "指数缓动",
   "step-start": "起点跳变", "step-end": "冻结帧",
 };
-export const easingOptions=[...NAMED_EASINGS.map(name=>[name,easingLabels[name]] as const),['custom','自定义贝塞尔'] as const];

@@ -26,6 +26,17 @@ logical dimensions, viewport layout and project data. Preview rate only controls
 which times the host requests; it does not change project FPS or export sampling.
 These settings add no author API, scheduling callbacks or project-format fields.
 
+Standard scenes can expose optional [parameters](../../products/cli/skills/mh-author/standard/parameters.md)
+in `mh.json`. The factory receives an initial snapshot in `context.values`.
+Read the current snapshot in `prepareFrame(time, values)` on every call, including
+repeat visits to the same time. Standard tables use plain rows. Edits pin the whole table.
+
+The host records which values follow source defaults. Standard saves that list
+on the scene and Pro on each instance. An explicit edit pins a value even when
+it equals the default. Resetting a linked or pinned field resumes following.
+Pro limits this to ordinary scalar fields. Initial overrides, animation tracks,
+computed outputs, media bindings and unmarked legacy values keep their saved data.
+
 Standard audio parameter edits keep the current compiled scene when the default
 Vite pipeline confirms that it does not depend on `mh.json`. Configuration imports
 (including raw/URL assets and workers) and custom Vite configurations keep the full

@@ -4,8 +4,7 @@ import { mkdir, readdir, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage } from './native-harness.mjs';
 
 test('stable Studio entry reconnects, reopens a recycled session and survives daemon restart', { timeout: 240000 }, async t => {
   const f = await nativeFixture(t, 'reconnect');
@@ -13,12 +12,11 @@ test('stable Studio entry reconnects, reopens a recycled session and survives da
   const opened = await f.project('Project');
   assert.match(new URL(opened.url).pathname, /^\/projects\/project\/[A-Za-z0-9_-]{22}$/);
   assert.match(new URL(opened.sessionUrl).pathname, /^\/s\/[0-9a-f]{64}$/);
-  const browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable() });
-  t.after(() => browser.close());
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  await context.addInitScript(() => localStorage.setItem('mh.ui.locale', 'en'));
-  const page = await context.newPage();
-  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  const { context, page, errors } = await openBrowserPage(t, {
+    viewport: { width: 1280, height: 900 },
+    initScript: () => localStorage.setItem('mh.ui.locale', 'en'),
+    formatError: error => error.message,
+  });
   let disconnected = false, blockRecovery = false;
   await page.route('**/s/**/api/**', async route => {
     if (disconnected && /\/api\/(?:state(?:\?|$)|studio\/(?:attach|report))/.test(route.request().url())) {

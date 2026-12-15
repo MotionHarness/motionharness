@@ -1,16 +1,10 @@
+mod common;
+use common::fixture;
 use mh_edit_kernel::{commands, document, markers};
 use serde_json::{json, Value};
 
-fn fixture() -> (Value, Value) {
-    let fixture: Value = serde_json::from_str(include_str!("../../../products/cli/tests/fixtures/domain-contract.json")).unwrap();
-    let schema = fixture["schema"].clone();
-    let document = document::create(&schema, &json!({})).unwrap();
-    (schema, document)
-}
 fn edit(document: &Value, schema: &Value, input: Value) -> Value {
-    let mut input = input;
-    input["expectedRevision"] = document["revision"].clone();
-    commands::apply(document, schema, "markers", &input).unwrap()
+    common::apply(document, schema, "markers", input)
 }
 
 #[test]

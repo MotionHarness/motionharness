@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ProjectTypeInfo, type StudioProjectType } from "./ProjectTypeInfo.js";
 import { AgentHookStatus } from "./agent-hooks.js";
 import type { ReactNode } from "react";
@@ -21,9 +21,11 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@motio
 import { StudioMark } from "./StudioLogo.js";
 import { StudioShortcutsDialog } from "./StudioShortcutsDialog.js";
 import { useStudioI18n } from "../../lib/i18n.js";
-import { PerformanceMenuSlot, type PerformanceControls } from "./performance-menu.js";
 import { useMenuSelection } from "../common/useMenuSelection.js";
 import { ProjectMenu, type ProjectMenuItem, type ProjectMenuSection } from "./project-menu.js";
+
+export interface PerformanceControls { menu: ReactNode; trigger: ReactNode }
+export const PerformanceMenuSlot = createContext<((controls: PerformanceControls | null) => void) | null>(null);
 
 export type StudioTopbarActions = (context: { busy: boolean }) => ReactNode;
 

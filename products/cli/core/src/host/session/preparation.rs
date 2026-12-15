@@ -99,9 +99,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires installed Chrome; run explicitly for preparation cleanup verification"]
     async fn stopped_waiting_preserves_runtime_cleanup_and_drains_tracked_jobs() -> Result<()> {
-        let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/preparation-tests");
-        fs::create_dir_all(&temporary)?;
-        let project = tempfile::tempdir_in(temporary)?;
+        let project = crate::test_support::tmp_dir("preparation-tests")?;
         let root = fs::canonicalize(project.path())?;
         let requested = Arc::new(tokio::sync::Notify::new());
         let notify = requested.clone();

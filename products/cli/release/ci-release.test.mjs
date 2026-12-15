@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { parse } from 'yaml';
 import { writeTar } from './tar.mjs';
+import { sha256 } from './dependencies.mjs';
+import { withTempDir, writeFileAt, writeJsonAt } from './test-helpers.mjs';
 import {
   bridgeNativeFiles,
   bridgePackageName,
@@ -44,14 +45,10 @@ const nativeNames = ['@motionharness/cli-darwin-arm64', intelName, '@motionharne
 const idToken = [JSON.stringify({ alg: 'RS256' }), JSON.stringify({ repository_visibility: 'private' }), 'mock-signature'].map(value => Buffer.from(value).toString('base64url')).join('.');
 const npmCli = process.env.MH_RELEASE_NPM_CLI;
 const oidcEnv = registryUrl => ({ ...process.env, GITHUB_ACTIONS: 'true', ACTIONS_ID_TOKEN_REQUEST_URL: registryUrl + 'oidc', ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken, MH_RELEASE_REPOSITORY_VISIBILITY: 'public' });
-const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const file = async (root, path, contents) => { await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), contents); };
-const json = (root, path, value) => file(root, path, JSON.stringify(value, null, 2));
-async function temporary(action) {
-  const parent = resolve('.tmp/release-ci/tests'); await mkdir(parent, { recursive: true });
-  const root = await mkdtemp(join(parent, 'case-'));
-  try { return await action(root); } finally { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
-}
+const hash = sha256;
+const file = writeFileAt;
+const json = (root, path, value) => writeJsonAt(root, path, value, 2);
+const temporary = action => withTempDir('release-ci/tests', action);
 async function versions(root) {
   await json(root, 'products/sdk/package.json', { version }); await json(root, 'products/cli/package.json', { version });
   await file(root, 'products/cli/Cargo.toml', `[package]\nname = "mh-cli"\nversion = "${version}"\n`);

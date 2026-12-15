@@ -485,14 +485,13 @@ pub fn project_projection(
     let chain = path(document, schema, id)?;
     project_projection_from_path(document, &chain, target, input_space, clip, &mut ProjectionCache::default())
 }
-pub(crate) fn project_projection_from_path(
+fn chain_domains(
     document: &Value,
     chain: &[&Value],
-    target: Projection,
     input_space: bool,
     clip: bool,
     cache: &mut ProjectionCache,
-) -> Result<Vec<Projection>> {
+) -> Result<Option<Vec<(Projection, f64)>>> {
     let mut domains = Vec::new();
     let mut parent = Interval {
         start: 0.0,
@@ -523,14 +522,14 @@ pub(crate) fn project_projection_from_path(
             }
         };
         if domain.end < domain.start {
-            return Ok(vec![]);
+            return Ok(None);
         }
         let end_open = clip
             && instance["linkedVideo"] != true
             && instance["timing"].get("duration").is_some()
             && end <= parent.end;
         if domain.start == domain.end && end_open {
-            return Ok(vec![]);
+            return Ok(None);
         }
         domains.push((
             Projection {
@@ -547,6 +546,19 @@ pub(crate) fn project_projection_from_path(
             cache.bounds(instance, domain)?
         };
     }
+    Ok(Some(domains))
+}
+pub(crate) fn project_projection_from_path(
+    document: &Value,
+    chain: &[&Value],
+    target: Projection,
+    input_space: bool,
+    clip: bool,
+    cache: &mut ProjectionCache,
+) -> Result<Vec<Projection>> {
+    let Some(domains) = chain_domains(document, chain, input_space, clip, cache)? else {
+        return Ok(vec![]);
+    };
     let mut ranges = vec![target];
     for index in (0..chain.len()).rev() {
         let (domain, shift) = domains[index];
@@ -574,47 +586,19 @@ pub fn intervals_json(ranges: Vec<Projection>) -> Value {
 
 pub fn input_domain(document: &Value, schema: &Value, id: &str) -> Result<Option<Interval>> {
     let chain = path(document, schema, id)?;
-    let mut parent = Interval {
-        start: 0.0,
-        end: number(&document["settings"]["duration"])?,
-    };
-    for (index, instance) in chain.iter().enumerate() {
-        let start = number(&instance["timing"]["start"])?;
-        let offset = instance["timing"]
-            .get("offset")
-            .map(number)
-            .transpose()?
-            .unwrap_or(0.0);
-        let end = instance["timing"]
-            .get("duration")
-            .map(number)
-            .transpose()?
-            .map(|d| start + d)
-            .unwrap_or(parent.end);
-        let domain = if instance["linkedVideo"] == true {
-            Interval {
-                start: parent.start - start + offset,
-                end: parent.end - start + offset,
-            }
-        } else {
-            Interval {
-                start: parent.start.max(start) - start + offset,
-                end: parent.end.min(end) - start + offset,
-            }
-        };
-        if domain.end < domain.start
-            || domain.end == domain.start
-                && instance["timing"].get("duration").is_some()
-                && end <= parent.end
-        {
-            return Ok(None);
-        }
-        if index + 1 == chain.len() {
-            return Ok(Some(domain));
-        }
-        parent = bounds(instance, domain)?;
-    }
-    Ok(None)
+    Ok(chain_domains(
+        document,
+        &chain,
+        true,
+        true,
+        &mut ProjectionCache::default(),
+    )?
+    .and_then(|domains| {
+        domains.last().map(|(domain, _)| Interval {
+            start: domain.start,
+            end: domain.end,
+        })
+    }))
 }
 
 pub fn input_time(document: &Value, schema: &Value, id: &str, project: f64) -> Result<f64> {

@@ -5,7 +5,7 @@ import { createStudioTelemetryController } from '../src/studio/telemetry-control
 import { deferred, json, settle, telemetryHost } from './telemetry-fixture.js';
 
 const cleanups: (() => void)[] = [];
-afterEach(() => { for (const stop of cleanups.splice(0)) stop(); document.body.replaceChildren(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); history.replaceState(null, '', '/'); });
+afterEach(() => { for (const stop of cleanups.splice(0)) stop(); document.body.replaceChildren(); history.replaceState(null, '', '/'); });
 async function start(root: HTMLElement | Document = document) {
   const controller = createStudioTelemetryController('/api'), stop = installStudioTelemetry(controller, root);
   cleanups.push(() => { stop(); controller.dispose(); });

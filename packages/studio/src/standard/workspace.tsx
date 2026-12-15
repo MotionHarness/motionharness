@@ -6,7 +6,7 @@ import {AgentInput,CanvasMarkers,MarkerSketchEditorOverlay,PendingPoint,Pointing
 import {createRoot} from 'react-dom/client';
 import {flushSync,createPortal} from 'react-dom';
 import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,useMemo,memo} from 'react';
-import {holdSketchFrame,sketchHoldsPlayhead} from '../studio/useMarkerSketch.js';
+import {sketchHoldsPlayhead,useHoldSketchFrame} from '../studio/useMarkerSketch.js';
 import type {ReactNode} from 'react';
 import {WorkspaceActions,SaveIndicator} from '../components/workspace/WorkspaceActions.js';
 import {MonitorStatus} from '../components/canvas/MonitorStatus.js';
@@ -16,8 +16,6 @@ declare const __MH_PERF__:boolean;
 import {monitorState,type MonitorState} from '../studio/monitor-state.js';
 import {WorkspaceErrorNotice} from '../components/workspace/WorkspaceErrorNotice.js';
 import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
-import {Button} from '@motionharness/ui/button';
-import {CornerFrame} from '@motionharness/ui/decoration';
 import {applyHostLocale,getLocale,initializeBrowserI18n,setLocale,subscribeLocale,t,type Locale} from '@motionharness/core/i18n';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import {StudioI18nProvider,useStudioI18n} from '../lib/i18n.js';
@@ -26,8 +24,7 @@ import {StudioScopeProvider} from '../studio/scope.js';
 import {createDiscardInputConfirmation,DiscardInputDialog} from '../studio/discard-input-confirmation.js';
 import {WorkspaceShell} from '../components/workspace/WorkspaceShell.js';
 import {readWorkspaceLayout,writeWorkspaceLayout} from '../studio/workspace-layout-storage.js';
-import {ProjectHistoryPanel} from '../components/history/ProjectHistoryPanel.js';
-import {ProjectNamePanel} from '../components/history/ProjectNamePanel.js';
+import {ProjectHistoryCard,ProjectHistoryPanel} from '../components/history/ProjectHistoryPanel.js';
 import type {ProjectLaunchMode} from '../components/history/ProjectLaunchDialog.js';
 import {TimelineTransport} from '../components/timeline/TimelineTransport.js';
 import {PlaybackProgress} from '../components/timeline/PlaybackProgress.js';
@@ -49,18 +46,15 @@ import {createStandardAudioLayout} from './audio-layout.js';
 import {placeAudioClip} from '../studio/audio-timeline-layout.js';
 import {useStandardAudioLayout} from './useAudioLayout.js';
 import {standardAudioRange} from './audio-timeline.js';
-import {PointerMenu} from '../components/common/PointerMenu.js';
-import {DropdownMenuItem,DropdownMenuSeparator} from '@motionharness/ui/dropdown-menu';
+import {CanvasContextMenu} from '../components/canvas/CanvasContextMenu.js';
 import {AiMarkerProvider} from '../studio/ai-markers.js';
 import {useStandardDialogs,type StandardStudioUrls} from './dialogs.js';
 import type {StandardWorkRuntime} from './runtime.js';
 import {AudioMonitor} from '../components/timeline/AudioMonitor.js';
 import {timecode} from '../lib/timecode.js';
-import {MarkerCard} from '../components/markers/MarkerCard.js';
-import {ViewportControls} from '../components/canvas/ViewportControls.js';
+import {CanvasGate,ViewportControls} from '../components/canvas/ViewportControls.js';
 import {PreviewSettingsMenu} from '../components/canvas/PreviewSettingsMenu.js';
 import {previewFramesPerSecond,type PreviewPlaybackMode,type PreviewSettings} from '../studio/preview-settings.js';
-import {Annot} from '../components/common/Annot.js';
 import {CanvasDrawing} from '../components/common/Constructs.js';
 import {ExportStatus} from '../components/workspace/ExportStatus.js';
 import {ProjectExportStatus} from '../components/workspace/ProjectExportStatus.js';
@@ -78,7 +72,9 @@ import {TelemetryControls} from '../studio/TelemetryControls.js';
 import type {StudioTelemetryController} from '../studio/telemetry-controller.js';
 import {StudioFeaturesProvider,markersEnabled,type StudioFeatures} from '../studio/studio-features.js';
 import type {StudioTopbarActions} from '../components/workspace/WorkspaceTopbar.js';
+import {hasStandardParameters,type StandardTableChange} from './standard-parameters.js';
 
+const StandardParametersPanel = lazyFeature(async () => (await import('./StandardParametersPanel.js')).StandardParametersPanel);
 const PerformancePanel = lazyFeature(async () => (await import('../components/performance/PerformancePanel.js')).PerformancePanel);
 const NotesPanel = lazyFeature(async () => (await import('../components/notes/NotesPanel.js')).NotesPanel);
 const ProjectSavePanel = lazyFeature(async () => (await import('../components/history/ProjectSavePanel.js')).ProjectSavePanel);
@@ -127,6 +123,13 @@ interface Actions {
   playback(operation:PlaybackOperation):void; pointMarker(active:boolean):void;
   proMarker(active:boolean):void;
   annotate(x:number,y:number):void;
+  startParameterEdit?():void;
+  previewParameter?(parameter:string,value:unknown|undefined):void;
+  editParameter?(parameter:string,value:unknown):Promise<void>;
+  tableParameter?(parameter:string,change:StandardTableChange):Promise<void>;
+  resetParameter?(parameter:string):Promise<void>;
+  clearParameterDraft?():void;
+  hasParameterDraft?():boolean;
 }
 interface Nodes {area:HTMLElement}
 const Slot=memo(function Slot({node,className}:{node:HTMLElement;className?:string}) {
@@ -192,7 +195,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       retry={disconnected?actions.reopen:()=>actions.playback(runtime.playback.read().view.error&&!state.error&&!previewError?{type:'play'}:{type:'seek',time:readClock().time})}/>;
   }
   function Workspace({view}: {view:StandardWorkspaceView}) {
-    const {state,locked,disconnected,recovery,connectionError}=view,{text,locale}=useStudioI18n();
+    const {state,locked,disconnected,recovery,connectionError}=view,{text}=useStudioI18n();
     const [curtainDone,setCurtainDone]=useState(false);
     const editingLocked=locked||!actions.features.editing,markersOn=markersEnabled(actions.features);
     const generation=useSyncExternalStore(subscribeCanvas,()=>readCanvas()?.generation);
@@ -242,12 +245,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const dialogActions=diagnostic&&exports?{...actions,exports:{...exports,start:(options:Parameters<typeof exports.start>[0],extra?:Record<string,unknown>)=>exports.start(options,{...extra,recordPerformance:recordExportPerformance})}}:actions;
     const {features}=actions;
     const dialogs=useStandardDialogs({state,locked,active:view.pointMode,proMode:view.proMode,actions:dialogActions,getTime:()=>readClock().time,runtime:actions.runtime,urls:actions.urls,features});
-    const sketchRef=useRef(dialogs.sketch);sketchRef.current=dialogs.sketch;
-    useEffect(()=>holdSketchFrame({subscribe:subscribeClock,time:()=>readClock().time,seek:time=>{actions.playback({type:'pause'});actions.playback({type:'seek',time});}},{
-      heldFrame:()=>sketchRef.current.heldFrame(),
-      requestExit:proceed=>sketchRef.current.requestExit(proceed),
-      reset:()=>sketchRef.current.reset(sketchRef.current.editingMarker?'pick':sketchRef.current.tool),
-    }),[]);
+    useHoldSketchFrame({subscribe:subscribeClock,time:()=>readClock().time,seek:time=>{actions.playback({type:'pause'});actions.playback({type:'seek',time});}},dialogs.sketch,[]);
     useLayoutEffect(()=>{interactions=dialogs;return()=>{interactions=undefined;};});
     const invoke=(work:()=>Promise<void>)=>void work().catch(actions.fail);
     useStudioShortcuts({locked,
@@ -291,17 +289,30 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       if(audioSaving)throw new Error('请先完成音频拖动或保存，再导出工程。');
     },download:actions.downloadProject});
     const history=<div className="studio-project-history-page">
-      {canExportProject&&<CornerFrame asChild tone="neutral" surface><section className="studio-project-file-card" aria-label={text('当前工程')}>
-        <ProjectNamePanel compact title={state.document.title??'MotionHarness'} locked={editingLocked} rename={actions.rename}
-          status={<span className="studio-project-save-status" role="status" data-save-phase={savePhase}><i aria-hidden="true"/>{saveLabel}</span>}/>
+      {canExportProject&&<ProjectHistoryCard title={state.document.title??'MotionHarness'} locked={editingLocked} savePhase={savePhase} saveLabel={saveLabel} rename={actions.rename}>
         <ProjectSavePanel locked={locked} save={saveProject} publish={actions.publishProject}/>
-      </section></CornerFrame>}
+      </ProjectHistoryCard>}
       <ProjectHistoryPanel edits={state.editHistory??[]} entries={features.checkpoints ? state.history?.entries??[] : []} cursor={features.checkpoints ? state.history?.cursor??null : null}
         locked={locked} operation={state.historyOperation?.kind} createBlocked={!state.sourceCurrent?text('当前源码尚未准备完成。'):undefined}
         create={features.checkpoints?actions.checkpoint:undefined} restore={features.checkpoints?actions.restore:undefined} seek={actions.seekHistory}/>
     </div>;
     const pendingNotes=dialogs.data.markers.filter(item=>!item.completion&&item.origin!=='agent'&&item.intent?.kind!=='pro-edit').length;
     const splitMarker=dialogs.aiMarkers.markers.find(marker=>marker.id===dialogs.marker.markerEditor?.id&&marker.intent?.kind==='pro-edit');
+    const parametersLocked=editingLocked||disconnected;
+    const declaredParameters=hasStandardParameters(state.schema.parameters)?state.schema.parameters:undefined;
+    const parametersPanel=declaredParameters?<StandardParametersPanel
+      parameters={declaredParameters}
+      values={state.document.values}
+      revision={state.document.revision}
+      buildId={state.buildId}
+      generation={state.generation}
+      disabled={parametersLocked}
+      onStart={actions.startParameterEdit??(()=>actions.playback({type:'pause'}))}
+      onPreview={(parameter,value)=>actions.previewParameter?.(parameter,value)}
+      onCommit={actions.editParameter??(async(parameter,value)=>{await actions.command('edit',{parameter,value,expectedRevision:state.document.revision});})}
+      onCommitTable={actions.tableParameter??(async(parameter,change)=>{await actions.command('table',{parameter,...change,expectedRevision:state.document.revision});})}
+      onReset={actions.resetParameter??(async parameter=>{await actions.command('reset',{parameters:[{parameter}],expectedRevision:state.document.revision});})}
+    />:undefined;
     return <ProWorkflowProvider disabled={!features.agent} projectDirectory={state.projectDirectory} projectType="standard" marking={view.proMode} markers={state.document.timeMarkers} handoff={state.proHandoff} request={actions.request} locked={locked}
       onMarkingChange={async active=>{if(!await dialogs.savePending())throw new Error(text('当前不能编辑'));dialogs.closeMarkerEditor();actions.proMarker(active);}}
       onDiscard={async()=>{const document=read().state.document,ids=proRequestIds(document.timeMarkers,true);if(ids.length)await actions.command('markers',{operation:'remove',ids,expectedRevision:document.revision});dialogs.clearSelection();}}
@@ -326,7 +337,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
         redo={!editingLocked&&state.undoHistory?.redo?()=>invoke(()=>actions.undoRedo('redo')):undefined}
         openExport={locked?undefined:actions.exportVideo} exportLabel="导出视频" exportHidden={!actions.features.export}/>
       </>}
-      inspector={null} settings={settingsPanel} history={history}
+      inspector={null} parameters={parametersPanel} settings={settingsPanel} history={history}
       notes={!markersOn?undefined:<NotesPanel markers={dialogs.data.markers} retryTarget={dialogs.retryTarget} types={dialogs.data.types} selected={dialogs.aiMarkers.selected} expanded={dialogs.expanded} setExpanded={dialogs.setExpanded}
         locked={locked} revision={state.document.revision} command={actions.command} select={(id,time,toggle)=>dialogs.aiMarkers.select(id,time,toggle)} setSelected={dialogs.aiMarkers.setSelected}
         creationColor={dialogs.creationColor} setCreationColor={dialogs.marker.setCreationColor} registerSave={dialogs.marker.registerMarkerSave} creation={dialogs.marker.markerCreation} editorTarget={dialogs.marker.markerEditor} access={dialogs.access}/>}
@@ -353,12 +364,9 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       overlays={<>{dialogs.overlays}
         {!curtainDone&&<OpeningCurtain phase={monitor.phase} opening={Boolean(actions.opening)} firstFrame={monitor.phase==='normal'&&Boolean(presentedGeneration)} onDone={()=>setCurtainDone(true)}/>}
         {features.projectFiles&&launch&&<ProjectLaunchDialog mode={launch.mode} projectType={launch.type} returnFocusTo={launch.opener} close={()=>setLaunch(null)} pickPath={(kind,english)=>actions.request('project/pick-path',{kind,english})} launch={actions.launch} navigate={url=>location.assign(url)}/>}
-        {canvasMenu&&<PointerMenu point={canvasMenu} close={()=>setCanvasMenu(undefined)}>
-          {markersOn&&<><DropdownMenuItem data-telemetry-id="markers.canvas.add" onSelect={()=>{actions.annotate(canvasMenu.x,canvasMenu.y);setCanvasMenu(undefined);}}>{text(actions.features.comments?'添加评论':'添加 AI 标记')}</DropdownMenuItem><DropdownMenuSeparator/></>}
-          <DropdownMenuItem data-telemetry-id="canvas.menu.fit" onSelect={()=>{actions.fit();setCanvasMenu(undefined);}}>{text('适合窗口')}</DropdownMenuItem>
-          {[.5,1,2].map(scale=><DropdownMenuItem data-telemetry-id="canvas.menu.zoom" key={scale} onSelect={()=>{actions.setZoom(scale);setCanvasMenu(undefined);}}>{scale*100}%</DropdownMenuItem>)}
-          <DropdownMenuItem data-telemetry-id="canvas.menu.reset" onSelect={()=>{actions.fit();setCanvasMenu(undefined);}}>{text('重置视野')}</DropdownMenuItem>
-        </PointerMenu>}</>}
+        <CanvasContextMenu target={canvasMenu} close={()=>setCanvasMenu(undefined)}
+          annotate={markersOn&&canvasMenu?()=>actions.annotate(canvasMenu.x,canvasMenu.y):undefined}
+          fit={actions.fit} scale={actions.setZoom} reset={actions.fit}/></>}
     /></MarkerRangeProvider></AiMarkerProvider></ProWorkflowProvider>;
   }
   function Transport({view,audio,editor,timelineOpen}:{view:StandardWorkspaceView;audio:StandardTimelineAudio;editor:StandardAudioEditor;timelineOpen:boolean}){
@@ -402,13 +410,8 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     </>,nodes.area);
   }
   function PresentedCanvas({value,playing,selection,color,pointing,dialogs,locked}:{value:NonNullable<typeof canvas>;playing:boolean;selection?:MarkerAnchor;color:string;pointing:boolean;dialogs:ReturnType<typeof useStandardDialogs>;locked:boolean}){
-    const {width,height}=value.document.settings,{x,y,scale}=value.viewport;
     return <>
-      <div className="studio-canvas-gate" style={{left:x,top:y,width:width*scale,height:height*scale}}><i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
-        <span className="studio-gate-annot" data-at="tl" aria-hidden="true"><Annot en="VIEWER" zh="监视器"/><b>{width} × {height}</b></span>
-        <span className="studio-gate-annot" data-at="tr" aria-hidden="true"><b>{value.document.settings.fps}</b><Annot en="FPS" zh="帧"/></span>
-        <span className="studio-gate-annot" data-at="bl" aria-hidden="true"><Annot en="FRAME" zh="帧号"/><b>{String(Math.round(value.time*value.document.settings.fps)).padStart(4,'0')} / {String(Math.round(value.document.settings.duration*value.document.settings.fps)).padStart(4,'0')}</b></span>
-      </div>
+      <CanvasGate viewport={value.viewport} settings={value.document.settings} time={value.time} annotated/>
       {markersEnabled(actions.features)&&<CanvasMarkers {...value} playing={playing}/>}
       <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={selection} viewport={value.viewport} color={color}/></StudioChrome>
       <MarkerSketchEditorOverlay sketch={dialogs.sketch} active={pointing||Boolean(dialogs.sketch.editingMarker)} compositionSize={value.document.settings} viewport={value.viewport} locked={locked||dialogs.sketch.exitRequest}/>
@@ -432,16 +435,19 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     hasPending(){return Boolean(interactions?.pending);},
     async prepareArchive(){
       await interactions?.prepareArchive();
+      if(actions.hasParameterDraft?.()||container.ownerDocument.querySelector('[data-studio-value-draft="editing"]'))throw new Error(t('请先确认或取消当前编辑，再导出。'));
       if(audioLayout.hasActiveGesture())throw new Error(t('请先完成音频拖动或保存，再导出工程。'));
       await audioLayout.flush();
       await actions.flushWrites();
+      if(actions.hasParameterDraft?.()||container.ownerDocument.querySelector('[data-studio-value-draft="editing"]'))throw new Error(t('请先确认或取消当前编辑，再导出。'));
       if(audioLayout.hasActiveGesture())throw new Error(t('请先完成音频拖动或保存，再导出工程。'));
     },
     async prepareProjectReopen(options?:{discardDraft?:boolean}){
       const check=()=>{
-        if(!options?.discardDraft&&(interactions?.hasPendingMarker()||audioLayout.hasActiveGesture()||container.ownerDocument.querySelector('[data-studio-draft="true"], [data-gesture-active="true"]')))
+        if(!options?.discardDraft&&(interactions?.hasPendingMarker()||audioLayout.hasActiveGesture()||actions.hasParameterDraft?.()||container.ownerDocument.querySelector('[data-studio-draft="true"], [data-gesture-active="true"], [data-studio-value-draft="editing"]')))
           throw new Error(t('请先确认或取消当前编辑，再重新打开工程。'));
       };
+      if(options?.discardDraft)actions.clearParameterDraft?.();
       check();
       try{await actions.flushWrites();}catch(error){if(!options?.discardDraft)throw error;}
       check();

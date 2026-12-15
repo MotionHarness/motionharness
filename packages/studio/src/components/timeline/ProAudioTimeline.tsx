@@ -1,4 +1,4 @@
-import {TimelineTrack} from '@motionharness/ui/timeline';
+import {TimelineGrid,TimelineTrack} from '@motionharness/ui/timeline';
 import {Button} from '@motionharness/ui/button';
 import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
 import {readAudioLayout,type AudioLayout} from '@motionharness/project-format';
@@ -10,14 +10,13 @@ import type {CompositionOperation} from '@motionharness/core/composition-command
 import {audioWaveformCache} from '../../studio/audio-waveform-cache.js';
 import {audioReparentReason,audioReparentOperation} from '../../studio/audio-ownership.js';
 import {audioMuteState} from '../../studio/audio-state.js';
-import {animationDocument} from '../../studio/animation-document.js';
+import {animationDocument} from '@motionharness/core/composition-surface';
 import {type TimelineGeometry,type useTimelineRanges} from './TimelineRanges.js';
 import {AudioClip} from './AudioClip.js';
 import {useStudioI18n} from '../../lib/i18n.js';
 import {useStudioFeatures} from '../../studio/studio-features.js';
 import {Annot} from '../common/Annot.js';
-import {TimelineGrid} from './TimelineAxis.js';
-import {WaveformActualAmplitude} from './WaveformCanvas.js';
+import {WaveformActualAmplitude} from './AudioWaveform.js';
 import {audioRowHeight,audioSectionHeight,audioSummaryHeight,visibleAudioLanes,arrangeAudioClips} from '../../studio/audio-timeline-layout.js';
 import {timingLockReason} from '../../studio/timing-lock.js';
 import {createProAudioLayout,proAudioKey,proAudioSource,type ProAudioClip,type ProAudioLayoutStore} from '../../studio/pro-audio-layout.js';
@@ -98,26 +97,20 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
  useEffect(()=>{if(!revealId||!ids.includes(revealId))return;const owner=owners.get(revealId)??stable.rootInstanceId;setExpanded(previous=>including(previous,owner,true));requestAnimationFrame(()=>area.current?.querySelector(`[data-audio-sound="${CSS.escape(revealId)}"]`)?.scrollIntoView({block:'nearest'}));},[revealId]);
  const dragCleanup=useRef<(()=>void)|undefined>(undefined);useEffect(()=>()=>dragCleanup.current?.(),[]);
  useEffect(()=>{dragCleanup.current?.();},[document.revision,locked]);
+ const startWindowDrag=(pointerId:number,handlers:{move(event:PointerEvent):void;up():void;cancel():void})=>{
+  dragCleanup.current?.();const win=globalThis.window;
+  const cleanup=()=>{win.removeEventListener('pointermove',onMove);win.removeEventListener('pointerup',onUp);win.removeEventListener('pointercancel',onCancel);win.removeEventListener('keydown',onKey);win.removeEventListener('blur',onCancel);dragCleanup.current=undefined;};
+  const onMove=(next:PointerEvent)=>{if(next.pointerId===pointerId)handlers.move(next);},onCancel=()=>{cleanup();handlers.cancel();},onUp=(next:PointerEvent)=>{if(next.pointerId!==pointerId)return;handlers.move(next);cleanup();handlers.up();},onKey=(next:KeyboardEvent)=>{if(next.key==='Escape')onCancel();};
+  dragCleanup.current=onCancel;win.addEventListener('pointermove',onMove);win.addEventListener('pointerup',onUp);win.addEventListener('pointercancel',onCancel);win.addEventListener('keydown',onKey);win.addEventListener('blur',onCancel);
+ };
  const beginRow=(event:ReactPointerEvent<HTMLButtonElement>,clip:{key:string;occurrence:number;lane:number},rows:number)=>{
   if(event.button!==0||locked||pending||dragging)return;
-  dragCleanup.current?.();
-  const id=slot(clip),origin=event.clientY,node=area.current,scale=node&&node.offsetHeight?node.getBoundingClientRect().height/node.offsetHeight||1:1;
-  let active=false;
-  const move=(next:PointerEvent)=>{
-   if(next.pointerId!==event.pointerId)return;const travel=next.clientY-origin;active ||= Math.abs(travel)>=3;if(!active)return;
-   const wanted=Math.max(0,Math.min(rows-1,clip.lane+Math.round(travel/(audioRowHeight*scale))));
-   setRowDrag(previous=>previous?.clip===id&&previous.wanted===wanted?previous:{clip:id,wanted});
-  };
-  const cleanup=()=>{windowEvent.removeEventListener('pointermove',move);windowEvent.removeEventListener('pointerup',up);windowEvent.removeEventListener('pointercancel',cancel);windowEvent.removeEventListener('keydown',key);windowEvent.removeEventListener('blur',cancel);dragCleanup.current=undefined;};
-  const cancel=()=>{cleanup();setRowDrag(undefined);};
-  const up=(next:PointerEvent)=>{
-   if(next.pointerId!==event.pointerId)return;move(next);cleanup();if(!active)return;
-   const lane=latest.current.clips.find(item=>slot(item)===id)?.lane;
-   if(lane!==undefined&&lane!==clip.lane)store.setRows(new Map([[clip.key,lane]]),false);
-   setRowDrag(previous=>previous?.clip===id?{...previous,wanted:lane??previous.wanted,released:true}:previous);
-  };
-  const key=(next:KeyboardEvent)=>{if(next.key==='Escape')cancel();};
-  const windowEvent=globalThis.window;dragCleanup.current=cancel;windowEvent.addEventListener('pointermove',move);windowEvent.addEventListener('pointerup',up);windowEvent.addEventListener('pointercancel',cancel);windowEvent.addEventListener('keydown',key);windowEvent.addEventListener('blur',cancel);
+  const id=slot(clip),origin=event.clientY,node=area.current,scale=node&&node.offsetHeight?node.getBoundingClientRect().height/node.offsetHeight||1:1;let active=false;
+  startWindowDrag(event.pointerId,{
+   move(next){const travel=next.clientY-origin;active ||= Math.abs(travel)>=3;if(!active)return;const wanted=Math.max(0,Math.min(rows-1,clip.lane+Math.round(travel/(audioRowHeight*scale))));setRowDrag(previous=>previous?.clip===id&&previous.wanted===wanted?previous:{clip:id,wanted});},
+   cancel(){setRowDrag(undefined);},
+   up(){if(!active)return;const lane=latest.current.clips.find(item=>slot(item)===id)?.lane;if(lane!==undefined&&lane!==clip.lane)store.setRows(new Map([[clip.key,lane]]),false);setRowDrag(previous=>previous?.clip===id?{...previous,wanted:lane??previous.wanted,released:true}:previous);},
+  });
  };
  const moveHandlers=(clip:{id:string;key:string;occurrence:number;lane:number},rows:number,target:string,range:InstanceTimeRange|undefined)=>{
   const base=handlers(target,'move',range,clip.id);
@@ -125,21 +118,20 @@ export function ProAudioTimeline({document,schema,resources,composition,geometry
  };
  const beginName=(event:ReactPointerEvent,id:string)=>{
   if(event.button!==0||locked||pending)return;event.preventDefault();event.stopPropagation();select?.(id);
-  dragCleanup.current?.();const revision=document.revision;let target:typeof drop;let moved=false;const origin={x:event.clientX,y:event.clientY};
-  const move=(next:PointerEvent)=>{
-   if(next.pointerId!==event.pointerId)return;moved ||= Math.hypot(next.clientX-origin.x,next.clientY-origin.y)>4;if(!moved)return;
-   const hit=globalThis.document.elementFromPoint(next.clientX,next.clientY);
-   const header=area.current?.contains(hit)?hit?.closest<HTMLElement>('[data-audio-owner]'):undefined,name=area.current?.contains(hit)?hit?.closest<HTMLElement>('[data-audio-name]'):undefined;
-   if(header&&header.dataset.audioOwner!==owners.get(id)){const owner=header.dataset.audioOwner!;target={source:id,owner,reason:audioReparentReason(document,schema,id,owner)};}
-   else if(name&&name.dataset.audioName!==id&&owners.get(name.dataset.audioName!)===owners.get(id))target={source:id,target:name.dataset.audioName};
-   else target={source:id};
-   setDrop(target);
-  };
-  const cleanup=()=>{windowEvent.removeEventListener('pointermove',move);windowEvent.removeEventListener('pointerup',up);windowEvent.removeEventListener('pointercancel',cancel);windowEvent.removeEventListener('keydown',key);windowEvent.removeEventListener('blur',cancel);dragCleanup.current=undefined;};
-  const cancel=()=>{cleanup();setDrop(undefined);};
-  const up=(next:PointerEvent)=>{if(next.pointerId!==event.pointerId)return;move(next);cleanup();setDrop(undefined);if(target?.reason){setError(target.reason);return;}if(!target?.owner&&!target?.target)return;setPending(true);setError('');const work=target.owner?commit?.([audioReparentOperation(id,target.owner)],revision):reorder?.(id,target.target!,revision);void Promise.resolve(work).catch(error=>setError(String(error))).finally(()=>setPending(false));};
-  const key=(next:KeyboardEvent)=>{if(next.key==='Escape')cancel();};
-  const windowEvent=globalThis.window;dragCleanup.current=cancel;windowEvent.addEventListener('pointermove',move);windowEvent.addEventListener('pointerup',up);windowEvent.addEventListener('pointercancel',cancel);windowEvent.addEventListener('keydown',key);windowEvent.addEventListener('blur',cancel);
+  const revision=document.revision;let target:typeof drop;let moved=false;const origin={x:event.clientX,y:event.clientY};
+  startWindowDrag(event.pointerId,{
+   move(next){
+    moved ||= Math.hypot(next.clientX-origin.x,next.clientY-origin.y)>4;if(!moved)return;
+    const hit=globalThis.document.elementFromPoint(next.clientX,next.clientY);
+    const header=area.current?.contains(hit)?hit?.closest<HTMLElement>('[data-audio-owner]'):undefined,name=area.current?.contains(hit)?hit?.closest<HTMLElement>('[data-audio-name]'):undefined;
+    if(header&&header.dataset.audioOwner!==owners.get(id)){const owner=header.dataset.audioOwner!;target={source:id,owner,reason:audioReparentReason(document,schema,id,owner)};}
+    else if(name&&name.dataset.audioName!==id&&owners.get(name.dataset.audioName!)===owners.get(id))target={source:id,target:name.dataset.audioName};
+    else target={source:id};
+    setDrop(target);
+   },
+   cancel(){setDrop(undefined);},
+   up(){setDrop(undefined);if(target?.reason){setError(target.reason);return;}if(!target?.owner&&!target?.target)return;setPending(true);setError('');const work=target.owner?commit?.([audioReparentOperation(id,target.owner)],revision):reorder?.(id,target.target!,revision);void Promise.resolve(work).catch(error=>setError(String(error))).finally(()=>setPending(false));},
+  });
  };
  const openDetails=(id:string)=>{setExpanded(previous=>including(previous,owners.get(id)??stable.rootInstanceId,true));setDetails(previous=>including(previous,id));};
  const muteState=(id:string)=>audioMuteState(document,schema,id,time);

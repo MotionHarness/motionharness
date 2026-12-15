@@ -8,7 +8,10 @@ export async function mountStandardHost(options: SceneOptions & {audio:StandardA
   if (!response.ok) throw new Error('Candidate expired');
   const state = await response.json();
   if (state.buildId !== options.buildId) throw new Error('Candidate source changed');
-  const scene = await mountScene(options, document.getElementById('root')!);
+  const scene = await mountScene(
+    state.document?.values !== undefined ? { ...options, values: state.document.values } : options,
+    document.getElementById('root')!,
+  );
   const cancellation=new AbortController();
   try {
     if(options.audio.length){const {createStandardAudio}=await import('@motionharness/core/standard-audio');await createStandardAudio(resolveStandardAudioTracks(state.document.audio,options.audio),cancellation.signal).prepare();}

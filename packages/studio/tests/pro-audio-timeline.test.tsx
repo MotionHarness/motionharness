@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import {act,cleanup,fireEvent,render,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {defineAudioComponent,defineComponent,defineComposition,defineMediaComponent,discoverComposition,field,type InstanceReference} from '@motionharness/sdk';
@@ -13,10 +12,8 @@ vi.mock('../src/studio/audio-waveform-cache.js',()=>({audioWaveformCache:()=>({r
  read:()=>{const value=intervals.get(instanceId);return value instanceof Error?{status:'error',error:value.message}:{status:'ready',intervals:value??[{start:0,end:2}]};},subscribe:()=>()=>{},
 })})}));
 afterEach(()=>intervals.clear());
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 it('mounts individual visible lanes within a large group, retains scroll extent and expands without editing',async()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0));
+  vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0));
  vi.stubGlobal('cancelAnimationFrame',clearTimeout);
  const sound=defineAudioComponent({id:'lane-sound',asset:{$asset:'a'.repeat(64),kind:'audio',name:'hit.wav'}});
  const root=defineComponent({id:'lane-root',parameters:{sound:field.component({label:'Sound',component:sound})},component:()=>null});
@@ -44,8 +41,7 @@ it('mounts individual visible lanes within a large group, retains scroll extent 
 });
 
 it('keeps the remaining clips on their rows after a sound is deleted',async()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0));
+  vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0));
  vi.stubGlobal('cancelAnimationFrame',clearTimeout);
  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:4000,width:4000,x:0,y:0,toJSON(){}}));
  const sound=defineAudioComponent({id:'kept-sound',asset:{$asset:'b'.repeat(64),kind:'audio',name:'cue.wav'}});
@@ -88,8 +84,6 @@ function linkedVideo(editableTiming=true){
  return {composition,schema,document,video,sound};
 }
 function renderLinked(editableTiming:boolean){
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId=1;pointerType='mouse';});
  vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>setTimeout(()=>callback(performance.now()),0));
  vi.stubGlobal('cancelAnimationFrame',clearTimeout);
  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
@@ -124,8 +118,7 @@ it('explains a bound sound whose video timing is fixed by code instead of silent
 
 it('shows why a sound could not be read, instead of a generic notice',async()=>{
  const {ui,sound}=(()=>{const fixture=linkedVideo(true);intervals.set(fixture.sound,new Error('Audio stream 1 is unavailable'));
-  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
-  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
+    vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
   const ui=render(<ProAudioTimeline document={fixture.document} schema={fixture.schema} composition={fixture.composition} geometry={{width:1000,scroll:0,pixelsPerSecond:100}} handlers={()=>({onPointerDown(){},onClick(){},onKeyDown(){}})}
    resources={{} as CompositionResources} grid={100} ranges={compositionTimeRanges(fixture.document,fixture.schema)} dragging={false} locked={false} time={0} selected={[]} renderDetails={()=>null}/>);
   return {ui,sound:fixture.sound};})();
@@ -134,8 +127,7 @@ it('shows why a sound could not be read, instead of a generic notice',async()=>{
 });
 
 it('heads each audio group with one heading spanning its lanes, marked while one of its sounds is selected',async()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
  const fixture=linkedVideo(true),props={document:fixture.document,schema:fixture.schema,composition:fixture.composition,geometry:{width:1000,scroll:0,pixelsPerSecond:100},handlers:()=>({onPointerDown(){},onClick(){},onKeyDown(){}}),
   resources:{} as CompositionResources,grid:100,ranges:compositionTimeRanges(fixture.document,fixture.schema),dragging:false,locked:false,time:0,renderDetails:()=>null};
  const ui=render(<ProAudioTimeline {...props} selected={[]}/>);
@@ -163,8 +155,7 @@ it('heads each audio group with one heading spanning its lanes, marked while one
 });
 
 it('selects, mutes and solos a whole group from its heading',async()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
  const sound=defineAudioComponent({id:'group-sound',asset:{$asset:'e'.repeat(64),kind:'audio',name:'cue.wav'}});
  const root=defineComponent({id:'group-root',parameters:{sound:field.component({label:'Sound',component:sound})},component:()=>null});
  const composition=defineComposition({id:'group',component:root,width:100,height:100,fps:30,duration:10}),schema=discoverComposition(composition),document=createCompositionDocument(schema);
@@ -197,8 +188,7 @@ it('selects, mutes and solos a whole group from its heading',async()=>{
 });
 
 it('shows each sound’s keyframes on its own clips, collapsed or expanded, like layer bars',async()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(()=>({top:0,bottom:1000,height:1000,left:0,right:1000,width:1000,x:0,y:0,toJSON(){}}));
  const fixture=linkedVideo(true),renderKeys=vi.fn((id:string,within?:readonly {start:number;end:number}[])=><i data-keys={id} data-within={JSON.stringify(within?.map(span=>[span.start,span.end])??null)}/>);
  const props={document:fixture.document,schema:fixture.schema,composition:fixture.composition,geometry:{width:1000,scroll:0,pixelsPerSecond:100},handlers:()=>({onPointerDown(){},onClick(){},onKeyDown(){}}),
   resources:{} as CompositionResources,grid:100,ranges:compositionTimeRanges(fixture.document,fixture.schema),dragging:false,locked:false,time:0,selected:[],keyframed:new Set([fixture.sound]),renderKeys,renderDetails:()=><div/>};
@@ -213,8 +203,7 @@ it('shows each sound’s keyframes on its own clips, collapsed or expanded, like
 });
 
 it('renders a silent audio lane matching Standard when the project has no audio',()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- const root=defineComponent({id:'silent-root',parameters:{},component:()=>null});
+  const root=defineComponent({id:'silent-root',parameters:{},component:()=>null});
  const composition=defineComposition({id:'silent',component:root,width:100,height:100,fps:30,duration:4}),schema=discoverComposition(composition),document=createCompositionDocument(schema);
  const handlers=()=>({onPointerDown(){},onClick(){},onKeyDown(){}}),geometry={width:400,scroll:20,pixelsPerSecond:100};
  const common={document,schema,resources:{} as CompositionResources,composition:undefined,geometry,grid:100,ranges:new Map(),handlers:handlers as never,dragging:false,locked:false,time:0,selected:[] as const,renderDetails:()=>null};

@@ -1,5 +1,6 @@
 import {assertArchivePath, assertUniqueArchivePaths} from './archive-path.js';
 import {validateProjectConfig, type StandardConfig} from './project-config.js';
+import type {StandardValues} from '@motionharness/sdk/standard';
 import type {AssetKind, AssetReference} from '@motionharness/sdk';
 
 export interface TemplateFile {
@@ -37,7 +38,7 @@ interface TemplateRenderBase {
 }
 
 export type TemplateRenderContext<Schema = unknown, Document = unknown> = TemplateRenderBase & (
-  | {projectType: 'standard'; config: StandardConfig}
+  | {projectType: 'standard'; config: StandardConfig; document?: {values: StandardValues; followDefaults?: string[]}}
   | {projectType: 'pro'; schema: Schema; document: Document}
 );
 
@@ -112,7 +113,14 @@ export function readTemplateRenderContext(value: unknown): TemplateRenderContext
     if (validateProjectConfig(input.config) !== 'standard') throw new Error('Standard runtime configuration differs');
     const config = input.config as StandardConfig;
     if (['width', 'height', 'fps', 'duration'].some(key => config[key as keyof TemplateSettings] !== base.settings[key as keyof TemplateSettings])) throw new Error('Standard runtime dimensions differ');
-    return {...base, projectType: 'standard', config};
+    if (input.document === undefined) return {...base, projectType: 'standard', config};
+    const document = runtimeRecord(input.document, 'Standard parameter snapshot');
+    const values = runtimeRecord(document.values, 'Standard values') as StandardValues;
+    if (!config.parameters || Object.keys(values).length !== Object.keys(config.parameters).length ||
+        Object.keys(values).some(key => !Object.hasOwn(config.parameters!, key))) throw new Error('Standard parameter snapshot differs from its declaration');
+    if (document.followDefaults !== undefined && (!Array.isArray(document.followDefaults) ||
+        document.followDefaults.some(key => typeof key !== 'string' || !Object.hasOwn(values, key)))) throw new Error('Invalid Standard default bindings');
+    return {...base, projectType: 'standard', config, document: {values, ...(document.followDefaults ? {followDefaults: document.followDefaults} : {})}};
   }
   if (input.projectType === 'pro') {
     const schema = runtimeRecord(input.schema, 'Pro schema');

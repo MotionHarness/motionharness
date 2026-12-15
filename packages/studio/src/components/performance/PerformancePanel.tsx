@@ -8,10 +8,9 @@ import { useStudioI18n } from '../../lib/i18n.js';
 import { inStudioScope, useStudioScope } from '../../studio/scope.js';
 import { performanceShortcut, performanceShortcutPressed } from '../../studio/shortcut-bindings.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@motionharness/ui/tabs';
-import { MetricCard, PerformanceEmpty } from './PerformanceUI.js';
-import { ExportPerformancePanel, type ExportPerformanceService, type ExportReportPair } from './ExportPerformancePanel.js';
+import { ExportPerformancePanel, MetricCard, PerformanceEmpty, type ExportPerformanceService, type ExportReportPair } from './ExportPerformancePanel.js';
 import { DropdownMenuCheckboxItem, DropdownMenuShortcut } from '@motionharness/ui/dropdown-menu';
-import { PerformanceMenuSlot } from '../workspace/performance-menu.js';
+import { PerformanceMenuSlot } from '../workspace/WorkspaceTopbar.js';
 import { CornerFrame } from '@motionharness/ui/decoration';
 
 type Context = { buildId: string; revision: number; width: number; height: number; fps: number; duration: number; instances?: number; projectType?:'standard'|'pro' };

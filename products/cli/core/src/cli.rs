@@ -50,7 +50,7 @@ struct Spec {
 }
 fn is_flag(name: &str) -> bool {
     if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "no-preview-video" | "featured" | "recommended" | "reset" | "revoke") { return true; }
-    matches!(name, "browser" | "local-only" | "no-install" | "capture-probe" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
+    matches!(name, "browser" | "local-only" | "no-install" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
 }
 const SPECS: &[Spec] = &[
     Spec {path:"telemetry status",command:"telemetry",prefix:"status",fields:&[],about:"Read the installation-wide telemetry preference"},
@@ -163,7 +163,7 @@ const SPECS: &[Spec] = &[
         path: "open",
         command: "open",
         prefix: "",
-        fields: &["directory?", "--browser?", "--local-only?", "--capture-probe?"],
+        fields: &["directory?", "--browser?", "--local-only?"],
         about: "Open/reuse a project and return Studio URLs (network access enabled unless --local-only)",
     },
     Spec {
@@ -199,7 +199,7 @@ const SPECS: &[Spec] = &[
         command: "inspect",
         prefix: "",
         fields: &["--view?", "--instance?", "--parameter?", "--query?", "--offset?", "--limit?"],
-        about: "Inspect current project status or full state",
+        about: "Inspect current project status, declared parameters or full state",
     },
     Spec {
         path: "preview",
@@ -318,14 +318,14 @@ const SPECS: &[Spec] = &[
         command: "edit",
         prefix: "",
         fields: &["instance", "parameter", "--value", "--time?"],
-        about: "Param set",
+        about: "Set a saved parameter value",
     },
     Spec {
         path: "param reset",
         command: "reset",
         prefix: "",
         fields: &["@"],
-        about: "Param reset",
+        about: "Restore declared parameter defaults",
     },
     Spec {
         path: "instance timing",
@@ -472,7 +472,7 @@ const SPECS: &[Spec] = &[
         command: "table",
         prefix: "",
         fields: &["@"],
-        about: "Table import",
+        about: "Import rows into a declared table parameter",
     },
     Spec {
         path: "component action",
@@ -804,15 +804,22 @@ fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
             let mut arg = Arg::new(name).long(name).required(!optional);
             if is_flag(name) {
                 arg = arg.action(ArgAction::SetTrue);
-                if name == "capture-probe" {
-                    arg = arg.hide(true);
-                }
             } else {
                 arg = arg.allow_hyphen_values(true);
             }
             command = command.arg(arg);
         } else {
-            let mut argument = Arg::new(field).required(!optional);
+            let standard_key = standard && spec.path == "param set" && field == "parameter";
+            let mut argument = Arg::new(field).required(!optional && !standard_key);
+            if spec.path == "param set" || spec.path == "describe" {
+                let offset = usize::from(spec.path == "describe");
+                argument = argument.index(match field {
+                    "operation" => 1,
+                    "instance" => 1 + offset,
+                    "parameter" => 2 + offset,
+                    _ => unreachable!(),
+                });
+            }
             if spec.path == "describe" && field == "operation" {
                 argument = argument.help("CLI command, e.g. render or \"marker complete\"");
             }
@@ -876,14 +883,21 @@ fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
     if standard {
         let hidden: &[&str] = match spec.path {
             "new" => &["type", "sdk", "no-install"],
-            "inspect" => &["instance", "parameter", "query", "offset", "limit"],
-            "describe" => &["instance", "parameter", "type"],
+            "inspect" => &["instance", "query"],
+            "describe" => &["parameter", "type"],
             "marker list" => &["instance"],
+            "param set" => &["parameter", "time"],
             "skill" => &["symbol"],
             _ => &[],
         };
         for name in hidden { command = command.mut_arg(*name, |arg| arg.hide(true)); }
         if spec.path == "marker list" { command = command.about("Read project-time AI markers, canvas positions, notes and attachments"); }
+        if spec.path == "param set" {
+            command = command.mut_arg("instance", |arg| arg.value_name("PARAMETER").help("Parameter key declared in mh.json"));
+        }
+        if spec.path == "describe" {
+            command = command.mut_arg("instance", |arg| arg.value_name("PARAMETER").help("Optional Standard parameter key for param set or table import"));
+        }
     }
     if let Some(help) = crate::host::capabilities::command_help(spec.path, standard) {
         command = command.after_help(help);
@@ -913,7 +927,7 @@ fn group_description(path: &str) -> &'static str {
         "project" => "Manage project settings, names and source-contract changes",
         "project migrate" => "Resolve pending source-contract changes explicitly",
         "studio" => "Inspect and control connected Studio views",
-        "table" => "Import rows into data tables or component lists",
+        "table" => "Import rows into declared data tables",
         _ => "Project operations",
     }
 }
@@ -1170,6 +1184,43 @@ pub fn run(raw: &[OsString]) -> Result<()> {
         let project = explicit_project.or_else(|| matches!(spec.prefix, "send"|"bind").then(|| std::path::Path::new(project)));
         return output(&crate::bridge::request(spec.prefix, project, input)?);
     }
+    if matches!(spec.command, "skill" | "doctor" | "update") {
+        match spec.command {
+            "skill" => {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+                if let Some(symbol) = matches.get_one::<String>("symbol") {
+                    return output(&crate::skill::symbol(std::path::Path::new(project), symbol, deadline)?);
+                }
+                let reference = matches.get_one::<crate::skill::Reference>("reference").copied();
+                return output(&crate::skill::read(
+                    std::path::Path::new(project),
+                    matches.get_one::<String>("name").map(String::as_str),
+                    reference,
+                    matches.get_one::<String>("section").map(String::as_str), matches.get_flag("list"), deadline,
+                )?);
+            }
+            "doctor" => return crate::host::doctor::run(if parsed.get_one::<String>("project").is_some() || std::path::Path::new(project).join("mh.json").is_file() { Some(std::path::Path::new(project)) } else { None }),
+            "update" => {
+                let json_output = !TEXT_OUTPUT.load(Ordering::Relaxed);
+                return match path.as_str() {
+                    "update channel" => crate::host::updates::channel_command("show", None, None, json_output),
+                    "update channel set" => crate::host::updates::channel_command(
+                        "set",
+                        matches.get_one::<String>("registry").map(String::as_str),
+                        matches.get_one::<String>("tag").map(String::as_str),
+                        json_output,
+                    ),
+                    "update channel reset" => crate::host::updates::channel_command("reset", None, None, json_output),
+                    _ => crate::host::updates::command(
+                        matches.get_flag("check"),
+                        json_output,
+                        matches.get_one::<String>("timeout-seconds").map(String::as_str),
+                    ),
+                };
+            }
+            _ => unreachable!(),
+        }
+    }
     let mut values = Vec::new();
     if !spec.prefix.is_empty() {
         values.push(spec.prefix.to_owned());
@@ -1190,12 +1241,15 @@ pub fn run(raw: &[OsString]) -> Result<()> {
                 }
             } else if name == "reference" {
             } else if let Some(value) = matches.get_one::<String>(name) {
-                if matches!(name, "sdk" | "preset" | "timeout-seconds") || path == "new" && name == "type" || path == "render" && name == "owner" {
+                if matches!(name, "sdk" | "preset") || path == "new" && name == "type" || path == "render" && name == "owner" {
                     values.push(format!("--{name}"));
                 }
                 values.push(value.clone());
             }
         }
+    }
+    if path == "param set" {
+        values = vec![serde_json::to_string(&param_set_request(matches))?];
     }
     if matches!(path.as_str(), "studio seek" | "studio play" | "studio pause") {
         let seconds = if path == "studio seek" { matches.get_one::<String>("seconds").map(String::as_str) } else { None };
@@ -1261,45 +1315,6 @@ pub fn run(raw: &[OsString]) -> Result<()> {
         values = if path == "keyframe list" || path == "marker list" { vec!["list".into()] } else { vec![] };
         values.push(serde_json::to_string(&options)?);
     }
-    if matches!(spec.command, "skill" | "doctor" | "update") {
-        match spec.command {
-            "skill" => {
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-                if let Some(symbol) = matches.get_one::<String>("symbol") {
-                    return output(&crate::skill::symbol(std::path::Path::new(project), symbol, deadline)?);
-                }
-                let reference = matches.get_one::<crate::skill::Reference>("reference").copied();
-                return output(&crate::skill::read(
-                    std::path::Path::new(project),
-                    matches.get_one::<String>("name").map(String::as_str),
-                    reference,
-                    matches.get_one::<String>("section").map(String::as_str), matches.get_flag("list"), deadline,
-                )?);
-            }
-            "doctor" => return crate::host::doctor::run(if parsed.get_one::<String>("project").is_some() || std::path::Path::new(project).join("mh.json").is_file() { Some(std::path::Path::new(project)) } else { None }),
-            "update" => {
-                let json_output = !TEXT_OUTPUT.load(Ordering::Relaxed);
-                return match path.as_str() {
-                    "update channel" => crate::host::updates::channel_command("show", None, None, json_output),
-                    "update channel set" => crate::host::updates::channel_command(
-                        "set",
-                        matches.get_one::<String>("registry").map(String::as_str),
-                        matches.get_one::<String>("tag").map(String::as_str),
-                        json_output,
-                    ),
-                    "update channel reset" => crate::host::updates::channel_command("reset", None, None, json_output),
-                    _ => {
-                        values.insert(0, "update".into());
-                        if json_output {
-                            values.push("--json".into());
-                        }
-                        crate::host::updates::command(&values)
-                    }
-                };
-            }
-            _ => unreachable!(),
-        }
-    }
     let mut args = vec![OsString::from("mh"), OsString::from(spec.command)];
     if matches!(spec.command, "open" | "close") {
         if parsed.get_one::<String>("project").is_some()
@@ -1321,6 +1336,19 @@ pub fn run(raw: &[OsString]) -> Result<()> {
         bail!("Command handler unavailable: {path}");
     }
     Ok(())
+}
+
+fn param_set_request(matches: &clap::ArgMatches) -> Value {
+    let first = matches.get_one::<String>("instance").unwrap();
+    let value = matches.get_one::<String>("value").unwrap();
+    let mut request = match matches.get_one::<String>("parameter") {
+        Some(parameter) => json!({"instanceId":first,"parameter":parameter,"value":value}),
+        None => json!({"parameter":first,"value":value}),
+    };
+    if let Some(time) = matches.get_one::<String>("time") {
+        request["time"] = json!(time);
+    }
+    request
 }
 
 fn studio_playback_request(action: &str, seconds: Option<&str>, client: Option<&str>) -> Result<Value> {
@@ -1451,9 +1479,6 @@ pub fn syntax_for(operation: &str) -> String {
                     "--json <JSON> | --file <PATH> | --stdin".into()
                 } else if let Some(name) = field.strip_prefix("--") {
                     if is_flag(name) {
-                        if name == "capture-probe" {
-                            continue;
-                        }
                         field.into()
                     } else {
                         format!("--{name} <value>")
@@ -1577,11 +1602,11 @@ mod tests {
         for (name, expected) in [
             ("authoring", Reference::Authoring), ("editing", Reference::Editing),
             ("materials", Reference::Materials), ("audio", Reference::Audio),
-            ("rendering", Reference::Rendering), ("davinci", Reference::Davinci), ("time-remapping", Reference::TimeRemapping),
+            ("rendering", Reference::Rendering), ("parameters", Reference::Parameters), ("davinci", Reference::Davinci), ("time-remapping", Reference::TimeRemapping),
         ] {
             let parsed = grammar().try_get_matches_from(["mh", "skill", "--reference", name]).unwrap();
             assert_eq!(parsed.subcommand_matches("skill").unwrap().get_one::<Reference>("reference"), Some(&expected));
-            assert_eq!(help.contains(name), matches!(expected, Reference::Materials | Reference::Audio | Reference::Rendering));
+            assert_eq!(help.contains(name), matches!(expected, Reference::Materials | Reference::Audio | Reference::Rendering | Reference::Parameters));
             for file in [format!("{name}.md"), format!("references/{name}.md"), format!("standard/{name}.md"), format!("pro/references/{name}.md")] {
                 let error = grammar().try_get_matches_from(["mh", "skill", "--reference", &file]).unwrap_err();
                 assert_eq!(error.kind(), clap::error::ErrorKind::InvalidValue);
@@ -1730,5 +1755,45 @@ mod tests {
             ])
             .unwrap();
         assert_eq!(matches.get_one::<String>("project").unwrap(), "demo");
+    }
+    #[test]
+    fn standard_parameter_and_table_commands_parse_and_filter_help_cleanly() {
+        let standard = grammar().try_get_matches_from(["mh", "param", "set", "title", "--value", "\"Hello\""]).unwrap();
+        let set_matches = standard.subcommand_matches("param").unwrap().subcommand_matches("set").unwrap();
+        assert_eq!(param_set_request(set_matches), json!({"parameter": "title", "value": "\"Hello\""}));
+
+        let pro = grammar().try_get_matches_from(["mh", "param", "set", "inst-1", "x", "--value", "-2.5", "--time", "0.5"]).unwrap();
+        let pro_matches = pro.subcommand_matches("param").unwrap().subcommand_matches("set").unwrap();
+        assert_eq!(param_set_request(pro_matches), json!({"instanceId": "inst-1", "parameter": "x", "value": "-2.5", "time": "0.5"}));
+
+        let reset = grammar().try_get_matches_from(["mh", "param", "reset", "--json", "{\"parameters\":[{\"parameter\":\"title\"}]}"]).unwrap();
+        assert!(reset.subcommand_matches("param").unwrap().subcommand_matches("reset").is_some());
+
+        let table = grammar().try_get_matches_from(["mh", "table", "import", "--json", "{\"parameter\":\"data\",\"rows\":[]}"]).unwrap();
+        assert!(table.subcommand_matches("table").unwrap().subcommand_matches("import").is_some());
+
+        let top_help = grammar().try_get_matches_from(["mh", "--help"]).unwrap_err().to_string();
+        assert!(top_help.contains("  param"));
+        assert!(top_help.contains("  table"));
+        assert!(!top_help.contains("  keyframe"));
+        assert!(!top_help.contains("  instance"));
+
+        let set_help = grammar().try_get_matches_from(["mh", "param", "set", "--help"]).unwrap_err().to_string();
+        assert!(set_help.contains("<PARAMETER>"));
+        assert!(!set_help.contains("--time"));
+
+        let inspect_help = grammar().try_get_matches_from(["mh", "inspect", "--help"]).unwrap_err().to_string();
+        assert!(inspect_help.contains("--parameter"));
+        assert!(inspect_help.contains("--limit"));
+        assert!(inspect_help.contains("--offset"));
+        assert!(!inspect_help.contains("--instance"));
+        assert!(!inspect_help.contains("--query"));
+
+        let param_group = describe_group("param").unwrap();
+        let param_names = param_group["commands"].as_array().unwrap().iter().map(|item| item["command"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!(param_names, vec!["param reset", "param set"]);
+        let table_group = describe_group("table").unwrap();
+        let table_names = table_group["commands"].as_array().unwrap().iter().map(|item| item["command"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!(table_names, vec!["table import"]);
     }
 }

@@ -12,14 +12,9 @@ fn timings(document: &Value, schema: &Value) -> Result<HashMap<String, Value>> {
             if field["editableTiming"] == false {
                 continue;
             }
-            let value = &instance["values"][name];
             let timing = field.get("timing").cloned().unwrap_or(json!({"start":0}));
-            if field["kind"] == "component" {
-                targets.insert(string(&value["$instance"])?.to_owned(), timing);
-            } else if field["kind"] == "component-list" {
-                for reference in value.as_array().unwrap() {
-                    targets.insert(string(&reference["$instance"])?.to_owned(), timing.clone());
-                }
+            for child in commands::field_children(field, &instance["values"][name])? {
+                targets.insert(child.to_owned(), timing.clone());
             }
         }
     }
@@ -86,16 +81,11 @@ pub fn reset(document: &mut Value, schema: &Value, request: &Value) -> Result<()
             string(&target["parameter"])?,
         );
         let field = commands::field(document, schema, id, name)?;
-        let value = &document["instances"][id]["values"][name];
-        let mut pending = Vec::new();
-        if field["kind"] == "component" {
-            pending.push(string(&value["$instance"])?.to_owned());
-        }
-        if field["kind"] == "component-list" {
-            for child in value.as_array().unwrap() {
-                pending.push(string(&child["$instance"])?.to_owned());
-            }
-        }
+        let mut pending: Vec<String> =
+            commands::field_children(field, &document["instances"][id]["values"][name])?
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
         while let Some(id) = pending.pop() {
             if removed.insert(id.clone()) {
                 pending.extend(commands::children(document, schema, &id)?);
@@ -120,26 +110,26 @@ pub fn reset(document: &mut Value, schema: &Value, request: &Value) -> Result<()
         }
         document["settings"][name] = schema["settings"][name].clone();
     }
-    for id in &removed {
-        document["instances"]
-            .as_object_mut()
-            .unwrap()
-            .shift_remove(id);
-    }
-    if let Some(order) = document.get_mut("layerOrder").and_then(Value::as_array_mut) {
-        order.retain(|id| !id.as_str().is_some_and(|id| removed.contains(id)));
-    }
+    commands::remove_instances(document, &removed);
     for target in parameters {
         let (id, name) = (
             string(&target["instanceId"])?,
             string(&target["parameter"])?,
         );
+        let component = string(&document["instances"][id]["componentId"])?.to_owned();
         let field = commands::field(document, schema, id, name)?.clone();
         document["instances"][id]["tracks"]
             .as_object_mut()
             .unwrap()
             .shift_remove(name);
         migration::initialize_field(document, schema, id, name)?;
+        crate::document::follow_default(
+            &mut document["instances"][id],
+            schema,
+            &component,
+            name,
+            false,
+        );
         if matches!(field["kind"].as_str(), Some("table" | "effects")) {
             for row in document["instances"][id]["values"][name]
                 .as_array_mut()
@@ -298,6 +288,7 @@ pub fn sequence(document: &mut Value, schema: &Value, request: &Value) -> Result
         }
         if let Some(mode) = &mode_parameter {
             document["instances"][&id]["values"][mode] = json!("override");
+            crate::document::unfollow_default(&mut document["instances"][&id], mode);
         }
         let scale = number(&document["instances"][&id]["values"][item_progress])?;
         let mut keys = samples
@@ -319,6 +310,7 @@ pub fn sequence(document: &mut Value, schema: &Value, request: &Value) -> Result
         for pair in keys.windows(2){if pair[0]["time"]==pair[1]["time"]&&pair[0]["value"]!=pair[1]["value"]{bail!("Sequence has different values at the same child content time; reset its time remap or sample a single occurrence");}}
         keys.dedup_by(|a,b|a["time"]==b["time"]);
         document["instances"][&id]["tracks"][item_progress] = json!({"keyframes":keys});
+        crate::document::unfollow_default(&mut document["instances"][&id], item_progress);
     }
     Ok(())
 }

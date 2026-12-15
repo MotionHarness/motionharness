@@ -2,11 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {PNG} from 'pngjs';
 import {unzipSync} from 'fflate';
-import {nativeFixture} from './native-harness.mjs';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
+import {nativeFixture,openBrowserPage,readPng,sessionApi} from './native-harness.mjs';
 
 const svg=color=>`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="48"><rect width="32" height="48" fill="${color}"/></svg>`;
 const standard=`import picture from './picture.svg';export default ({root})=>{const img=new Image();img.src=picture;img.style.cssText='width:32px;height:48px;position:absolute;left:0;top:0';root.append(img);return {async prepareFrame(t){if(t>0)await new Promise(r=>setTimeout(r,1200));root.style.background='#ff0000';},dispose(){root.replaceChildren()}};};`;
@@ -14,17 +11,14 @@ const pro=`import {defineComponent,defineComposition,field,useFrame,useTime,Imag
 const Scene=defineComponent({id:'scene',parameters:{color:field.color({label:'Color',default:'#ff0000'})},component({color}){const time=useTime();useFrame(async()=>{if(time>0)await new Promise(r=>setTimeout(r,1200));},[time]);return <div style={{position:'relative',width:64,height:48,background:color}}><Image asset={picture} style={{position:'absolute',left:0,top:0,width:32,height:48}}/></div>;}});
 export default defineComposition({id:'background',component:Scene,width:64,height:48,fps:8,duration:8});`;
 for(const type of ['standard','pro'])test(`${type} keeps exporting its original pixels while editing, seeking and rebuilding`,{timeout:150000},async t=>{
- const f=await nativeFixture(t,`background-${type}`);let session;
- if(type==='standard'){
-  const directory=join(f.root,type);await f.run('new',directory);
-  await writeFile(join(directory,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:64,height:48,duration:8,fps:8}));
-  await writeFile(join(directory,'src/scene.js'),standard);await writeFile(join(directory,'src/picture.svg'),svg('red'));
-  session={directory,...await f.run('open',directory)};
- }else session=await f.project(type,pro,{'src/picture.svg':svg('red')});
- const api=async(path,input)=>{const r=await fetch(`${session.sessionUrl}/api/${path}`,input===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});const v=await r.json();assert(r.ok,JSON.stringify(v));return v;};
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1440,height:1000},locale:'zh-CN'}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- t.after(async()=>{if(process.env.MH_TEST_ARTIFACTS&&!page.isClosed()){await mkdir(process.env.MH_TEST_ARTIFACTS,{recursive:true});await page.screenshot({path:join(process.env.MH_TEST_ARTIFACTS,`${type}-last.png`)}).catch(()=>{});await writeFile(join(process.env.MH_TEST_ARTIFACTS,`${type}-errors.json`),JSON.stringify(errors));}});
+ const f=await nativeFixture(t,`background-${type}`);
+ const session=type==='standard'
+  ? await f.standardProject(type,{config:{width:64,height:48,duration:8,fps:8},scene:standard,files:{'src/picture.svg':svg('red')}})
+  : await f.project(type,pro,{'src/picture.svg':svg('red')});
+ const client=sessionApi(session);
+ const api=(path,input)=>input===undefined?client.get(`/${path}`):client.post(`/${path}`,input);
+ const {browser,page,errors}=await openBrowserPage(null,{viewport:{width:1440,height:1000},locale:'zh-CN',formatError:e=>e.message});
+ t.after(async()=>{try{if(process.env.MH_TEST_ARTIFACTS&&!page.isClosed()){await mkdir(process.env.MH_TEST_ARTIFACTS,{recursive:true});await page.screenshot({path:join(process.env.MH_TEST_ARTIFACTS,`${type}-last.png`)}).catch(()=>{});await writeFile(join(process.env.MH_TEST_ARTIFACTS,`${type}-errors.json`),JSON.stringify(errors));}}finally{await browser.close();}});
  await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
  const before=await api('state');
  const kind=type==='standard'?'agent':'user';
@@ -59,6 +53,6 @@ for(const type of ['standard','pro'])test(`${type} keeps exporting its original 
  assert.equal(finished.phase,'completed',JSON.stringify(finished));assert.equal(finished.buildId,before.buildId);assert.equal(finished.revision,before.document.revision);
  const archive=unzipSync(new Uint8Array(await(await fetch(`${session.sessionUrl}/api/exports/${job.id}/artifact`)).arrayBuffer()));
  const frames=Object.entries(archive).filter(([name])=>name.endsWith('.png'));assert.equal(frames.length,64);
- for(const [name,bytes] of frames){const png=PNG.sync.read(Buffer.from(bytes));for(const x of [16,48]){const offset=(24*png.width+x)*4;assert.deepEqual([...png.data.subarray(offset,offset+4)],[255,0,0,255],`${name}, x=${x}: later source, asset or parameter edits leaked into the export`);}}
+ for(const [name,bytes] of frames){const png=await readPng(bytes);for(const x of [16,48])assert.deepEqual(png.pixel(x,24),[255,0,0,255],`${name}, x=${x}: later source, asset or parameter edits leaked into the export`);}
  assert.equal((await api('state')).document.title,'Edited during export');assert.deepEqual(errors,[]);
 });

@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { writeFile } from 'node:fs/promises';
 import { get, request as httpRequest } from 'node:http';
 import { createConnection, createServer as createTcpServer, isIPv4 } from 'node:net';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture, selectExportFormat } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage, selectExportFormat } from './native-harness.mjs';
 
 const getJson = async response => {
   const value = await response.json();
@@ -18,12 +14,13 @@ const getJson = async response => {
 test('open toggles the whole existing Studio service and serves Standard and Pro over a network IP', { timeout: 150000 }, async t => {
   const f = await nativeFixture(t, 'studio-network');
   const pro = await f.project('pro-network');
-  const directory = join(f.root, 'standard-network');
-  await f.run('new', directory);
-  await writeFile(join(directory, 'src/scene.js'), `export default ({root}) => ({
-    prepareFrame(time) {root.dataset.remoteFrame = time; root.style.background = '#246';},
-    dispose() {root.replaceChildren();}
-  });`);
+  const { directory } = await f.standardProject('standard-network', {
+    open: false,
+    scene: `export default ({root}) => ({
+      prepareFrame(time) {root.dataset.remoteFrame = time; root.style.background = '#246';},
+      dispose() {root.replaceChildren();}
+    });`,
+  });
 
   const local = await f.runCli('open', directory, '--local-only');
   assert.equal(local.url, undefined);
@@ -59,11 +56,8 @@ test('open toggles the whole existing Studio service and serves Standard and Pro
   assert.equal((await fetch(new URL('/daemon/status', origin))).status, 403);
   assert.equal((await fetch(new URL(new URL(opened.sessionUrl).pathname + '/api/state', previewOrigin))).status, 403);
 
-  const browser = await chromium.launch({ executablePath: findBrowserExecutable(), headless: true, downloadsPath: f.root });
+  const { browser, page, errors } = await openBrowserPage(null, { downloadsPath: f.root, locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
   try {
-    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
-    const errors = [];
-    page.on('pageerror', error => errors.push(String(error)));
     await page.goto(external);
     assert.equal(await page.evaluate(() => window.isSecureContext), false, 'exercise ordinary network HTTP, not localhost browser exceptions');
     await page.waitForSelector('main[data-preview-current="true"]');
@@ -176,12 +170,13 @@ test('supports single-domain HTTPS reverse proxy, loopback bind, keep-alive, and
   const homeReceipt = await f.runCli('studio', 'home', '--no-browser');
   assert.ok(homeReceipt.urls.includes(`https://mh.example.test${new URL(homeReceipt.url).pathname}`));
 
-  const directory = join(f.root, 'standard-domain');
-  await f.run('new', directory);
-  await writeFile(join(directory, 'src/scene.js'), `export default ({root}) => ({
-    prepareFrame(time) {root.dataset.domainFrame = time; root.style.background = '#135';},
-    dispose() {root.replaceChildren();}
-  });`);
+  const { directory } = await f.standardProject('standard-domain', {
+    open: false,
+    scene: `export default ({root}) => ({
+      prepareFrame(time) {root.dataset.domainFrame = time; root.style.background = '#135';},
+      dispose() {root.replaceChildren();}
+    });`,
+  });
   const opened = await f.runCli('open', directory);
   const httpsUrl = opened.urls.find(url => url.startsWith('https://mh.example.test/'));
   const domainUrl = opened.urls.find(url => url.startsWith(`http://studio.localhost:${studioPort}/`));
@@ -237,11 +232,8 @@ test('supports single-domain HTTPS reverse proxy, loopback bind, keep-alive, and
   });
   assert.equal(daemonDenied.status, 403);
 
-  const browser = await chromium.launch({ executablePath: findBrowserExecutable(), headless: true, downloadsPath: f.root });
+  const { browser, page, errors } = await openBrowserPage(null, { downloadsPath: f.root, locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
   try {
-    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
-    const errors = [];
-    page.on('pageerror', error => errors.push(String(error)));
     await page.goto(domainUrl);
     await page.waitForSelector('main[data-preview-current="true"]');
     const previewSrc = await page.locator('iframe[data-mh-preview]').getAttribute('src');
@@ -266,12 +258,13 @@ test('supports dual-subdomain preview isolation on one port and bare hostname di
   f.env.MH_STUDIO_ORIGIN = `http://studio.localhost:${studioPort}`;
   f.env.MH_PREVIEW_ORIGIN = `http://preview.localhost:${studioPort}`;
 
-  const directory = join(f.root, 'standard-dual');
-  await f.run('new', directory);
-  await writeFile(join(directory, 'src/scene.js'), `export default ({root}) => ({
-    prepareFrame(time) {root.dataset.dualFrame = time; root.style.background = '#254';},
-    dispose() {root.replaceChildren();}
-  });`);
+  const { directory } = await f.standardProject('standard-dual', {
+    open: false,
+    scene: `export default ({root}) => ({
+      prepareFrame(time) {root.dataset.dualFrame = time; root.style.background = '#254';},
+      dispose() {root.replaceChildren();}
+    });`,
+  });
   const opened = await f.runCli('open', directory);
   const studioUrl = opened.urls.find(url => url.startsWith(`http://studio.localhost:${studioPort}/`));
   assert.ok(studioUrl);
@@ -281,11 +274,8 @@ test('supports dual-subdomain preview isolation on one port and bare hostname di
   });
   assert.equal(previewApiBlocked.status, 403);
 
-  const browser = await chromium.launch({ executablePath: findBrowserExecutable(), headless: true, downloadsPath: f.root });
+  const { browser, page, errors } = await openBrowserPage(null, { downloadsPath: f.root, locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
   try {
-    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
-    const errors = [];
-    page.on('pageerror', error => errors.push(String(error)));
     await page.goto(studioUrl);
     await page.waitForSelector('main[data-preview-current="true"]');
     const previewSrc = await page.locator('iframe[data-mh-preview]').getAttribute('src');

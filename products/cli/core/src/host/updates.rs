@@ -137,46 +137,18 @@ struct Options {
     json: bool,
     timeout: u64,
 }
-fn options(args: &[String]) -> Result<Options> {
-    let mut result = Options {
-        check: false,
-        json: false,
-        timeout: 120,
+fn parse_timeout(value: Option<&str>) -> Result<u64> {
+    let Some(value) = value else {
+        return Ok(120);
     };
-    let mut command = false;
-    let mut index = 0;
-    while index < args.len() {
-        let arg = &args[index];
-        if arg == "--json" {
-            result.json = true;
-        } else if arg == "update" && !command {
-            command = true;
-        } else if arg == "--check" && command {
-            result.check = true;
-        } else if arg == "--timeout-seconds" || arg.starts_with("--timeout-seconds=") {
-            let value = if let Some((_, value)) = arg.split_once('=') {
-                value
-            } else {
-                index += 1;
-                args.get(index)
-                    .context("timeout-seconds must be between 1 and 3600")?
-            };
-            if value.is_empty() || !value.bytes().all(|c| c.is_ascii_digit()) {
-                bail!("timeout-seconds must be between 1 and 3600");
-            }
-            result.timeout = value.parse()?;
-            if !(1..=3600).contains(&result.timeout) {
-                bail!("timeout-seconds must be between 1 and 3600");
-            }
-        } else {
-            bail!("Unexpected argument: {arg}");
-        }
-        index += 1;
+    if value.is_empty() || !value.bytes().all(|c| c.is_ascii_digit()) {
+        bail!("timeout-seconds must be between 1 and 3600");
     }
-    if !command {
-        bail!("Usage: mh update [--check] [--output-format json|text] [--timeout-seconds 120]");
+    let timeout = value.parse()?;
+    if !(1..=3600).contains(&timeout) {
+        bail!("timeout-seconds must be between 1 and 3600");
     }
-    Ok(result)
+    Ok(timeout)
 }
 fn entry() -> Result<PathBuf> {
     let path = PathBuf::from(
@@ -550,12 +522,12 @@ pub fn channel_command(action: &str, registry: Option<&str>, tag: Option<&str>, 
     }
     Ok(())
 }
-pub fn command(args: &[String]) -> Result<()> {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("Usage: mh update [--check] [--output-format json|text] [--timeout-seconds 120]\n       mh update channel [set <registry> [--tag <tag>] | reset]\n\nCheck for a newer release or update a confirmed npm global installation.");
-        return Ok(());
-    }
-    let options = options(args)?;
+pub fn command(check: bool, json: bool, timeout_seconds: Option<&str>) -> Result<()> {
+    let options = Options {
+        check,
+        json,
+        timeout: parse_timeout(timeout_seconds)?,
+    };
     let package_json = entry()?;
     let channel = super::software_updates::current_source()?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -748,15 +720,11 @@ mod tests {
     }
     #[test]
     fn update_options_are_bounded() -> Result<()> {
-        assert_eq!(
-            options(&["update", "--check", "--json", "--timeout-seconds=5"].map(str::to_owned))?,
-            Options {
-                check: true,
-                json: true,
-                timeout: 5
-            }
-        );
-        assert!(options(&["update", "--timeout-seconds", "0"].map(str::to_owned)).is_err());
+        assert_eq!(parse_timeout(None)?, 120);
+        assert_eq!(parse_timeout(Some("5"))?, 5);
+        assert!(parse_timeout(Some("0")).is_err());
+        assert!(parse_timeout(Some("3601")).is_err());
+        assert!(parse_timeout(Some("abc")).is_err());
         Ok(())
     }
     #[test]

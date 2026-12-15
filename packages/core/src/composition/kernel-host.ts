@@ -1,5 +1,7 @@
 import type { AssetReference, CompositionSchema } from '@motionharness/sdk';
 import { kernelCall } from './edit-kernel.js';
+import type {StandardConfig} from '@motionharness/project-format';
+import type {StandardState} from '../standard/viewport.js';
 import type { CompositionDocument } from './document.js';
 import type { CompositionEditHistoryEntry } from './history.js';
 import type { BakeRequest, BakedSamples } from './bake.js';
@@ -46,6 +48,12 @@ export class KernelHistory {
     this.#handle = undefined;
     kernelCall({ operation: 'historyDispose', handle });
   }
+}
+
+export function kernelOpenSaved(document: unknown, schema: StandardConfig): StandardState['document'];
+export function kernelOpenSaved(document: unknown, schema: CompositionSchema): CompositionDocument;
+export function kernelOpenSaved(document: unknown, schema: StandardConfig | CompositionSchema) {
+  return kernelCall<CompositionDocument | StandardState['document']>({operation: 'openSaved', document, schema});
 }
 
 export function kernelComponentApply(document: CompositionDocument, schema: CompositionSchema, request: ComponentEditorRequest, operations: readonly unknown[], control?: string): CompositionDocument {

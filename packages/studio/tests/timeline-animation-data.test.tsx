@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import { cleanup, renderHook } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
 import * as core from '@motionharness/core/composition';
 import { editCompositionMarkers } from '@motionharness/core/composition-markers';
@@ -8,7 +7,6 @@ import { useTimelineRanges } from '../src/components/timeline/TimelineRanges.js'
 import { createTimelineState } from '../src/studio/timeline.js';
 import { studioMarkerData } from '../src/studio/marker-data.js';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function fixture() {
   const leaf = defineComponent({ id: 'range-leaf', parameters: { x: field.number({ label: 'X', default: 0 }) }, component: () => null });
   const root = defineComponent({ id: 'range-root', parameters: { child: field.component({ label: 'Child', component: leaf, timing: { start: 1, duration: 2 } }) }, component: () => null });

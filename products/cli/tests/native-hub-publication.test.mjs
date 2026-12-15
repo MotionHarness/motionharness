@@ -1,94 +1,26 @@
 import assert from 'node:assert/strict';
-import {createHash,randomBytes,randomUUID} from 'node:crypto';
-import {createServer} from 'node:http';
+import {createHash,randomUUID} from 'node:crypto';
 import {readFile,writeFile,access,cp,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {PNG} from 'pngjs';
 import jpeg from 'jpeg-js';
 import {unzipSync} from 'fflate';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture,execute} from './native-harness.mjs';
+import {nativeFixture,execute,openBrowserPage} from './native-harness.mjs';
+import {testTone} from './synthetic-media.mjs';
+import {createMockHubServer} from './fixtures/mock-hub-server.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const templateId='qXD96Wq4',versionId='R9ipT3mn';
-const idAlphabet='23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
-const publicId=()=> 'R'+Array.from(randomBytes(7),value=>idAlphabet[value%idAlphabet.length]).join('');
-const epoch='receipt-epoch';
-const token = generation => 'mh_cli_'+generation.toString().padStart(43,'x');
-const now = () => Math.floor(Date.now()/1000);
 const request = async (home, action, value) => {
   const result=await fetch(new URL('api/'+action,home),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(value)});
   const data=await result.json();
   return {ok:result.ok,data};
 };
-
-async function hubFixture(t,f) {
-  const state={generation:0,owner:'author-a',receipts:new Map(),calls:[],loseCreate:false,loseComplete:false,rejectMetadata:false,rejectTarget:null,uploaded:null,content:null,dropCounts:0,downloads:0,limit:300*1024*1024};
-  const server=createServer(async(req,res)=>{
-    const path=new URL(req.url,'http://localhost').pathname;
-    const body=Buffer.concat(await Array.fromAsync(req));
-    const reply=(value,status=200)=>{
-      res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(value));
-    };
-    const session=()=>({user:{id:state.owner,providerKey:'test:creator',displayName:'Creator'},credential:{id:epoch+state.generation,deviceName:'Test CLI',createdAt:now(),expiresAt:now()+3600,scope:'hub'}});
-    if(path==='/v1/hub/capabilities') return state.limit===null ? reply({error:'network_error'},503) : reply({maxUploadBytes:state.limit});
-    if(path==='/auth/device/code'){
-      state.generation++;
-      return reply({device_code:'d'.repeat(43),user_code:'ABCD-EFGH',verification_uri:origin+'/device',expires_in:600,interval:1});
-    }
-    if(path==='/auth/device/token') return reply({access_token:token(state.generation),token_type:'Bearer',expires_in:3600,scope:'hub',...session()});
-    if(path==='/auth/cli/session') return reply(session());
-    if(path==='/auth/cli/logout') return reply({status:'signed_out'});
-    if(path==='/object') {res.writeHead(200);res.end(state.content);return;}
-    if(path==='/upload'){state.uploaded=body;return reply({uploaded:true});}
-    if(path==='/v1/hub/templates/'+templateId+'/versions/'+versionId+'/download'){
-      state.downloads++;
-      return reply({url:origin+'/object',sourceBytes:state.content.length,sourceSha256:sha(state.content),expiresAt:now()+600});
-    }
-    if(path==='/v1/hub/templates/'+templateId+'/favorite') return reply({saved:true});
-    if(path==='/v1/hub/submissions'){
-      if(req.method==='GET'){
-        return reply({items:[...state.receipts].filter(([key])=>key.startsWith(state.owner+':')).map(([,item])=>item)});
-      }
-      const key=req.headers['idempotency-key'];
-      const input=JSON.parse(body);
-      state.calls.push({key,owner:state.owner,input});
-      if(state.rejectMetadata){state.rejectMetadata=false;return reply({error:'invalid_metadata',hint:'Check license metadata'},400);}
-      if(state.rejectTarget&&input.templateId){const {error,status}=state.rejectTarget;state.rejectTarget=null;return reply({error,hint:'Choose another target'},status);}
-      const identity=state.owner+':'+key;
-      if(!state.receipts.has(identity)){
-        const id=publicId();
-        state.receipts.set(identity,{id,templateId,state:'uploading',title:input.title,job:{phase:'queued'}});
-      }
-      if(state.loseCreate){state.loseCreate=false;state.dropCounts++;req.socket.destroy();return;}
-      return reply(state.receipts.get(identity));
-    }
-    const match=/^\/v1\/hub\/submissions\/([^/]+)(?:\/(upload|complete|retry|cancel))?$/.exec(path);
-    if(match){
-      const item=[...state.receipts.values()].find(value=>value.id===match[1]);
-      if(!item)return reply({error:'not_found'},404);
-      if(match[2]==='upload')return reply({url:origin+'/upload',method:'PUT',headers:{},expiresAt:now()+300,maxBytes:200*1024*1024});
-      if(match[2]==='complete'){
-        item.state='pending_review';
-        if(state.loseComplete){state.loseComplete=false;state.dropCounts++;req.socket.destroy();return;}
-      }
-      if(match[2]==='cancel')item.state='cancelled';
-      return reply(item);
-    }
-    return reply({error:'not_found'},404);
-  });
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const origin='http://localhost:'+server.address().port;
-  t.after(()=>new Promise(resolve=>server.close(resolve)));
-  Object.assign(f.env,{MH_AUTH_DIR:join(f.root,'auth'),MH_SETTINGS_DIR:join(f.root,'settings'),MH_API_BASE_URL:origin,MH_HUB_SITE_URL:origin});
-  const login=async()=>{
-    await f.run('auth','login','--no-wait');
-    return await f.run('auth','wait');
-  };
-  return {state,origin,login};
-}
+const hubFixture = (t, f) => createMockHubServer(t, f, {
+  templateId, versionId, userId: 'author-a', displayName: 'Creator', providerKey: 'test:creator',
+  credentialPrefix: 'receipt-epoch', includeSettingsDir: true,
+});
 
 test('fixed link import and interrupted CLI submission share the original account and request', {timeout:120000},async t=>{
   const f=await nativeFixture(t,'hub-fixed');
@@ -151,14 +83,7 @@ const Scene=defineComponent({id:'viewer-scene',parameters:{tone:field.component(
   const time=useTime();return <div ${viewerLabel}={time} style={{width:'100%',height:'100%',background:'rgb('+Math.round(time*60)+',0,0)'}}/>;
 }});
 export default defineComposition({id:'viewer',component:Scene,...${JSON.stringify(viewerSettings)}});`;
-function viewerTone() {
-  const rate=48000, samples=rate*viewerSettings.duration, bytes=samples*2, wav=Buffer.alloc(44+bytes);
-  wav.write('RIFF');wav.writeUInt32LE(36+bytes,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);
-  wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);
-  wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(bytes,40);
-  for(let i=0;i<samples;i++) wav.writeInt16LE(Math.round(1500*Math.sin(2*Math.PI*440*i/rate)),44+i*2);
-  return wav;
-}
+const viewerTone = () => testTone(viewerSettings.duration, { amplitude: 1500 });
 
 for(const kind of ['standard','pro'])test(`${kind} publication viewer presents exact frames without loading an editor`,{timeout:120000},async t=>{
   const f=await nativeFixture(t,`viewer-${kind}`);
@@ -187,11 +112,10 @@ for(const kind of ['standard','pro'])test(`${kind} publication viewer presents e
   assert(html.ok,markup);
   assert.match(markup,/\/view\.js/);
   assert.equal(html.headers.get('content-security-policy'),`frame-ancestors ${parentOrigin}`);
-  const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:800,height:600}}), requests=[], scripts=[], errors=[], diagnostics=[];
+  const {page, errors} = await openBrowserPage(t, {viewport:{width:800,height:600}});
+  const requests=[], scripts=[], diagnostics=[];
   page.on('requestfailed',request=>diagnostics.push([request.url(),request.failure()?.errorText]));
   page.on('console',message=>{if(message.type()==='error')diagnostics.push(message.text());});
-  page.on('pageerror',error=>errors.push(error.message));
   page.on('request',request=>requests.push(request.url()));
   page.on('response',response=>{
     if(response.request().resourceType()==='script') scripts.push(response.text().then(source=>({url:response.url(),source})));

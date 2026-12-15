@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     fs,
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -121,24 +121,5 @@ pub fn read(entry: &Entry) -> Option<Record> {
 }
 
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-    let result = (|| {
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        #[cfg(windows)]
-        crate::platform::windows::replace_file(&temporary, path).map_err(io::Error::other)?;
-        #[cfg(unix)]
-        fs::rename(&temporary, path)?;
-        crate::platform::sync_directory(path.parent().ok_or_else(|| io::Error::other("Missing telemetry directory"))?).map_err(io::Error::other)
-    })();
-    let _ = fs::remove_file(temporary);
-    result
+    mh_project_store::files::atomic_write(path, bytes).map_err(io::Error::other)
 }

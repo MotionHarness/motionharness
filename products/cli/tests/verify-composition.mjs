@@ -1,62 +1,34 @@
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
 import { packSdk } from './sdk-package-fixture.mjs';
 import {writeLegacyTestProject,legacyTitleSource,legacyPosterSource} from './legacy-title-fixture.mjs';
+import { createVerifier } from './verification-harness.mjs';
+import { openBrowserPage } from './native-harness.mjs';
 import assert from 'node:assert/strict';
-import { spawn } from './verification-process.mjs';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-import { createHash } from 'node:crypto';
 
 const temporary = fileURLToPath(new URL('../../../.tmp/', import.meta.url));
 await mkdir(temporary, { recursive: true });
 const root = process.argv[2] ? resolve(process.argv[2]) : await mkdtemp(join(temporary, 'mh-composition-proof-'));
 await mkdir(root, { recursive: true });
-const project = join(root, 'project'), cli = resolve('products/cli/tests/native-verification-driver.mjs');
-const report = { status: 'running', root, steps: [], errors: [], timingsMs: {}, captureStates: [] };
-const capture = process.argv.includes('--capture');
+const project = join(root, 'project');
+const report = { status: 'running', root, steps: [], errors: [], timingsMs: {} };
 const animation = process.argv.includes('--animation');
 const lists = process.argv.includes('--lists');
 const canvas = process.argv.includes('--canvas');
-let child, browser, page;
-async function command(program, args, cwd = process.cwd()) {
-  return new Promise((resolve, reject) => {
-    const process = spawn(program, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }); let output = '';
-    process.stdout.on('data', data => output += data); process.stderr.on('data', data => output += data);
-    process.once('error', reject); process.once('exit', code => code === 0 ? resolve(output) : reject(new Error(output)));
-  });
-}
-async function waitFor(check, label, timeout = 30000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 100)); }
-  throw new Error(`Timed out: ${label}`);
-}
+const verifier = createVerifier();
+const { command, run, stop } = verifier;
+const waitFor = (check, label, timeout = 30000) => verifier.until(check, label, timeout);
+let browser, page;
 async function launch() {
   const start = performance.now();
-  child = spawn(process.execPath, [cli, "open", project, ...(capture ? ['--capture-probe'] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = '', errors = '', ready;
-  child.stdout.on('data', data => output += data); child.stderr.on('data', data => errors += data);
-  await waitFor(() => {
-    if (child.exitCode !== null) throw new Error(errors || output);
-    const line = output.split('\n').find(value => value.startsWith('{') && value.includes('project-opened'));
-    if (line) ready = JSON.parse(line);
-    return ready;
-  }, 'CLI ready', 60000);
+  const ready = await verifier.launch(project);
   (report.timingsMs.startup ??= []).push(Math.round(performance.now() - start));
   return ready;
 }
-async function stop() {
-  if (!child || child.exitCode !== null) return;
-  const process = child;
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { process.kill('SIGKILL'); reject(new Error('CLI failed to shut down')); }, 15000);
-    process.once('exit', () => { clearTimeout(timer); resolve(); }); process.kill('SIGTERM');
-  });
-}
 try {
   const sdkTarball = await packSdk(root);
-  await command(process.execPath, [cli, "new", project, '--type', 'pro', '--sdk', `file:${sdkTarball}`, "--no-install"]);
+  await run(["new", project, '--type', 'pro', '--sdk', `file:${sdkTarball}`, "--no-install"]);
   await writeLegacyTestProject(project);
   await writeFile(join(project,'src/Poster.tsx'),legacyPosterSource);
   if (lists) {
@@ -82,10 +54,7 @@ try {
   await command('pnpm', ['exec', 'tsc', '--noEmit'], project);
   report.steps.push('standalone SDK tarball installed and authored TSX typechecked');
   let session = await launch();
-  browser = await chromium.launch({ headless: true, executablePath: findBrowserExecutable(), args: capture ? ['--enable-usermedia-screen-capturing', '--allow-http-screen-capture', '--auto-select-tab-capture-source-by-title=MotionHarness Studio', '--auto-accept-this-tab-capture'] : [] });
-  page = await browser.newPage({ viewport: { width: 1440, height: 950 }, locale: 'zh-CN' });
-  page.setDefaultTimeout(30000);
-  page.on('pageerror', error => report.errors.push(error.message));
+  ({ browser, page, errors: report.errors } = await openBrowserPage(null, { viewport: { width: 1440, height: 950 }, locale: 'zh-CN', timeout: 30000, formatError: error => error.message }));
   page.on('response',async response=>{if(response.url().endsWith('/batch')&&response.status()>=400){try{(report.batchFailures??=[]).push({request:response.request().postDataJSON(),response:await response.json()});}catch{}}});
   await page.goto(session.url);
   await page.getByRole('heading', { name: 'MotionHarness Studio' }).waitFor();
@@ -111,17 +80,17 @@ try {
   assert.equal(JSON.parse(await readFile(join(project, 'document.json'), 'utf8')).instances[main].values.text, '新品发布');
   report.timingsMs.parameterSaved = Math.round(performance.now() - editStart);
   report.steps.push('Studio edit persisted independently without editing source');
-  const inspected = JSON.parse(await command(process.execPath, [cli, "inspect", "--view", "full", "--project", project]));
+  const inspected = await run(["inspect", "--view", "full", "--project", project]);
   assert.equal(inspected.document.instances[sub].values.text, '独立副标题');
-  const receipt = JSON.parse(await command(process.execPath, [cli, "param", "set", main, 'fontSize', "--value", '72', "--project", project]));
+  const receipt = await run(["param", "set", main, 'fontSize', "--value", '72', "--project", project]);
   assert.equal(receipt.saved, true);
   await selectInstance(main);
   await waitFor(async () => (await fieldInput(main,'fontSize').inputValue()) === '72', 'Agent edit displayed in Studio');
-  const preview = JSON.parse(await command(process.execPath, [cli, "preview", "--time", '0.8', "--output", join(root, 'agent-preview.png'), "--project", project]));
+  const preview = await run(["preview", "--time", '0.8', "--output", join(root, 'agent-preview.png'), "--project", project]);
   assert.equal(preview.currentSource, true);
   assert.equal(preview.revision, receipt.revision);
   assert.equal(preview.time, 0.8);
-  await command(process.execPath, [cli, "preview", "--time", '0', "--output", join(root, 'agent-preview-start.png'), "--project", project]);
+  await run(["preview", "--time", '0', "--output", join(root, 'agent-preview-start.png'), "--project", project]);
   assert.notDeepEqual(await readFile(join(root, 'agent-preview.png')), await readFile(join(root, 'agent-preview-start.png')), 'preview must render the requested time, not an uncommitted time input');
   assert.equal(await page.frameLocator('iframe[data-mh-composition-viewport]:visible').locator('[data-mh-preview-buffer="visible"] .motion-title').first().evaluate(element => getComputedStyle(element).letterSpacing), '1px');
   report.steps.push('Agent inspect/edit/preview shared Studio data and identified the displayed version; authored CSS loaded');
@@ -176,8 +145,8 @@ try {
       const next = await response.json(); assert.equal(response.ok, true, next.error);
       latest = next; return next.document;
     };
-    await command(process.execPath, [cli, "instance", "timing", sub, "--start", '2', "--project", project]);
-    await command(process.execPath, [cli, "keyframe", 'set', sub, 'fontSize', "--time", '2', "--value", '20', "--project", project]);
+    await run(["instance", "timing", sub, "--start", '2', "--project", project]);
+    await run(["keyframe", 'set', sub, 'fontSize', "--time", '2', "--value", '20', "--project", project]);
     await mutate('edit', { instanceId: sub, parameter: 'fontSize', time: 3, value: 100 });
     await selectInstance(sub);
     await seekAndWait(2.5);
@@ -188,7 +157,7 @@ try {
     let animated = await mutate('edit', { instanceId: sub, parameter: 'fontSize', time: 2.5, value: 72 });
     assert.deepEqual(animated.instances[sub].tracks.fontSize.keyframes.map(frame => [frame.time, frame.value]), [[0, 20], [.5, 72], [1, 100]]);
     const middleId = animated.instances[sub].tracks.fontSize.keyframes[1].id;
-    const moved=JSON.parse(await command(process.execPath, [cli, "keyframe", 'edit', sub, 'fontSize', middleId, "--time", '2.6', "--easing", 'ease-out', "--project", project]));
+    const moved=await run(["keyframe", 'edit', sub, 'fontSize', middleId, "--time", '2.6', "--easing", 'ease-out', "--project", project]);
     await waitFor(async()=>Number(await page.locator('main').getAttribute('data-document-revision'))===moved.revision,'moved key displayed');
     await page.getByRole('button',{name:'适配时间轴',exact:true}).click();
     const expand=page.locator(`[data-timeline-instance="${sub}"]:not([data-property-row]):visible`).locator('button.studio-timeline-expand');if(await expand.getAttribute('aria-expanded')==='false')await expand.click();
@@ -203,11 +172,11 @@ try {
     const beforeDelete=JSON.parse(await readFile(join(project,'document.json'),'utf8')).instances[sub].tracks.fontSize;
     await track.getByRole('button',{name:`Timeline keyframe ${middleId}`,exact:true}).click({button:'right'});await page.getByRole('menuitem',{name:'删除选中关键帧',exact:true}).click();
     await waitFor(async()=>JSON.parse(await readFile(join(project,'document.json'),'utf8')).instances[sub].tracks.fontSize.keyframes.length===2,'context menu deletion committed');
-    await command(process.execPath,[cli, "history", "undo", "--project", project]);assert.deepEqual(JSON.parse(await readFile(join(project,'document.json'),'utf8')).instances[sub].tracks.fontSize,beforeDelete);
+    await run(["history", "undo", "--project", project]);assert.deepEqual(JSON.parse(await readFile(join(project,'document.json'),'utf8')).instances[sub].tracks.fontSize,beforeDelete);
     await selectInstance(sub);
     animated = JSON.parse(await readFile(join(project, 'document.json'), 'utf8'));
     const before = structuredClone(animated.instances[sub].tracks);
-    await command(process.execPath, [cli, "project", "settings", "--json", JSON.stringify({ fps: 60 }), "--project", project]);
+    await run(["project", "settings", "--json", JSON.stringify({ fps: 60 }), "--project", project]);
     animated = JSON.parse(await readFile(join(project, 'document.json'), 'utf8'));
     assert.deepEqual(animated.instances[sub].tracks, before);
     await waitFor(async () => (await fieldInput(sub,'fontSize').inputValue()) === '72', 'FPS did not change animation position');
@@ -218,24 +187,7 @@ try {
     await mutate('timing', { instanceId: sub, timing: { start: 0 } });
     report.steps.push('M2 slice: local-time keyframes, UI insertion, Agent same-time update, FPS invariance, and last-keyframe static conversion');
   }
-  if (capture) {
-    await page.goto(session.url + '/probe'); await page.bringToFront();
-    await page.exposeFunction('recordCaptureState', value => report.captureStates.push(value));
-    await page.evaluate(() => {
-      new MutationObserver(() => { const text = document.querySelector('output')?.textContent; if (text) void globalThis.recordCaptureState(text); }).observe(document.getElementById('root'), { childList: true, subtree: true, characterData: true });
-    });
-    const download = page.waitForEvent('download', { timeout: 60000 });download.catch(()=>{});
-    await page.getByRole('button', { name: 'Capture PNG', exact: true }).click();
-    await page.getByRole('button', { name: 'Allow capture', exact: true }).click();
-    await (await download).saveAs(join(root, 'composition.png'));
-    const bytes = await readFile(join(root, 'composition.png'));
-    assert.equal(bytes.toString('hex', 0, 8), '89504e470d0a1a0a');
-    assert.equal(bytes.readUInt32BE(16), 800); assert.equal(bytes.readUInt32BE(20), 450);
-    report.capture = { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), width: 800, height: 450 };
-    report.steps.push('actual host screenshot renderer produced an 800×450 PNG from the Composition Runtime');
-  }
   if (lists) {
-    if (capture) { await page.goto(session.url); await page.getByRole('heading', { name: 'MotionHarness Studio' }).waitFor(); }
     const saved = async () => JSON.parse(await readFile(join(project, 'document.json'), 'utf8'));
     const rendered = async () => {
       const expected = (await saved()).revision;
@@ -265,7 +217,7 @@ try {
     await page.locator(`[data-list-instance="${copy}"]`).getByRole('button',{name:/^删除/}).click();
     await waitFor(async () => !(await saved()).instances[copy], 'copied card removed');
     await rendered();
-    await command(process.execPath, [cli, "list", 'add', current.rootInstanceId, 'cards', "--project", project]);
+    await run(["list", 'add', current.rootInstanceId, 'cards', "--project", project]);
     await waitFor(async () => (await saved()).instances[current.rootInstanceId].values.cards.length === 3, 'new card created from current component defaults');
     current = await saved();
     const added = current.instances[current.rootInstanceId].values.cards[2].$instance;

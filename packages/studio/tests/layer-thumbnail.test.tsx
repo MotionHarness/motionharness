@@ -1,5 +1,4 @@
-// @vitest-environment jsdom
-import {cleanup,render,waitFor,screen} from '@testing-library/react';
+import { render, waitFor, screen } from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 const capture=vi.hoisted(()=>vi.fn());
 const scopes=vi.hoisted(()=>[] as {dispose:ReturnType<typeof vi.fn>}[]);
@@ -23,7 +22,7 @@ beforeEach(()=>{
  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue({width:100,height:40,x:0,y:0,top:0,left:0,right:100,bottom:40,toJSON:()=>({})});
  capture.mockImplementation(async()=>{const source=window.document.createElement('canvas');source.width=100;source.height=40;return {source,pixelWidth:100,pixelHeight:40};});
 });
-afterEach(async()=>{cleanup();await Promise.resolve();vi.restoreAllMocks();capture.mockReset();scopes.length=0;});
+afterEach(async () => { await Promise.resolve(); capture.mockReset(); scopes.length=0; });
 it('captures a future hidden layer independently and reuses the snapshot through playback and gallery remounts',async()=>{
  const {document,id}=fixture(),before=structuredClone(document);
  const ui=(time:number,show=true)=><main><div data-mh-scene><div data-mh-owner={id}>Live frame {time}</div></div><LayerSnapshots version="a:0" runtime={directRuntime(composition)} schema={schema} document={structuredClone(document)} resources={resources}>{show&&<LayerThumbnail instanceId={id}/>}</LayerSnapshots></main>;

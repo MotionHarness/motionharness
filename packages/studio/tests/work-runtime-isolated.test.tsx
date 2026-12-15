@@ -1,5 +1,4 @@
-// @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
 import { createCompositionDocument } from '@motionharness/core/composition';
@@ -12,7 +11,7 @@ import { isolatedWorkScene, registerSceneFrame, SceneMirrorStore, type SceneFram
 import { createIsolatedWorkRuntime } from '../src/studio/work-runtime-isolated.js';
 import { canvasHitInstances, canvasHits } from '../src/studio/canvas-menu.js';
 
-afterEach(() => { cleanup(); document.body.replaceChildren(); vi.useRealTimers(); });
+afterEach(() => { document.body.replaceChildren(); });
 
 const style = { transform: 'none', rotate: 'none', scale: 'none', translate: 'none', perspective: 'none', zoom: '1', opacity: '1', visibility: 'visible', display: 'block' };
 const layout = { width: 10, height: 10, offsetWidth: 10, offsetHeight: 10, rendered: true };

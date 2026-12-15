@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-import {afterEach,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {createStandardAudioCache} from '../src/standard/audio-data.js';
 
-afterEach(()=>vi.unstubAllGlobals());
 function buffer(){return {duration:1,length:200,sampleRate:200,numberOfChannels:1,getChannelData:()=>Float32Array.from({length:200},(_,i)=>Math.sin(i)*.5),copyFromChannel(){},copyToChannel(){}} satisfies AudioBuffer;}
 function setup(){vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)})));}
 

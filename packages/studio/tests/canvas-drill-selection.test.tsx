@@ -1,22 +1,12 @@
-// @vitest-environment jsdom
 import {useState} from 'react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen} from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import {defineComponent,defineComposition,discoverComposition,field,type InstanceReference} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
 import {CanvasStage} from '../src/studio/CanvasStage.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 
-beforeEach(()=>{
-  vi.stubGlobal('ResizeObserver',class {observe(){}unobserve(){}disconnect(){}});
-  vi.stubGlobal('PointerEvent',class extends MouseEvent {pointerId:number;constructor(type:string,init:PointerEventInit){super(type,init);this.pointerId=init.pointerId??1;}});
-  for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])Object.defineProperty(HTMLElement.prototype,name,{configurable:true,value:vi.fn(()=>false)});
-});
-afterEach(()=>{
-  cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();
-  delete (document as unknown as {elementsFromPoint?:unknown}).elementsFromPoint;
-  for(const name of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])delete (HTMLElement.prototype as unknown as Record<string,unknown>)[name];
-});
+afterEach(() => { delete (document as unknown as {elementsFromPoint?:unknown}).elementsFromPoint; });
 function fixture(initial=-1){
   const Box=defineComponent({id:'box',parameters:{},component:()=>null});
   const Root=defineComponent({id:'root',parameters:{items:field.componentList({label:'Items',component:Box,initialItems:[{},{},{}]})},component:()=>null});

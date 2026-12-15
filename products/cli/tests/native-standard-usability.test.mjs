@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture,selectExportFormat} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,selectExportFormat,sessionApi} from './native-harness.mjs';
 
 async function assertOpeningReflection(note) {
   assert(await note.evaluate(node=>{
@@ -20,11 +17,11 @@ async function assertOpeningReflection(note) {
 
 test('Standard supports normal keyboard editing and retains marker focus and completion feedback', {timeout:120000}, async t=>{
   const f=await nativeFixture(t,'standard-usability');
-  const project=join(f.root,'project');await f.run('new',project);const session=await f.run('open',project);
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1280,height:800},locale:'zh-CN',reducedMotion:'no-preference'});await page.addInitScript(()=>{window.showSaveFilePicker=undefined;});await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
-  const api=session.sessionUrl+'/api';
-  const request=async(path,body)=>{const response=await fetch(api+'/'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const value=await response.json();assert(response.ok,JSON.stringify(value));return value;};
+  const session=await f.standardProject('project');
+  const {page}=await openBrowserPage(t,{viewport:{width:1280,height:800},locale:'zh-CN',reducedMotion:'no-preference',initScript:()=>{window.showSaveFilePicker=undefined;},url:session.url});
+  await page.waitForSelector('main[data-preview-current="true"]');
+  const api=sessionApi(session);
+  const request=(path,body)=>body===undefined?api.get('/'+path):api.post('/'+path,body);
   const input=page.getByLabel('Time (seconds)',{exact:true}),timeBox=await input.boundingBox();
   const x=timeBox.x+timeBox.width/2,y=timeBox.y+timeBox.height/2;
   await page.mouse.move(x,y);await page.mouse.down();

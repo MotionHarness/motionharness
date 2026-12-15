@@ -1,16 +1,9 @@
-use mh_edit_kernel::{commands, document};
+mod common;
+use common::fixture;
 use serde_json::{json, Value};
 
-fn fixture() -> (Value, Value) {
-    let vectors: Value = serde_json::from_str(include_str!("../../../products/cli/tests/fixtures/domain-contract.json")).unwrap();
-    let schema = vectors["schema"].clone();
-    let document = document::create(&schema, &json!({})).unwrap();
-    (schema, document)
-}
 fn markers(document: &Value, schema: &Value, request: Value) -> anyhow::Result<Value> {
-    let mut request = request;
-    request["expectedRevision"] = document["revision"].clone();
-    commands::apply(document, schema, "markers", &request)
+    common::try_apply(document, schema, "markers", request)
 }
 fn comment() -> Value {
     json!({"id":"c1","label":"客户 A","notes":"标题太快","start":3,"end":5,

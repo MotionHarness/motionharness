@@ -1,29 +1,24 @@
 import {ArrowUpRight, Check, Heart, Sparkles} from 'lucide-react';
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {useCommunity} from './context.js';
 import {fixedTemplateUrl, styleAgentPrompt} from './handoff.js';
 import type {TemplateCard} from './model.js';
-import {shouldHandleClientNavigation} from './navigation.js';
 import {templateLink} from './routes.js';
 import {
-  HOVER_PREVIEW_DELAY_MS,
+  CommunityLink,
+  CoverPreviewVideo,
   hoverPreviewCoordinator,
   prefersReducedMotion,
+  teardownVideoElement,
+  TemplateCoverMedia,
   TypeBadge,
   useTemplateHoverPreview,
 } from './shared.js';
 import {purposeLabel} from './taxonomy.js';
 
-export {useTemplateHoverPreview} from './shared.js';
+export {TemplateCoverMedia, useTemplateHoverPreview} from './shared.js';
 
 function useHeroAutoplayVideo(previewVideoUrl?: string) {
   const [videoReady, setVideoReady] = useState(false);
@@ -31,8 +26,7 @@ function useHeroAutoplayVideo(previewVideoUrl?: string) {
   const [pausedByHover, setPausedByHover] = useState(() => hoverPreviewCoordinator.isBusy());
   const [pageHidden, setPageHidden] = useState(() => typeof document !== 'undefined' && document.hidden);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const reducedMotion = prefersReducedMotion();
-  const canPlay = Boolean(previewVideoUrl) && failedUrl !== previewVideoUrl && !reducedMotion;
+  const canPlay = Boolean(previewVideoUrl) && failedUrl !== previewVideoUrl && !prefersReducedMotion();
   const active = canPlay && !pausedByHover && !pageHidden;
 
   useEffect(() => hoverPreviewCoordinator.subscribe(setPausedByHover), []);
@@ -48,17 +42,8 @@ function useHeroAutoplayVideo(previewVideoUrl?: string) {
     setVideoReady(false);
     const video = videoRef.current;
     if (!video || !previewVideoUrl) return;
-    if (video.getAttribute('src') !== previewVideoUrl) {
-      video.src = previewVideoUrl;
-    }
-    return () => {
-      try {
-        video.pause();
-        video.removeAttribute('src');
-        video.load();
-      } catch {
-      }
-    };
+    if (video.getAttribute('src') !== previewVideoUrl) video.src = previewVideoUrl;
+    return () => teardownVideoElement(video);
   }, [previewVideoUrl]);
 
   useEffect(() => {
@@ -70,114 +55,20 @@ function useHeroAutoplayVideo(previewVideoUrl?: string) {
     if (active) {
       const promise = video.play?.();
       if (promise && typeof promise.then === 'function') {
-        promise.then(() => {
-          if (video.readyState >= 2) setVideoReady(true);
-        }).catch(() => {});
+        promise.then(() => { if (video.readyState >= 2) setVideoReady(true); }).catch(() => {});
       }
     } else {
-      try {
-        video.pause();
-      } catch {
-      }
+      try { video.pause(); } catch {}
     }
   }, [active, canPlay, previewVideoUrl]);
 
-  const markReady = useCallback(() => {
-    setVideoReady(true);
-  }, []);
-
+  const markReady = useCallback(() => setVideoReady(true), []);
   const handleError = useCallback(() => {
     if (previewVideoUrl) setFailedUrl(previewVideoUrl);
     setVideoReady(false);
   }, [previewVideoUrl]);
 
-  return {
-    videoRef,
-    canPlay,
-    videoReady,
-    markReady,
-    handleError,
-  };
-}
-
-export function TemplateCoverMedia({
-  coverUrl,
-  previewVideoUrl,
-  preview,
-  priority = false,
-  className = '',
-  onImageError,
-  children,
-}: {
-  coverUrl: string;
-  previewVideoUrl?: string;
-  preview?: ReturnType<typeof useTemplateHoverPreview>;
-  priority?: boolean;
-  className?: string;
-  onImageError?: () => void;
-  children?: ReactNode;
-}) {
-  return (
-    <div
-      className={className ? `hub-cover hub-web-cover ${className}` : 'hub-cover hub-web-cover'}
-      data-hover-preview={preview?.hoverState}
-      onPointerEnter={preview?.onCoverPointerEnter}
-      onPointerLeave={preview?.onCoverLeave}
-      onMouseEnter={preview?.onCoverMouseEnter}
-      onMouseLeave={preview?.onCoverLeave}
-    >
-      <img
-        className="hub-cover-backdrop"
-        src={coverUrl}
-        alt=""
-        loading={priority ? 'eager' : 'lazy'}
-        decoding="async"
-        referrerPolicy="no-referrer"
-        aria-hidden="true"
-      />
-      <img
-        className="hub-cover-image"
-        src={coverUrl}
-        alt=""
-        loading={priority ? 'eager' : 'lazy'}
-        decoding="async"
-        referrerPolicy="no-referrer"
-        onError={onImageError}
-      />
-      {preview?.playing && previewVideoUrl && (
-        <video
-          ref={preview.videoRef}
-          className={preview.videoReady ? 'hub-cover-video hub-cover-video--ready' : 'hub-cover-video'}
-          src={previewVideoUrl}
-          muted
-          loop
-          playsInline
-          autoPlay
-          preload="auto"
-          aria-hidden="true"
-          tabIndex={-1}
-          disablePictureInPicture
-          controlsList="nodownload noplaybackrate noremoteplayback"
-          onLoadedData={preview.markFrameReady}
-          onCanPlay={preview.markFrameReady}
-          onPlaying={preview.markPlaying}
-          onError={preview.handleVideoError}
-        />
-      )}
-      {preview?.showDwellBar && (
-        <span
-          key={preview.dwellRun}
-          className={preview.videoReady ? 'hub-cover-dwell hub-cover-dwell--done' : 'hub-cover-dwell'}
-          data-state={preview.videoReady ? 'done' : preview.playing ? 'waiting' : 'dwelling'}
-          style={{'--hub-dwell-duration': `${HOVER_PREVIEW_DELAY_MS}ms`} as CSSProperties}
-          aria-hidden="true"
-        >
-          <span className="hub-cover-dwell-fill"/>
-        </span>
-      )}
-      {children}
-    </div>
-  );
+  return {videoRef, canPlay, videoReady, markReady, handleError};
 }
 
 export function CatalogGridCard({
@@ -197,7 +88,7 @@ export function CatalogGridCard({
   favoriteDisabled?: boolean;
   onToggleFavorite?: () => void;
 }) {
-  const {t, href, navigate} = useCommunity();
+  const {t} = useCommunity();
   const detailPath = templateLink(template.id, template.versionNumber);
   const preview = useTemplateHoverPreview(template.previewVideoUrl);
   const isPro = template.projectType === 'pro';
@@ -216,43 +107,24 @@ export function CatalogGridCard({
     template.author ?? '',
   ].filter(Boolean).join(' · ');
   const favoriteLabel = t(favoriteSaved ? '取消收藏' : '收藏模板');
-  const favoriteAriaLabel = `${favoriteLabel} (${count})`;
 
   return (
     <article className="hub-web-grid-tile">
-      <a
+      <CommunityLink
         className="hub-template-card hub-web-grid-card"
         data-telemetry-id="hub.card.open"
-        href={href(detailPath)}
-        onClick={navigate ? event => {
-          if (!shouldHandleClientNavigation(event)) return;
-          event.preventDefault();
-          navigate(detailPath);
-        } : undefined}
+        to={detailPath}
         onTouchStart={preview.onTouchStart}
         onPointerDown={preview.onPointerDown}
       >
         <CornerFrame asChild tone="accent">
           <div className="hub-web-grid-media">
-            <TemplateCoverMedia
-              coverUrl={template.coverUrl}
-              previewVideoUrl={template.previewVideoUrl}
-              preview={preview}
-              className="hub-web-grid-cover"
-            >
-              {rank !== undefined && (
-                <span className="hub-web-card-rank" aria-hidden="true">
-                  {String(rank).padStart(2, '0')}
-                </span>
-              )}
+            <TemplateCoverMedia coverUrl={template.coverUrl} previewVideoUrl={template.previewVideoUrl} preview={preview} className="hub-web-grid-cover">
+              {rank !== undefined && <span className="hub-web-card-rank" aria-hidden="true">{String(rank).padStart(2, '0')}</span>}
               {(isPro || isFeatured) && (
                 <div className="hub-web-card-badges">
                   {isPro && <span className="hub-web-card-badge hub-web-card-badge--pro">PRO</span>}
-                  {isFeatured && (
-                    <span className="hub-web-card-badge hub-web-card-badge--featured">
-                      {t('精选')}
-                    </span>
-                  )}
+                  {isFeatured && <span className="hub-web-card-badge hub-web-card-badge--featured">{t('精选')}</span>}
                 </div>
               )}
             </TemplateCoverMedia>
@@ -262,33 +134,20 @@ export function CatalogGridCard({
           <h3 title={template.title}>{template.title}</h3>
           {subtitle && <p className="hub-web-grid-sub" title={subtitle}>{subtitle}</p>}
         </div>
-      </a>
+      </CommunityLink>
       <button
         type="button"
         className={favoriteSaved ? 'hub-web-grid-fav-btn hub-web-grid-fav-btn--saved' : 'hub-web-grid-fav-btn'}
         data-telemetry-id="website.catalog.card.toggle-favorite"
         data-telemetry-template-id={template.id}
         aria-pressed={favoriteSaved}
-        aria-label={favoriteAriaLabel}
+        aria-label={`${favoriteLabel} (${count})`}
         title={favoriteLabel}
         disabled={favoriteDisabled || favoritePending || !onToggleFavorite}
         onClick={onToggleFavorite}
       >
-        <Heart
-          size={14}
-          strokeWidth={1.9}
-          fill={favoriteSaved ? 'currentColor' : 'none'}
-          aria-hidden="true"
-        />
-        <span
-          className={
-            count > 0 || favoriteSaved
-              ? 'hub-web-grid-fav-count'
-              : 'hub-web-grid-fav-count hub-web-grid-fav-count--zero'
-          }
-        >
-          {count}
-        </span>
+        <Heart size={14} strokeWidth={1.9} fill={favoriteSaved ? 'currentColor' : 'none'} aria-hidden="true"/>
+        <span className={count > 0 || favoriteSaved ? 'hub-web-grid-fav-count' : 'hub-web-grid-fav-count hub-web-grid-fav-count--zero'}>{count}</span>
       </button>
     </article>
   );
@@ -312,8 +171,7 @@ export function SpotlightHeroCard({template}: {template: TemplateCard}) {
   }, [template.id, template.versionId]);
 
   const handleCopyStyle = useCallback(async () => {
-    const link = fixedTemplateUrl(template.id, template.versionNumber, siteOrigin);
-    const prompt = styleAgentPrompt(link, t);
+    const prompt = styleAgentPrompt(fixedTemplateUrl(template.id, template.versionNumber, siteOrigin), t);
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
       await navigator.clipboard.writeText(prompt);
@@ -331,38 +189,15 @@ export function SpotlightHeroCard({template}: {template: TemplateCard}) {
 
   return (
     <article className="hub-web-hero-tile">
-      <a
-        className="hub-template-card hub-web-hero-card"
-        data-telemetry-id="hub.card.open"
-        href={href(detailPath)}
-        onClick={navigate ? event => {
-          if (!shouldHandleClientNavigation(event)) return;
-          event.preventDefault();
-          navigate(detailPath);
-        } : undefined}
-      >
-        <TemplateCoverMedia
-          coverUrl={template.coverUrl}
-          priority
-          className="hub-web-hero-cover"
-        >
+      <CommunityLink className="hub-template-card hub-web-hero-card" data-telemetry-id="hub.card.open" to={detailPath}>
+        <TemplateCoverMedia coverUrl={template.coverUrl} priority className="hub-web-hero-cover">
           {autoplay.canPlay && template.previewVideoUrl && (
-            <video
+            <CoverPreviewVideo
               key={template.previewVideoUrl}
-              ref={autoplay.videoRef}
-              className={autoplay.videoReady ? 'hub-cover-video hub-cover-video--ready' : 'hub-cover-video'}
+              videoRef={autoplay.videoRef}
               src={template.previewVideoUrl}
-              muted
-              loop
-              playsInline
-              autoPlay
-              preload="auto"
-              aria-hidden="true"
-              tabIndex={-1}
-              disablePictureInPicture
-              controlsList="nodownload noplaybackrate noremoteplayback"
-              onLoadedData={autoplay.markReady}
-              onCanPlay={autoplay.markReady}
+              ready={autoplay.videoReady}
+              onFrameReady={autoplay.markReady}
               onPlaying={autoplay.markReady}
               onError={autoplay.handleError}
             />
@@ -381,67 +216,30 @@ export function SpotlightHeroCard({template}: {template: TemplateCard}) {
           </div>
           <h3 className="hub-web-hero-title" title={template.title}>{template.title}</h3>
         </div>
-      </a>
+      </CommunityLink>
       <div className="hub-web-hero-actions">
-        <Button
-          type="button"
-          size="sm"
-          data-telemetry-id="website.catalog.hero.copy-style"
-          data-telemetry-template-id={template.id}
-          className="hub-web-hero-primary"
-          onClick={() => void handleCopyStyle()}
-        >
-          {copied
-            ? <Check size={12} strokeWidth={1.8} aria-hidden="true"/>
-            : <Sparkles size={12} strokeWidth={1.65} aria-hidden="true"/>}
+        <Button type="button" size="sm" data-telemetry-id="website.catalog.hero.copy-style" data-telemetry-template-id={template.id} className="hub-web-hero-primary" onClick={() => void handleCopyStyle()}>
+          {copied ? <Check size={12} strokeWidth={1.8} aria-hidden="true"/> : <Sparkles size={12} strokeWidth={1.65} aria-hidden="true"/>}
           <span>{copied ? t('已复制风格提示词') : t('以该风格创作')}</span>
         </Button>
         <Button variant="outline" size="sm" asChild data-telemetry-id="website.catalog.hero.view-detail" className="hub-web-hero-secondary">
-          <a
-            data-telemetry-id="website.catalog.hero.view-detail"
-            href={href(detailPath)}
-            onClick={navigate ? event => {
-              if (!shouldHandleClientNavigation(event)) return;
-              event.preventDefault();
-              navigate(detailPath);
-            } : undefined}
-          >
+          <CommunityLink data-telemetry-id="website.catalog.hero.view-detail" to={detailPath}>
             <span>{t('查看详情')}</span>
             <ArrowUpRight size={12} strokeWidth={1.65} aria-hidden="true"/>
-          </a>
+          </CommunityLink>
         </Button>
       </div>
     </article>
   );
 }
 
-export function SpotlightRailItem({
-  template,
-  selected,
-  onSelect,
-}: {
-  template: TemplateCard;
-  selected: boolean;
-  onSelect: () => void;
-}) {
+export function SpotlightRailItem({template, selected, onSelect}: {template: TemplateCard; selected: boolean; onSelect: () => void}) {
   const {t} = useCommunity();
-
   return (
     <CornerFrame asChild tone={selected ? 'accent' : 'neutral'} active={selected}>
       <article className={selected ? 'hub-web-rail-tile hub-web-rail-tile--active' : 'hub-web-rail-tile'}>
-        <button
-          type="button"
-          className="hub-web-rail-btn"
-          data-telemetry-id="website.catalog.spotlight.select"
-          data-telemetry-template-id={template.id}
-          aria-pressed={selected}
-          onClick={onSelect}
-        >
-          <TemplateCoverMedia
-            coverUrl={template.coverUrl}
-            priority
-            className="hub-web-rail-cover"
-          />
+        <button type="button" className="hub-web-rail-btn" data-telemetry-id="website.catalog.spotlight.select" data-telemetry-template-id={template.id} aria-pressed={selected} onClick={onSelect}>
+          <TemplateCoverMedia coverUrl={template.coverUrl} priority className="hub-web-rail-cover"/>
           <div className="hub-web-rail-info">
             <div className="hub-web-rail-top">
               <h3 title={template.title}>{template.title}</h3>

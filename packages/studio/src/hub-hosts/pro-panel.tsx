@@ -1,47 +1,26 @@
-import {Component, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {Composition, CompositionSchema} from '@motionharness/sdk';
 import {createComponentControl, type BoundControlRequest} from '@motionharness/core/composition-editor';
 import {isTemplateFieldWritable, type TemplateTarget} from '@motionharness/core/template-preview';
 import {UiProvider} from '@motionharness/ui/provider';
-import {BoundParameterField, StudioI18nProvider} from '../template-controls.js';
-import {canonical, connectParent, envelope, frameContext, frameIdentity, installLayout, matchesIdentity, readTarget} from './wire.js';
-
-class PanelBoundary extends Component<{children: ReactNode; failed(message: string): void}, {failed: boolean}> {
-  state = {failed: false};
-  static getDerivedStateFromError() {
-    return {failed: true};
-  }
-  componentDidCatch(error: Error) {
-    this.props.failed(error.message);
-  }
-  render() {
-    return this.state.failed ? <p>快捷面板暂不可用，请下载模板后继续编辑。</p> : this.props.children;
-  }
-}
+import {StudioI18nProvider} from '../template-controls.js';
+import {createBoundFieldRenderer, HostErrorBoundary} from './control-ui.js';
+import {connectParent, createPageDisposer, createPendingRpc, envelope, frameIdentity, installLayout, loadProManifest, matchesIdentity, readTarget} from './wire.js';
 
 export async function mountCompositionHost(options: {composition: Composition; schema: CompositionSchema; buildId: string}) {
-  const identity = frameIdentity(options.buildId), manifest = await frameContext();
-  if (manifest.projectType !== 'pro' || canonical(manifest.schema) !== canonical(options.schema)) {
-    throw new Error('Component declarations changed between build and preview');
-  }
+  const identity = frameIdentity(options.buildId), manifest = await loadProManifest(options.schema);
   const controls = document.getElementById('controls')!, root = createRoot(controls);
   const scene = document.getElementById('scene') as HTMLIFrameElement;
   const sceneIdentity = {...identity, session: identity.session + '-scene'};
-  let target: TemplateTarget | undefined, scenePort: MessagePort | undefined, serial = 0, disposed = false;
-  const pending = new Map<number, {resolve(): void; reject(error: Error): void}>();
+  let target: TemplateTarget | undefined, scenePort: MessagePort | undefined;
+  const rpc = createPendingRpc('Preview closed');
   const {port, locale} = await connectParent(identity);
   const send = (data: Record<string, unknown>) => port.postMessage(envelope(identity, data));
   const fail = (message: string) => send({type: 'control-error', message});
   const stopLayout = installLayout(port, identity);
-  function commit(request: BoundControlRequest, operations: readonly unknown[]): Promise<void> {
-    const editId = ++serial;
-    return new Promise((resolve, reject) => {
-      pending.set(editId, {resolve, reject});
-      send({type: 'edit', epoch: target?.epoch, editId, request: {...request, operations}});
-    });
-  }
+  const commit = (request: BoundControlRequest, operations: readonly unknown[]) =>
+    rpc.send(editId => send({type: 'edit', epoch: target?.epoch, editId, request: {...request, operations}}));
   function Controls() {
     const snapshot = target;
     if (!snapshot?.document) return null;
@@ -53,39 +32,25 @@ export async function mountCompositionHost(options: {composition: Composition; s
         {Object.entries(options.schema.components[options.schema.rootComponentId].controls ?? {})
           .filter(([, metadata]) => metadata.placement === 'standard')
           .map(([control, metadata]) => {
-            const request = {
-              instanceId: work.rootInstanceId,
-              time: snapshot.time,
-              expectedRevision: work.revision,
-              expectedBuildId: identity.buildId,
-              control,
-            };
-            return <section key={control} aria-label={metadata.label}><PanelBoundary failed={fail}>
+            const request = {instanceId: work.rootInstanceId, time: snapshot.time, expectedRevision: work.revision, expectedBuildId: identity.buildId, control};
+            return <section key={control} aria-label={metadata.label}><HostErrorBoundary failed={fail} fallback={() => <p>快捷面板暂不可用，请下载模板后继续编辑。</p>}>
               {createComponentControl(options.composition, options.schema, work, request, {
                 locale,
-                renderField(reference, parameter, field, value, readonly, onChange, targets) {
-                  const disabled = readonly || !isTemplateFieldWritable(field);
-                  return <BoundParameterField
-                    key={reference.$instance + ':' + parameter}
-                    testId={'template-field-' + reference.$instance + '-' + parameter}
-                    parameter={field}
-                    value={value}
-                    contextKey={[identity.buildId, work.revision, snapshot.time, reference.$instance, parameter].join(':')}
-                    disabled={disabled}
-                    onCommit={onChange}
-                    onReset={disabled ? undefined : () => commit(request, [{type: 'reset', parameters: targets}])}
-                  />;
-                },
+                renderField: createBoundFieldRenderer({
+                  testIdPrefix: 'template-field-',
+                  buildId: identity.buildId,
+                  revision: work.revision,
+                  time: snapshot.time,
+                  isDisabled: (readonly, field) => readonly || !isTemplateFieldWritable(field),
+                  canReset: disabled => !disabled,
+                  reset: targets => commit(request, [{type: 'reset', parameters: targets}]),
+                }),
                 commit,
-                invoke: async () => {
-                  throw new Error('Actions are unavailable in template previews');
-                },
-                openPro: async () => {
-                  throw new Error('Download the template to open the complete editor');
-                },
+                invoke: async () => { throw new Error('Actions are unavailable in template previews'); },
+                openPro: async () => { throw new Error('Download the template to open the complete editor'); },
                 onError: error => fail(String(error)),
               })}
-            </PanelBoundary></section>;
+            </HostErrorBoundary></section>;
           })}
       </div>
     </UiProvider></StudioI18nProvider>;
@@ -118,9 +83,7 @@ export async function mountCompositionHost(options: {composition: Composition; s
   const observer = new ResizeObserver(layout);
   observer.observe(document.getElementById('scene-wrap')!);
   layout();
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
+  const {dispose} = createPageDisposer(() => {
     removeEventListener('message', receiveScene);
     observer.disconnect();
     stopLayout();
@@ -129,9 +92,8 @@ export async function mountCompositionHost(options: {composition: Composition; s
     scenePort?.close();
     scene.remove();
     port.close();
-    for (const request of pending.values()) request.reject(new Error('Preview closed'));
-    pending.clear();
-  };
+    rpc.rejectAll();
+  });
   port.onmessage = event => {
     if (!matchesIdentity(event.data, identity)) return;
     if (event.data.type === 'playback') {
@@ -141,13 +103,9 @@ export async function mountCompositionHost(options: {composition: Composition; s
       flushSync(() => root.render(<Controls/>));
       scenePort?.postMessage(envelope(sceneIdentity, {type: 'target', target}));
     } else if (event.data.type === 'edit-result' && typeof event.data.editId === 'number') {
-      const waiting = pending.get(event.data.editId);
-      if (!waiting) return;
-      pending.delete(event.data.editId);
-      typeof event.data.error === 'string' ? waiting.reject(new Error(event.data.error)) : waiting.resolve();
+      rpc.settle(event.data.editId, event.data.error);
     } else if (event.data.type === 'dispose') {
       dispose();
     }
   };
-  addEventListener('pagehide', dispose, {once: true});
 }

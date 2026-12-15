@@ -1,24 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { PNG } from 'pngjs';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage, readPng, readPngPixel } from './native-harness.mjs';
 
 test('Standard preserves percentage, fixed and normal-flow layout across execution, Studio and export', { timeout: 180000 }, async t => {
   const f = await nativeFixture(t, 'standard-layout');
   f.env.TMPDIR = join(f.root, 'tmp'); await mkdir(f.env.TMPDIR);
-  const browser = await chromium.launch({ executablePath: findBrowserExecutable(), headless: true });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
+  const { page } = await openBrowserPage(t);
   for (const mode of ['percentage', 'fixed', 'flow', 'replace']) await t.test(mode, async () => {
-    const project = join(f.root, mode), args = ['--project', project];
-    await f.run('new', project);
-    await writeFile(join(project, 'mh.json'), JSON.stringify({ version: 3, projectType: 'standard', runtimeVersion: 1,
-      entry: 'src/scene.js', width: 320, height: 180, duration: 1, fps: 4 }));
-    await writeFile(join(project, 'src/scene.js'), `export default function({root,width,height}) {
+    const session = await f.standardProject(mode, {
+      config: { width: 320, height: 180, duration: 1, fps: 4 },
+      scene: `export default function({root,width,height}) {
       const mode = ${JSON.stringify(mode)}, expectedHeight = mode === 'flow' ? height / 2 : height;
       root.style.cssText = 'position:relative;overflow:hidden' + (mode === 'replace' ? '' : ';width:' + (mode === 'fixed' ? width + 'px' : '100%')
         + ';height:' + (mode === 'fixed' ? height + 'px' : mode === 'flow' ? 'auto' : '100%'));
@@ -37,11 +30,12 @@ test('Standard preserves percentage, fixed and normal-flow layout across executi
         if(mode==='replace'){const gl=canvas.getContext('webgl2');gl.clearColor(0,0,1,1);gl.clear(gl.COLOR_BUFFER_BIT);}
         else {const context = canvas.getContext('2d'); context.fillStyle = '#0000ff'; context.fillRect(0, 0, canvas.width, canvas.height);}
       }, dispose() { root.replaceChildren(); } };
-    }`);
-    const session = await f.run('open', project);
+    }`,
+    });
+    const args = ['--project', session.directory];
     const receipt = await f.run('preview', '--times', '[0.75,0,0.75]', '--output-dir', join(f.root, mode + '-frames'), ...args);
-    const images = await Promise.all(receipt.frames.map(async frame => PNG.sync.read(await readFile(join(resolve(receipt.directory), frame.file)))));
-    const pixel = (image, x, y) => [...image.data.subarray((y * image.width + x) * 4, (y * image.width + x) * 4 + 3)];
+    const images = await Promise.all(receipt.frames.map(frame => readPng(join(resolve(receipt.directory), frame.file))));
+    const pixel = (image, x, y) => image.pixel(x, y).slice(0, 3);
     const sample = image => [Math.floor(image.width / 4), Math.floor(image.height / (mode === 'flow' ? 4 : 2))];
     for (const [index, image] of images.entries()) {
       const [x, y] = sample(image);
@@ -51,7 +45,7 @@ test('Standard preserves percentage, fixed and normal-flow layout across executi
     assert.deepEqual(images[0].data, images[2].data, 'backward and repeated seeks preserve the picture');
     const output = join(f.root, mode + '-scaled.png');
     await f.run('render', output, '--json', JSON.stringify({ width: 160, height: 90, start: .75 }), ...args);
-    const scaled = PNG.sync.read(await readFile(output));
+    const scaled = await readPng(output);
     assert.deepEqual([scaled.width, scaled.height], [160, 90]);
     const [x, y] = sample(scaled);
     assert.deepEqual(pixel(scaled, x, y), [0, 255, 0]);
@@ -61,11 +55,11 @@ test('Standard preserves percentage, fixed and normal-flow layout across executi
       await f.run('pack', archive, ...args); await f.run('unpack', archive, reopened);
       const restored = join(f.root, 'reopened.png');
       await f.run('render', restored, '--json', JSON.stringify({ width: 160, height: 90, start: .75 }), '--project', reopened);
-      assert.deepEqual(PNG.sync.read(await readFile(restored)).data, scaled.data, 'same-time, same-size renders survive packaging');
+      assert.deepEqual((await readPng(restored)).data, scaled.data, 'same-time, same-size renders survive packaging');
       const video = join(f.root, 'percentage.mp4'), frame = join(f.root, 'video-frame.png');
       await f.run('render', video, '--json', JSON.stringify({ width: 160, height: 90 }), ...args);
       await f.run('preview', '--file', video, '--time', '.75', '--output', frame);
-      const rgb = pixel(PNG.sync.read(await readFile(frame)), x, y);
+      const rgb = (await readPngPixel(frame, x, y)).slice(0, 3);
       assert(rgb[0] < 20 && rgb[1] > 240 && rgb[2] < 20, `video preserves the green SVG: ${rgb}`);
     }
     await page.goto(session.url);

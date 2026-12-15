@@ -1,13 +1,11 @@
-// @vitest-environment jsdom
-import {cleanup,render} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
-import {WaveformCanvas,waveformEnvelope} from '../src/components/timeline/WaveformCanvas.js';
-import {timelineAxis,TimelineGrid,TimelineRulerTicks} from '../src/components/timeline/TimelineAxis.js';
-import {createTimelineState,timelineTimeToPixel} from '../src/studio/timeline.js';
+import { render } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import {WaveformCanvas,waveformEnvelope} from '@motionharness/ui/waveform';
+import {TimelineGrid,TimelineRulerTicks} from '@motionharness/ui/timeline';
+import {createTimelineState,timelineAxis,timelineTimeToPixel} from '../src/studio/timeline.js';
 import {AudioClip} from '../src/components/timeline/AudioClip.js';
 import {visibleAudioLanes} from '../src/studio/audio-timeline-layout.js';
 
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 it('clips audio to the viewport with its contents and exposes only actual trim endpoints',()=>{
  const view=createTimelineState({duration:20,fps:30,width:200,pixelsPerSecond:100,scroll:100});
  const props={view,startTime:.5,endTime:4,move:{'aria-label':'Move'},start:{'aria-label':'Trim start'},end:{'aria-label':'Trim end'}};
@@ -44,8 +42,7 @@ it('makes quiet sources readable by default while retaining edited gain and real
  expect(waveformEnvelope(new Float32Array(4),40,0).every(point=>Number.isFinite(point[1])&&point[1]===20)).toBe(true);
 });
 it('changes amplitude display without sampling again, and translates a prepared canvas without repainting',()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- const stroke=vi.fn(),context={setTransform(){},beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},createLinearGradient:()=>({addColorStop(){}}),stroke};
+  const stroke=vi.fn(),context={setTransform(){},beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},createLinearGradient:()=>({addColorStop(){}}),stroke};
  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
  const reader=vi.fn((_start:number,_end:number,columns:number)=>new Float32Array(columns*2).fill(.1));
  const props={reader,start:0,pixelsPerSecond:100,width:200,sourcePeak:.1};

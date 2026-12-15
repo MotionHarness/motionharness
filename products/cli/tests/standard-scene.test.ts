@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import {expect,it} from 'vitest';
+import {afterEach,expect,it,vi} from 'vitest';
 import {mountScene} from '@motionharness/core/standard-scene';
+import {mountStandardHost as mountExecutionHost} from '../node/standard/execution.js';
 const config={version:3,projectType:'standard',runtimeVersion:1,entry:'scene.js',width:320,height:180,duration:4,fps:30} as const;
+const paramConfig={...config,parameters:{title:{kind:'text',default:'Default'},rows:{kind:'table',identity:'id',columns:{id:{kind:'text',default:'a'},amount:{kind:'number',default:1}},default:[{id:'a',amount:1}]}}} as const;
 Object.defineProperty(document,'fonts',{value:{ready:Promise.resolve()},configurable:true});
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();document.head.replaceChildren();document.body.replaceChildren();});
 it('keeps one author scene mounted and serializes asynchronous absolute-time frames',async()=>{
  const root=document.createElement('div'),events:string[]=[];let mounts=0,release!:()=>void;
  const barrier=new Promise<void>(resolve=>release=resolve);
@@ -36,4 +39,29 @@ it('releases scoped defaults on setup failure and throwing disposal',async()=>{
  expect(root.getAttribute('data-mh-scene-root')).toBe('previous');expect(document.head.querySelectorAll('style').length).toBe(styles);
  const scene=await mountScene({config,buildId:'close',createScene:()=>({prepareFrame(){},dispose(){throw Error('close failed');}})},root);
  await expect(scene.dispose()).rejects.toThrow('close failed');expect(document.head.querySelectorAll('style').length).toBe(styles);root.remove();
+});
+it('passes saved document values into execution trial setup and frames',async()=>{
+ document.head.innerHTML='<meta name="mh-api" content="http://127.0.0.1:4000/api"><meta name="mh-candidate" content="cand-1">';
+ document.body.innerHTML='<div id="root"></div>';
+ const saved={title:'Candidate Title',rows:[{id:'r1',amount:7}]};
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue({
+  ok:true,
+  json:async()=>({buildId:'trial-b',times:[0,1.5],document:{revision:3,settings:paramConfig,audio:[],values:saved}}),
+ }));
+ let initial:unknown;
+ const frames:Array<{time:number;values:unknown}>=[];
+ const result=await mountExecutionHost({
+  config:paramConfig,
+  buildId:'trial-b',
+  audio:[],
+  createScene(context){
+   initial=context.values;
+   return {prepareFrame(time,values){frames.push({time,values});},dispose(){}};
+  },
+ });
+ expect(result).toEqual({buildId:'trial-b',revision:3,times:[0,1.5]});
+ expect(initial).toEqual(saved);
+ expect(frames).toEqual([{time:0,values:saved},{time:1.5,values:saved}]);
+ expect(frames[0].values).toBe(initial);
+ expect(frames[1].values).toBe(initial);
 });

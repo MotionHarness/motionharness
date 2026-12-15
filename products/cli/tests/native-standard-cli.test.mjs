@@ -2,18 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { PNG } from 'pngjs';
-import { chromium } from 'playwright-core';
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, openBrowserPage, readPngPixel } from './native-harness.mjs';
 
 test('Standard CLI exposes relevant arguments and current results without Pro state', { timeout: 120000 }, async t => {
   const f = await nativeFixture(t, 'standard-cli');
-  const project = join(f.root, 'project'), args = ['--project', project];
-  await f.run('new', project);
-  await writeFile(join(project, 'mh.json'), JSON.stringify({ version: 3, projectType: 'standard', runtimeVersion: 1, entry: 'src/scene.js', width: 64, height: 48, duration: 2, fps: 10 }));
   const source = `export default function({root}) { return { prepareFrame(time) { root.style.background = time < 1 ? '#ff0000' : '#0000ff'; }, dispose() { root.replaceChildren(); } }; }`;
-  await writeFile(join(project, 'src/scene.js'), source);
+  const { directory: project } = await f.standardProject('project', { config: { width: 64, height: 48, duration: 2, fps: 10 }, scene: source, open: false });
+  const args = ['--project', project];
 
   const unopened = await f.run('capabilities', ...args);
   assert.equal(unopened.projectType, 'standard');
@@ -26,7 +21,7 @@ test('Standard CLI exposes relevant arguments and current results without Pro st
   assert.equal(completion.cliRequestSchema.properties.operation.const, 'complete');
   assert(completion.cliRequestSchema.properties.completions.items.required.includes('requestVersion'));
   assert.equal(completion.requestSchema, undefined);
-  const proOnly = await f.run('describe', 'param set', ...args);
+  const proOnly = await f.run('describe', 'keyframe set', ...args);
   assert.equal(proOnly.available, false); assert.match(proOnly.reason, /requires Pro/);
   assert.equal(proOnly.requestSchema, undefined);
   assert.equal((await f.run('daemon', 'status')).running, false, 'offline descriptions do not start a session');
@@ -80,10 +75,7 @@ test('Standard CLI exposes relevant arguments and current results without Pro st
     assert.equal(manifest.frames[index].buildId, manifest.buildId);
     assert.equal(manifest.frames[index].revision, manifest.revision);
   }
-  const pixel = async file => {
-    const image = PNG.sync.read(await readFile(file));
-    return [...image.data.subarray((10 * image.width + 10) * 4, (10 * image.width + 10) * 4 + 3)];
-  };
+  const pixel = async file => (await readPngPixel(file, 10, 10)).slice(0, 3);
   assert.deepEqual(await pixel(join(directory, receipt.frames[0].file)), [255, 0, 0]);
   assert.deepEqual(await pixel(join(directory, receipt.frames[1].file)), [0, 0, 255]);
   assert.deepEqual(await pixel(join(directory, receipt.frames[2].file)), [255, 0, 0]);
@@ -102,10 +94,12 @@ test('Standard CLI exposes relevant arguments and current results without Pro st
 
 test('Standard control descriptions support CLI navigation acknowledged by Studio', { timeout: 120000 }, async t => {
   const f = await nativeFixture(t, 'standard-control');
-  const project = join(f.root, 'project'), args = ['--project', project];
-  await f.run('new', project);
-  await writeFile(join(project, 'mh.json'), JSON.stringify({ version: 3, projectType: 'standard', runtimeVersion: 1, entry: 'src/scene.js', width: 64, height: 48, duration: 2, fps: 10 }));
-  await writeFile(join(project, 'src/scene.js'), `export default function({root}) { return { prepareFrame(time) { root.style.background = time < 1 ? '#ff0000' : '#0000ff'; }, dispose() { root.replaceChildren(); } }; }`);
+  const { directory: project } = await f.standardProject('project', {
+    config: { width: 64, height: 48, duration: 2, fps: 10 },
+    scene: `export default function({root}) { return { prepareFrame(time) { root.style.background = time < 1 ? '#ff0000' : '#0000ff'; }, dispose() { root.replaceChildren(); } }; }`,
+    open: false,
+  });
+  const args = ['--project', project];
   const controls = description => {
     assert.equal(description.id, 'studio.control');
     assert.equal(description.actions, undefined);
@@ -143,11 +137,7 @@ test('Standard control descriptions support CLI navigation acknowledged by Studi
   assert.equal((await f.run('daemon', 'status')).running, false);
 
   const session = await f.run('open', project);
-  const browser = await chromium.launch({ executablePath: findBrowserExecutable(), headless: true });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  const errors = []; page.on('pageerror', error => errors.push(String(error)));
-  await page.goto(session.url);
+  const { page, errors } = await openBrowserPage(t, { url: session.url });
   await page.waitForSelector('main[data-preview-current="true"]');
   const connected = await f.until(async () => (await f.run('studio', 'sessions', ...args)).sessions.find(session => session.state?.playback), 'Studio report');
   for (const [index, command] of ['studio.control', 'studio control'].entries()) {

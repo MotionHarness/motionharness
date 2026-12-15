@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { execute, nativeFixture } from './native-harness.mjs';
-
-const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
+import { execute, nativeBinary, nativeFixture } from './native-harness.mjs';
 
 test('pnpm is only required when the CLI needs to install project dependencies', { timeout: 60000 }, async t => {
   const f = await nativeFixture(t, 'pnpm-requirement');
@@ -22,7 +19,7 @@ else process.exitCode = 1;
   if (windows) await writeFile(join(shim, 'pnpm.cmd'), `@echo off\r\n"${process.execPath}" "${probe}" %*\r\n`);
   const pathKey = Object.keys(f.env).find(key => key.toLowerCase() === 'path') ?? 'PATH';
   const env = { ...f.env, MH_CACHE_DIR: join(f.root, 'cache'), MH_PNPM_AUTO_DOWNLOAD: '0', MH_BROWSER_AUTO_DOWNLOAD: '0', [pathKey]: [shim, f.env[pathKey]].filter(Boolean).join(delimiter) };
-  const run = async (...args) => JSON.parse(await execute(binary, args, env, f.root));
+  const run = async (...args) => JSON.parse(await execute(nativeBinary, args, env, f.root));
   const standard = join(f.root, 'standard');
   assert.equal((await run('doctor')).ok, true);
   await run('new', standard);

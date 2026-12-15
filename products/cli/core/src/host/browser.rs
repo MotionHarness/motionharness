@@ -10,8 +10,6 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use tokio_util::sync::CancellationToken;
 
 pub use mh_frame_runtime::{page_error, viewport};
@@ -128,17 +126,7 @@ fn resolve_executable(
     applications: &[PathBuf],
     fallbacks: &[PathBuf],
 ) -> Result<Discovered> {
-    let usable = |path: &Path| {
-        std::fs::metadata(path).is_ok_and(|metadata| {
-            #[cfg(unix)]
-            let executable = metadata.permissions().mode() & 0o111 != 0;
-            #[cfg(windows)]
-            let executable = path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
-            metadata.is_file() && executable
-        })
-    };
+    let usable = mh_managed_assets::fs_util::is_usable_executable;
     let on_path = |name: &OsStr| {
         search_path
             .into_iter()
@@ -395,6 +383,7 @@ mod capture_tests {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
     use chromiumoxide::cdp::browser_protocol::page::{
         CaptureScreenshotFormat, CaptureScreenshotParams,
     };

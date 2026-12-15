@@ -1,54 +1,23 @@
 """OFX identity uses the actual file, never a timeline selection or a clip scan."""
-import importlib.util
 from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
-SPEC = importlib.util.spec_from_file_location('ofx_rpc', Path(__file__).parent.parent / 'scripts/resolve_rpc.py')
-rpc = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(rpc)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fake_resolve import FakeFolder as Folder, FakeMedia, FakeProject, FakeResolve
+import resolve_rpc as rpc
 
-
-class Media:
-    def __init__(self, identity='media', path='/bridge/render.mov'):
-        self.identity, self.path = identity, path
-        self.metadata = {'motionharness.bridge': '{"bindingId":"binding"}'}
-    def GetUniqueId(self): return self.identity
-    def GetClipProperty(self): return {'File Path': self.path}
-    def GetThirdPartyMetadata(self): return self.metadata
-
-
-class Folder:
-    def __init__(self, clips=None, children=None):
-        self.clips = [] if clips is None else clips
-        self.children = [] if children is None else children
-    def GetClipList(self): return self.clips
-    def GetSubFolderList(self): return self.children
-
-
-class Project:
-    def __init__(self, root): self.root = root
-    def GetUniqueId(self): return 'project'
-    def GetName(self): return 'Current project'
-    def GetMediaPool(self): return self
-    def GetRootFolder(self): return self.root
-
-
-class Resolve:
-    def __init__(self, project): self.project = project; self.database = {'DbName': 'fixture'}
-    def GetProjectManager(self): return self
-    def GetCurrentProject(self): return self.project
-    def GetCurrentDatabase(self): return self.database
+Media = lambda identity='media', path='/bridge/render.mov': FakeMedia(identity, path, metadata={'motionharness.bridge': '{"bindingId":"binding"}'})
 
 
 class OfxIdentityTests(unittest.TestCase):
     def setUp(self):
         self.media = Media()
         self.root = Folder(clips=[self.media])
-        self.project = Project(self.root)
-        self.resolve = Resolve(self.project)
+        self.project = FakeProject(pool=self.root, name='Current project')
+        self.resolve = FakeResolve(self.project)
         self.scope = rpc.scope_for(self.resolve, self.project)
         self.params = {'scope': self.scope, 'mediaPoolItemId': 'media', 'path': self.media.path}
 

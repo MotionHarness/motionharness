@@ -3,9 +3,7 @@ import {test} from 'node:test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage} from './native-harness.mjs';
 import {acceptTelemetryBatch} from './fixtures/telemetry-receiver.mjs';
 
 test('Standard reports real controls, one right click, first frame and separate export purposes',{timeout:120000},async t=>{
@@ -14,10 +12,9 @@ test('Standard reports real controls, one right click, first frame and separate 
  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
  f.env.MH_TELEMETRY_ENDPOINT=`http://127.0.0.1:${server.address().port}/v1/events`;
  await f.run('telemetry','enable');
- const project=join(f.root,'project');await f.run('new',project);const session=await f.run('open',project);
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
- await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
+ const session=await f.standardProject('project'),project=session.directory;
+ const {page,errors}=await openBrowserPage(t,{viewport:{width:1280,height:800},url:session.url});
+ await page.waitForSelector('main[data-preview-current="true"]');
  const events=()=>batches.flatMap(batch=>batch.events);
  await f.until(()=>events().some(event=>event.event_name==='preview.ready'),'first complete Standard frame telemetry',15000);
  const play=page.locator('[data-telemetry-id="components.timeline.timeline-transport.button.001"]').first();

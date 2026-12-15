@@ -1,34 +1,25 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {PNG} from 'pngjs';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,readPng,sessionApi} from './native-harness.mjs';
 
 const proSource=`import {defineComponent,defineComposition,field,useTime} from '@motionharness/sdk';
 const Scene=defineComponent({id:'scene',parameters:{late:field.text({label:'Late colour',default:'#0000ff'})},component({late}){const time=useTime();return <div style={{width:160,height:90,background:time<1?'#ff0000':late}}/>;}});
 export default defineComposition({id:'capture',component:Scene,width:160,height:90,duration:3,fps:30});`;
 const standardSource=`export default function({root}){const scene=document.createElement('div');Object.assign(scene.style,{width:'100%',height:'100%'});root.append(scene);return {prepareFrame(time){scene.style.background=time<1?'#ff0000':'#0000ff';},dispose(){scene.remove();}};}`;
-function pixel(frame){const png=PNG.sync.read(Buffer.from(frame.base64,'base64'));assert.deepEqual([png.width,png.height],[160,90]);const at=(45*png.width+80)*4;return [...png.data.subarray(at,at+4)];}
+async function pixel(frame){const png=await readPng(Buffer.from(frame.base64,'base64'));assert.deepEqual([png.width,png.height],[160,90]);return png.pixel(80,45);}
 
 for(const type of ['standard','pro'])test(`${type}: marker submission folds the composer before slow capture and keeps saves retryable`,{timeout:180000},async t=>{
  let release;t.after(()=>release?.());
  const f=await nativeFixture(t,`marker-submit-${type}`);
- let session;
- if(type==='pro')session=await f.project('project',proSource);
- else{
-  const directory=join(f.root,'project');await f.run('new',directory);
-  await writeFile(join(directory,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:160,height:90,duration:3,fps:30}));
-  await writeFile(join(directory,'src/scene.js'),standardSource);
-  session={directory,...await f.run('open',directory)};
- }
- const api=session.sessionUrl+'/api',state=()=>fetch(api+'/state').then(r=>r.json());
- const post=async(route,body)=>{const response=await fetch(api+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));return value;};
+ const session=type==='pro'
+  ? await f.project('project',proSource)
+  : await f.standardProject('project',{config:{width:160,height:90,duration:3,fps:30},scene:standardSource});
+ const client=sessionApi(session),api=client.base,state=client.state,post=(route,body)=>client.post('/'+route,body);
  let current=await state();
  const capture=async time=>{const start=performance.now();const frame=await post('preview/capture',{time,format:'png',expectedBuildId:current.buildId,expectedRevision:current.document.revision});t.diagnostic(`${type} capture ${time}: ${Math.round(performance.now()-start)} ms`);return frame;};
- assert.deepEqual(pixel(await capture(.2)),[255,0,0,255]);
+ assert.deepEqual(await pixel(await capture(.2)),[255,0,0,255]);
  const profiles=(await readdir(session.scratch)).filter(name=>name.startsWith('chrome-'));
  assert.equal(profiles.length,1,'captures share the existing session browser');
  const port=Number((await readFile(join(session.scratch,profiles[0],'DevToolsActivePort'),'utf8')).split('\n')[0]);
@@ -42,19 +33,18 @@ for(const type of ['standard','pro'])test(`${type}: marker submission folds the 
   const previewApi=new URL(session.sessionUrl+'/api/state');previewApi.hostname='localhost';
   assert.equal((await fetch(previewApi)).status,403,'a Standard capture cannot read project APIs');
  }
- assert.deepEqual(pixel(await capture(1.5)),[0,0,255,255]);assert.deepEqual(await targets(),first,'reuse the loaded capture page');
+ assert.deepEqual(await pixel(await capture(1.5)),[0,0,255,255]);assert.deepEqual(await targets(),first,'reuse the loaded capture page');
  const sequence=await post('preview/capture',{times:[1.5,.2],format:'png',contactSheet:true,expectedBuildId:current.buildId,expectedRevision:current.document.revision});
- assert.equal(sequence.complete,true);assert.deepEqual(sequence.frames.map(pixel),[[0,0,255,255],[255,0,0,255]]);assert(sequence.contactSheet.base64);
+ assert.equal(sequence.complete,true);assert.deepEqual(await Promise.all(sequence.frames.map(pixel)),[[0,0,255,255],[255,0,0,255]]);assert(sequence.contactSheet.base64);
  assert.deepEqual(await targets(),first,'sequence and contact sheet use the same page');
  await post('markers',{operation:'upsert',markers:[{id:'existing',timeSpace:'project',start:.2,label:'Existing'}],expectedRevision:current.document.revision,expectedBuildId:current.buildId});current=await state();
- assert.deepEqual(pixel(await capture(.2)),[255,0,0,255]);assert.deepEqual(await targets(),first,'data revisions do not reload the project');
+ assert.deepEqual(await pixel(await capture(.2)),[255,0,0,255]);assert.deepEqual(await targets(),first,'data revisions do not reload the project');
  if(type==='pro'){
   const id=current.document.rootInstanceId;
   await f.run('param','set',id,'late','--value','"#00ff00"','--project',session.directory);current=await state();
-  assert.deepEqual(pixel(await capture(1.5)),[0,255,0,255]);
+  assert.deepEqual(await pixel(await capture(1.5)),[0,255,0,255]);
  }
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1280,height:900}});const errors=[];page.on('pageerror',error=>errors.push(String(error)));
+ const {page,errors}=await openBrowserPage(t,{viewport:{width:1280,height:900}});
  const gate=new Promise(resolve=>{release=resolve;});let started=0,writes=0;
  await page.route('**/preview/capture',async route=>{started++;await gate;await route.continue();});
  page.on('request',request=>{if(request.method()==='POST'&&request.url().endsWith('/markers'))writes++;});

@@ -1,8 +1,7 @@
-// @vitest-environment jsdom
 import {StudioThemeProvider} from '../src/lib/theme.js';
-import {cleanup,fireEvent,render,waitFor} from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import {useState} from 'react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {UiProvider} from '@motionharness/ui/provider';
 import {defineComponent,defineComposition,discoverComposition} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
@@ -15,7 +14,6 @@ import {ProjectTypeInfo} from '../src/components/workspace/ProjectTypeInfo.js';
 import {MarkerDetails} from '../src/components/timeline/MarkerDetails.js';
 import {ProSplitEditor} from '../src/components/canvas/ProSplitMarkers.js';
 import {TimeMarkerLane} from '../src/components/timeline/TimeMarkerLane.js';
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 class Observer{observe(){} unobserve(){} disconnect(){}}
 function Theme({children}:{children:import('react').ReactNode}){vi.stubGlobal('ResizeObserver',Observer);vi.stubGlobal('CSS',{escape:(value:string)=>value});return <UiProvider><StudioThemeProvider theme="light" persist={false}>{children}</StudioThemeProvider></UiProvider>;}
 

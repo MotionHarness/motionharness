@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import {StrictMode} from 'react';
-import {act,cleanup,fireEvent,render,renderHook,waitFor} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {useMarkerNotes} from '../src/studio/useMarkerNotes.js';
 import {captureMarkerAttachment,type MarkerAttachmentDraft} from '../src/studio/marker-attachments.js';
 import {AiMarkerProvider,type AiMarkerServices} from '../src/studio/ai-markers.js';
@@ -10,7 +9,6 @@ import {TimeMarkerLane} from '../src/components/timeline/TimeMarkerLane.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 
 vi.mock('../src/studio/marker-attachments.js',async original=>({...await original<typeof import('../src/studio/marker-attachments.js')>(),captureMarkerAttachment:vi.fn()}));
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 const frameFile=new File(['image'],'frame.jpg',{type:'image/jpeg'});
 const attachment:MarkerAttachmentDraft={file:new File(['file'],'reference.txt'),kind:'file'};
 const state={buildId:'source',document:{revision:1,timeMarkers:{} as Record<string,unknown>,settings:{width:200,height:100,fps:30,duration:10}}};

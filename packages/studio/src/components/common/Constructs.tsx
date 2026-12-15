@@ -26,7 +26,3 @@ export function CanvasDrawing({width,height,fps,duration}:{width:number;height:n
   </div>
  </figure>;
 }
-
-export function SunDot({className}:{className?:string}){
- return <i className={['studio-sun-dot',className].filter(Boolean).join(' ')} aria-hidden="true"/>;
-}

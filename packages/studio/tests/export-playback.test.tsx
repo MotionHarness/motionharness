@@ -1,11 +1,11 @@
-// @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { useExportPreviewPlayback } from '../src/studio/useExportPreviewPlayback.js';
 import type { ProExportPreviewSource as ExportPreviewSource } from '../src/studio/ExportCompositionPreview.js';
 import type { Composition } from '@motionharness/sdk';
 import { createDirectWorkRuntime } from '../src/studio/work-runtime-direct.js';
+import { installRafClock } from './helpers/raf-clock.js';
 const audio = vi.hoisted(() => ({ at: 0, activate:vi.fn(async()=>{}), play: vi.fn(), stop: vi.fn(), dispose: vi.fn(async () => {}), mix: vi.fn() }));
 vi.mock('@motionharness/core/composition-audio', () => ({
   hasCompositionAudio: () => true,
@@ -14,15 +14,12 @@ vi.mock('@motionharness/core/composition-audio', () => ({
 }));
 const composition = {} as Composition<any>;
 const input = { buildId: 'one', generation: '1', runtime: createDirectWorkRuntime({ composition }), frame: { document: { revision: 0 }, schema: {}, resources: {} } } as unknown as ExportPreviewSource;
-let frames: Map<number, FrameRequestCallback>, sequence: number;
+let clock: ReturnType<typeof installRafClock>;
 beforeEach(() => {
-  vi.clearAllMocks(); frames = new Map(); sequence = 0;
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.set(++sequence, callback); return sequence; });
-  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+  vi.clearAllMocks(); clock = installRafClock();
   audio.play.mockImplementation(async (_mix, at) => { audio.at = at; });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-async function tick() { await act(async () => { const callbacks = [...frames.values()]; frames.clear(); for (const callback of callbacks) callback(0); }); }
+const tick = () => clock.tick(0);
 function setup(at = 1.315) {
   return renderHook(({ enabled }) => {
     const [time, seek] = useState(at);
@@ -41,15 +38,15 @@ it('waits for the first complete frame, plays the authored mix once and samples 
   audio.at = .51; await tick(); expect(result.current.time).toBeCloseTo(.415 + 2 / 30);
   audio.at = .7; await tick(); expect(result.current.time).toBeCloseTo(.415 + 2 / 30);
   act(() => result.current.ready(result.current.time)); await tick(); expect(result.current.time).toBeCloseTo(.415 + 8 / 30);
-  audio.at = 1.8; await tick(); expect(result.current.playing).toBe(false); expect(result.current.time).toBeCloseTo(1.315);expect(frames.size).toBe(0);
+  audio.at = 1.8; await tick(); expect(result.current.playing).toBe(false); expect(result.current.time).toBeCloseTo(1.315);expect(clock.pending).toBe(0);
 });
 it('resumes from a paused interior time and cancels all clocks before export or unmount', async () => {
   const view = setup(.615);
   act(() => { view.result.current.ready(.615); view.result.current.toggle(); }); await tick();
   expect(audio.play).toHaveBeenLastCalledWith('authored-mix', .615, 1.325, expect.any(Function), { once: true });
-  act(() => view.result.current.pause()); expect(view.result.current.time).toBe(.615); expect(frames.size).toBe(0);
+  act(() => view.result.current.pause()); expect(view.result.current.time).toBe(.615); expect(clock.pending).toBe(0);
   act(() => view.result.current.toggle()); await tick();expect(view.result.current.playing).toBe(true);
-  view.rerender({ enabled: false });expect(view.result.current.playing).toBe(false);expect(frames.size).toBe(0);
+  view.rerender({ enabled: false });expect(view.result.current.playing).toBe(false);expect(clock.pending).toBe(0);
   act(() => view.result.current.toggle());expect(view.result.current.playing).toBe(false);
   view.unmount();expect(audio.dispose).toHaveBeenCalled();
 });
@@ -57,7 +54,7 @@ it('surfaces device failures and stops the picture transport', async () => {
   const { result } = setup(.615);
   act(() => { result.current.ready(.615); result.current.toggle(); }); await tick();
   act(() => audio.play.mock.calls[0][3](new Error('Device interrupted')));
-  expect(result.current.error).toBe('Device interrupted');expect(result.current.playing).toBe(false);expect(frames.size).toBe(0);
+  expect(result.current.error).toBe('Device interrupted');expect(result.current.playing).toBe(false);expect(clock.pending).toBe(0);
 });
 it('ignores an old activation rejection after a later preview starts',async()=>{
  let reject!:(error:Error)=>void;

@@ -1,16 +1,9 @@
-// @vitest-environment jsdom
-import {act, cleanup, fireEvent, renderHook} from '@testing-library/react';
+import { act, fireEvent, renderHook } from '@testing-library/react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
-import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import {useTimelineDragCommit, useTimelinePointerDrag} from '../src/studio/timeline-drag.js';
 
-beforeEach(() => {
-  vi.stubGlobal('PointerEvent', class extends MouseEvent {
-    pointerId: number;
-    constructor(type: string, init: PointerEventInit) {super(type, init); this.pointerId = init.pointerId ?? 1;}
-  });
-});
-afterEach(() => {cleanup(); document.body.replaceChildren(); vi.unstubAllGlobals();});
+afterEach(() => { document.body.replaceChildren(); });
 const deferred = () => {
   let resolve!: (revision?: number) => void, reject!: (cause: Error) => void;
   const promise = new Promise<number | void>((yes, no) => {resolve = yes; reject = no;});

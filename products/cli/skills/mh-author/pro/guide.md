@@ -59,8 +59,9 @@ a complete version is ready for handoff, and reuse that choice in later revision
   Ordinary React/CSS handles reuse and layout; avoid redundant one-child groups.
   Keep groups with shared timing, transforms, clipping or effects.
 - Routine revisions edit saved values, existing keys and instance timing. Preserve
-  user edits and live dependencies. Source defaults and `defaultAnimation` only
-  initialize/reset work; change them when that behavior is requested. New editable
+  user edits and live dependencies. New, untouched static scalar fields can follow source defaults.
+  Inspect `followsDefault` before relying on a default change. `defaultAnimation`
+  initializes tracks on creation and reset. New editable
   features require source contracts; incompatible changes require explicit migration.
 - Use SDK motion functions for their existing models. Keep movement-driven response
   live; bind editable base transforms normally and apply accompanying motion through

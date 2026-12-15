@@ -1,19 +1,13 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {access, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {access, mkdir, readFile, readdir, writeFile} from 'node:fs/promises';
 import {isAbsolute, join} from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {execute, nativeFixture} from './native-harness.mjs';
-
-const binary=fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
+import {execute, nativeBinary, nativeFixture, tempTestDir} from './native-harness.mjs';
 
 test('new returns readable config and entry paths without starting a daemon or overwriting files', async t=>{
-  const temporary=fileURLToPath(new URL('../../../.tmp/native-tests/',import.meta.url));
-  await mkdir(temporary,{recursive:true});
-  const root=await mkdtemp(join(temporary,'mh-new-receipt-'));
-  t.after(()=>rm(root,{recursive:true,force:true}));
+  const root=await tempTestDir(t,'mh-new-receipt-');
   const env={...process.env,MH_DAEMON_DIR:join(root,'daemon'),MH_TELEMETRY_DATA_DIR:join(root,'telemetry'),MH_TELEMETRY_ENDPOINT:''};
-  const run=async(...args)=>JSON.parse(await execute(binary,args,env,root));
+  const run=async(...args)=>JSON.parse(await execute(nativeBinary,args,env,root));
   for(const kind of ['standard','pro']) {
     for(const existingAssets of [false,true]) {
       const directory=join(root,`${kind}-${existingAssets ? 'assets' : 'fresh'}`);
@@ -64,10 +58,7 @@ test('new returns readable config and entry paths without starting a daemon or o
 });
 
 test('Standard creates a local package boundary beneath a parent using another pnpm store', {timeout:60000}, async t=>{
-  const temporary=fileURLToPath(new URL('../../../.tmp/native-tests/',import.meta.url));
-  await mkdir(temporary,{recursive:true});
-  const root=await mkdtemp(join(temporary,'mh-new-package-boundary-'));
-  t.after(()=>rm(root,{recursive:true,force:true}));
+  const root=await tempTestDir(t,'mh-new-package-boundary-');
   const env={...process.env,MH_DAEMON_DIR:join(root,'daemon'),MH_TELEMETRY_DATA_DIR:join(root,'telemetry'),MH_TELEMETRY_ENDPOINT:''};
   const parent=join(root,'parent'),project=join(parent,'child'),dependency=join(root,'local-dependency');
   await mkdir(dependency);
@@ -78,7 +69,7 @@ test('Standard creates a local package boundary beneath a parent using another p
   const installArgs=['--ignore-workspace','--ignore-scripts','--offline'];
   await execute('pnpm',['install',...installArgs,'--store-dir',join(root,'parent-store')],env,parent);
   const parentFiles=await Promise.all(['package.json','pnpm-lock.yaml','node_modules/.modules.yaml'].map(name=>readFile(join(parent,name))));
-  await execute(binary,['new',project],env,root);
+  await execute(nativeBinary,['new',project],env,root);
   await execute('pnpm',['add',`file:${dependency}`,...installArgs,'--store-dir',join(root,'child-store')],env,project);
   for(const [index,name] of ['package.json','pnpm-lock.yaml','node_modules/.modules.yaml'].entries()) {
     assert.deepEqual(await readFile(join(parent,name)),parentFiles[index],`child pnpm add must preserve parent ${name}`);
@@ -89,7 +80,7 @@ test('Standard creates a local package boundary beneath a parent using another p
   assert.equal(manifest.type,undefined,'initialization preserves the default Node helper-script mode');
   await access(join(project,'pnpm-lock.yaml'));
   assert.match(await readFile(join(project,'node_modules/.modules.yaml'),'utf8'),/child-store/);
-  assert.equal(JSON.parse(await execute(binary,['daemon','status'],env,root)).running,false);
+  assert.equal(JSON.parse(await execute(nativeBinary,['daemon','status'],env,root)).running,false);
 });
 
 test('dependency-free Standard keeps its package boundary through preview and package re-export', {timeout:120000}, async t=>{

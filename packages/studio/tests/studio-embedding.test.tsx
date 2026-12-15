@@ -1,67 +1,27 @@
-// @vitest-environment jsdom
 import { StrictMode, createRef, useState } from 'react';
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
-import { createCompositionDocument } from '@motionharness/core/composition';
-import { applyCompositionBatch } from '@motionharness/core/composition-commands';
 import { editCompositionMarkers } from '@motionharness/core/composition-markers';
 import { Studio, type StudioHandle } from '../src/studio/CompositionStudio.js';
-import { createProjectSession, type ProjectState, type ProjectSession, type StudioContext, type ProjectContent, type PreparedComposition, type ProjectView } from '../src/studio/project-session.js';
-import { createOperationTransport, type StudioTransport, type StudioRequestOptions } from '../src/studio/transport.js';
+import type { ProjectSession, ProjectState, StudioContext, ProjectContent, PreparedComposition, ProjectView } from '../src/studio/project-session.js';
+import type { StudioTransport, StudioRequestOptions } from '../src/studio/transport.js';
 import * as playbackModule from '../src/studio/playback.js';
 import { directRuntime } from './fixtures/work-runtime.js';
+import { createEmbeddedProjectFixture } from './helpers/composition.js';
 
-const projects: ProjectSession[] = [];
 function fixture(name = 'embedded', standard = false) {
-  const Child=defineComponent({id:`${name}-child`,parameters:{},component:()=>null});
-  const component = defineComponent({ id: name, parameters: { caption: field.text({ label: 'Caption', default: name }), ...(standard?{child:field.component({label:'Child',component:Child})}:{}) }, component: ({ caption }) => <div>{caption}</div>,
-    ...(standard ? {controls: {quick: {label: 'Quick template controls', placement: 'standard' as const, parameters: ['caption'], component: () => <p>All template adjustments</p>}}} : {}),
+  const Child = defineComponent({ id: `${name}-child`, parameters: {}, component: () => null });
+  const component = defineComponent({
+    id: name,
+    parameters: { caption: field.text({ label: 'Caption', default: name }), ...(standard ? { child: field.component({ label: 'Child', component: Child }) } : {}) },
+    component: ({ caption }) => <div>{caption}</div>,
+    ...(standard ? { controls: { quick: { label: 'Quick template controls', placement: 'standard' as const, parameters: ['caption'], component: () => <p>All template adjustments</p> } } } : {}),
   });
   const composition = defineComposition({ id: name, component, width: 320, height: 180, duration: 2, fps: 30 });
-  const schema = discoverComposition(composition);
-  let current: ProjectState = { document: createCompositionDocument(schema), schema, buildId: name, generation: '1', styles: [], sourceAssets: [], assets: [], history: { revision: 0, cursor: null, entries: [] }, sourceCurrent: true };
-  const calls: Array<{ path: string; body: any }> = [];
-  let intercept: ((path: string, body?: unknown) => Promise<unknown> | undefined) | undefined;
-  const disposeBuild = vi.fn(), activateBuild = vi.fn();
-  const loadBuild = vi.fn(async () => ({ runtime: directRuntime(composition), activate: activateBuild, dispose: disposeBuild }));
-  const project = createProjectSession({ id: name, pollInterval: 50, content: {
-    loadBuild, assetUrl: reference => `https://assets.invalid/${reference.$asset}`,
-    downloadProject: async () => new Blob(['archive']), exportArtifactUrl: id => `https://exports.invalid/${id}`,
-  }, transport: createOperationTransport(async <T,>(path: string, body?: unknown) => {
-    calls.push({ path, body });
-    const intercepted = intercept?.(path, body);
-    if (intercepted !== undefined) return await intercepted as T;
-    if (path.startsWith('state')) return current as T;
-    if (path === 'studio/report') return { command: null } as T;
-    if (path === 'agent-sync') return { enabled: false, agents: [] } as T;
-    if (path === 'studio/preferences') {
-      current = {...current,uiPreferences:{theme:'light',...current.uiPreferences,...body as object}};
-      return current.uiPreferences as T;
-    }
-    if (path === 'markers') {
-      current = { ...current, document: editCompositionMarkers(current.document, schema, body as Parameters<typeof editCompositionMarkers>[2]) };
-      return current as T;
-    }
-    if (path === 'batch') {
-      current = { ...current, document: applyCompositionBatch(current.document, schema, body as Parameters<typeof applyCompositionBatch>[2]) };
-      return current as T;
-    }
-    return {} as T;
-  }) });
-  projects.push(project);
-  return { project, composition, calls, disposeBuild, activateBuild, loadBuild, read: () => current, set: (next: ProjectState) => { current = next; }, intercept: (next: typeof intercept) => { intercept = next; } };
+  return createEmbeddedProjectFixture({ id: name, buildId: name, composition, schema: discoverComposition(composition) });
 }
-beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: Promise.resolve(), load: async () => [], check: () => true, add() {}, delete() {} } });
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-});
-afterEach(async () => {
-  cleanup(); await Promise.resolve();
-  projects.splice(0).forEach(project => project.dispose());
-  vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
-});
+beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
 
 it('retries the failed playback from the Pro monitor and retains diagnostics until playback succeeds',async()=>{
  const create=playbackModule.createPlaybackController;
@@ -159,8 +119,7 @@ it.each([false, true])('deletes a timeline selection before and during marker ho
 });
 
 it('restores marker selection after a drag publishes the saved project document', async () => {
-  vi.stubGlobal('PointerEvent', class extends MouseEvent {pointerId = 1;});
-  const f = fixture('marker-drag-publication'), ref = createRef<StudioHandle>(), initial = f.read();
+    const f = fixture('marker-drag-publication'), ref = createRef<StudioHandle>(), initial = f.read();
   f.set({...initial, document:editCompositionMarkers(initial.document,initial.schema,{
     operation:'upsert',expectedRevision:0,markers:[{id:'cut',start:.25,label:'Cut'}],
   })});

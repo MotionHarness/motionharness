@@ -1,25 +1,16 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readFile,writeFile,access,mkdir} from 'node:fs/promises';
+import {writeFile,access,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {PNG} from 'pngjs';
-import {nativeFixture,execute,selectExportFormat} from './native-harness.mjs';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
+import {nativeFixture,execute,selectExportFormat,openBrowserPage,readPng,sessionApi} from './native-harness.mjs';
 
 const blur={shutterAngle:180,samples:8};
 const pro=`import {defineComponent,defineComposition,useTime} from '@motionharness/sdk';
 const Scene=defineComponent({id:'motion',parameters:{},component(){const time=useTime();return <div style={{position:'relative',width:320,height:180}}><div style={{position:'absolute',left:time*240,top:40,width:40,height:60,background:time<.5?'#ff0000':'#0000ff'}}/></div>;}});
 export default defineComposition({id:'motion',component:Scene,width:320,height:180,fps:30,duration:1});`;
 const standard=`export default function({root}){const box=document.createElement('div');Object.assign(box.style,{position:'absolute',top:'40px',width:'40px',height:'60px'});root.append(box);return {prepareFrame(time){box.style.left=time*240+'px';box.style.background=time<.5?'#ff0000':'#0000ff';},dispose(){box.remove();}};}`;
-async function project(f,type){
- if(type==='pro')return f.project(type,pro);
- const directory=join(f.root,type);await f.run('new',directory);
- await writeFile(join(directory,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:320,height:180,duration:1,fps:30}));
- await writeFile(join(directory,'src/scene.js'),standard);
- return {directory,...await f.run('open',directory)};
-}
-const pixel=(image,x,y)=>[...image.data.subarray((y*image.width+x)*4,(y*image.width+x)*4+4)];
+const project=(f,type)=>type==='pro'?f.project(type,pro):f.standardProject(type,{config:{width:320,height:180,duration:1,fps:30},scene:standard});
 async function samePixels(actual,expected,label){
  assert.equal(actual.width,expected.width);assert.equal(actual.height,expected.height);
  const differences=[];let count=0;
@@ -29,10 +20,7 @@ async function samePixels(actual,expected,label){
  if(count&&process.env.MH_EXPORT_ACCEPTANCE_DIR){await mkdir(process.env.MH_EXPORT_ACCEPTANCE_DIR,{recursive:true});for(const [side,image] of [['actual',actual],['expected',expected]])await writeFile(join(process.env.MH_EXPORT_ACCEPTANCE_DIR,`${label}-${side}.png`),PNG.sync.write(image));}
  assert.equal(count,0,`${label}: ${count} differing pixels; ${JSON.stringify(differences)}`);
 }
-async function api(project,path,body){
- const response=await fetch(project.url+project.api+'/'+path,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
- const data=await response.json();assert(response.ok,JSON.stringify(data));return data;
-}
+const api=(project,path,body)=>{const client=sessionApi(project);return body===undefined?client.get('/'+path):client.post('/'+path,body);};
 async function render(f,p,name,options){const output=join(f.root,name);await f.run('render',output,'--json',JSON.stringify(options),'--project',p.directory);return output;}
 async function preview(f,p,request,selection){
  const state=await api(p,'state');
@@ -46,19 +34,19 @@ async function preview(f,p,request,selection){
 for(const type of ['standard','pro'])test(`${type}: motion blur preserves straight alpha, deterministic seeking, preview bounds and packaged pixels`,{timeout:240000},async t=>{
  const f=await nativeFixture(t,`blur-${type}`),p=await project(f,type);
  const request={start:.25,alpha:'straight',motionBlur:blur};
- const output=await render(f,p,'blur.png',request),image=PNG.sync.read(await readFile(output));
- assert.deepEqual(pixel(image,75,60),[255,0,0,255]);
- const edge=Array.from({length:12},(_,i)=>pixel(image,54+i,60)).filter(p=>p[3]>0&&p[3]<255);
+ const output=await render(f,p,'blur.png',request),image=await readPng(output);
+ assert.deepEqual(image.pixel(75,60),[255,0,0,255]);
+ const edge=Array.from({length:12},(_,i)=>image.pixel(54+i,60)).filter(p=>p[3]>0&&p[3]<255);
  assert(edge.length>=3,'Temporal samples must produce a multi-pixel motion trail');
  for(const rgba of edge)assert(rgba[0]>=254&&rgba[1]===0&&rgba[2]===0,`Straight alpha edge darkened: ${rgba}`);
- const single=PNG.sync.read(await readFile(await render(f,p,'single.png',{start:.25,alpha:'straight'})));
- assert.equal(Array.from({length:12},(_,i)=>pixel(single,54+i,60)).filter(p=>p[3]>0&&p[3]<255).length,0);
+ const single=await readPng(await render(f,p,'single.png',{start:.25,alpha:'straight'}));
+ assert.equal(Array.from({length:12},(_,i)=>single.pixel(54+i,60)).filter(p=>p[3]>0&&p[3]<255).length,0);
  await render(f,p,'later.png',{...request,start:.75});
- const again=await readFile(await render(f,p,'again.png',request));assert.deepEqual(PNG.sync.read(again).data,image.data,'Backward seeking must be deterministic');
+ assert.deepEqual((await readPng(await render(f,p,'again.png',request))).data,image.data,'Backward seeking must be deterministic');
  const matching=await preview(f,p,{format:'mov',start:0,duration:.5,alpha:'straight',motionBlur:blur},{kind:'frame',time:.25});
- assert.deepEqual(PNG.sync.read(matching).data,image.data,'Preview must use the final native alpha-weighted pipeline');
- const bounded=PNG.sync.read(await preview(f,p,{format:'mov',start:.5,duration:.25,alpha:'straight',motionBlur:{shutterAngle:360,samples:8}},{kind:'frame',time:.5}));
- assert.deepEqual(pixel(bounded,140,60),[0,0,255,255]);
+ assert.deepEqual((await readPng(matching)).data,image.data,'Preview must use the final native alpha-weighted pipeline');
+ const bounded=await readPng(await preview(f,p,{format:'mov',start:.5,duration:.25,alpha:'straight',motionBlur:{shutterAngle:360,samples:8}},{kind:'frame',time:.5}));
+ assert.deepEqual(bounded.pixel(140,60),[0,0,255,255]);
  const clip=await preview(f,p,{format:'mp4',start:.5,duration:.1001,fps:30000/1001,motionBlur:blur},{kind:'clip',time:.5});
  const clipPath=join(f.root,'preview.mp4');await writeFile(clipPath,clip);
  const info=JSON.parse(await execute('ffprobe',['-v','error','-show_streams','-of','json',clipPath],f.env));
@@ -67,7 +55,7 @@ for(const type of ['standard','pro'])test(`${type}: motion blur preserves straig
  const reopened=join(f.root,'reopened');await f.run('unpack',archive,reopened);await f.run('open',reopened);
  for(let attempt=0;attempt<Number(process.env.MH_TEST_EXPORT_REPEAT??1);attempt++){
   const packed=await render(f,{directory:reopened},`reopened-${attempt}.png`,request);
-  await samePixels(PNG.sync.read(await readFile(packed)),image,`${type}-reopened-${attempt}`);
+  await samePixels(await readPng(packed),image,`${type}-reopened-${attempt}`);
  }
 });
 
@@ -86,9 +74,7 @@ test('blurred exports validate options, cancel cleanly and keep PNG independent 
 
 for(const type of ['standard','pro'])test(`${type}: Studio effect previews remain in settings, play and cancel, then export the chosen blur`,{timeout:180000},async t=>{
  const f=await nativeFixture(t,`blur-studio-${type}`),p=await project(f,type);
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1440,height:1000},locale:'zh-CN'}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
- await page.addInitScript(()=>{window.showSaveFilePicker=undefined;});await page.goto(p.url);
+ const {page,errors}=await openBrowserPage(t,{viewport:{width:1440,height:1000},locale:'zh-CN',initScript:()=>{window.showSaveFilePicker=undefined;},url:p.url});
  await page.getByRole('button',{name:type==='standard'?'导出视频':'导出',exact:true}).click();
  await page.locator('.studio-export-dialog').waitFor();
  const grid=page.locator('.studio-export-workspace');

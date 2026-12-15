@@ -440,9 +440,7 @@ mod tests {
     use super::*;
     #[test]
     fn automatic_installation_requires_checking_and_downloads() -> Result<()> {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/software-update-tests");
-        std::fs::create_dir_all(&base)?;
-        let path = tempfile::tempdir_in(base)?;
+        let path = crate::test_support::tmp_dir("software-update-tests")?;
         assert_eq!(policy(&path.path().join("preferences.json")), json!({"autoCheck":true,"autoDownload":true,"autoInstall":false}));
         assert!(write_policy(&path.path().join("preferences.json"), &json!({"autoInstall":"true"})).is_err());
         assert!(write_policy(&path.path().join("preferences.json"), &json!({"anything":true})).is_err());
@@ -456,9 +454,7 @@ mod tests {
     }
     #[test]
     fn unsuccessful_checks_are_throttled_across_restarts_but_a_new_cli_checks_again() -> Result<()> {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/software-update-tests");
-        std::fs::create_dir_all(&base)?;
-        let path = tempfile::tempdir_in(base)?;
+        let path = crate::test_support::tmp_dir("software-update-tests")?;
         files::atomic_json(&path.path().join("report.json"), &json!({"currentVersion":"0.0.22","checkedAt":10}))?;
         files::atomic_json(&path.path().join("attempt.json"), &json!({"currentVersion":"0.0.22","checkedAt":20}))?;
         assert_eq!(last_check(path.path(), "0.0.22", &UpdateSource::default()), 20);
@@ -470,9 +466,7 @@ mod tests {
     }
     #[test]
     fn custom_update_channel_validates_inputs_and_clears_cached_checks() -> Result<()> {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/software-update-tests");
-        std::fs::create_dir_all(&base)?;
-        let path = tempfile::tempdir_in(base)?;
+        let path = crate::test_support::tmp_dir("software-update-tests")?;
         assert_eq!(source(path.path()), UpdateSource::default());
         assert!(write_source(path.path(), None, None).is_err());
         assert!(write_source(path.path(), Some("ftp://registry.example.test:4873"), None).is_err());

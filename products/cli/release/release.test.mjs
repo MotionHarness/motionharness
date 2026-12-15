@@ -1,31 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { join, resolve, sep, posix } from 'node:path';
+import { chmod, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { dependencyGraph, copyDependencyGraph, pruneLucideReact } from './dependencies.mjs';
+import { dependencyGraph, copyDependencyGraph } from './dependencies.mjs';
 import { auditRelease as auditNativeRelease, auditBinary } from './audit.mjs';
+import { withTempDir, writeFileAt as file, writeJsonAt as json } from './test-helpers.mjs';
 const auditRelease = (root, options) => auditNativeRelease(root, {requireMedia:false,...options});
-import { runtimeFiles, allowedRuntimeFiles } from './runtime-files.mjs';
-import ts from 'typescript';
-async function temporary(action) { const base = fileURLToPath(new URL('../../../.tmp/release-tests/', import.meta.url)); await mkdir(base, {recursive:true}); const root = await mkdtemp(join(base, 'mh-release-unit-')); try { await action(root); } finally { await rm(root, { recursive: true, force: true }); } }
-async function file(root, name, contents) { const path = join(root, name); await mkdir(join(path, '..'), { recursive: true }); await writeFile(path, contents); }
-const json = (root, name, value) => file(root, name, JSON.stringify(value));
-
-test('shipped Node modules include every relative import after transpilation', async () => {
-  for (const [source, destination] of runtimeFiles) {
-    const content = await readFile(new URL(`../node/${source}`, import.meta.url), 'utf8');
-    const javascript = /\.tsx?$/.test(source) ? ts.transpileModule(content, {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX },
-    }).outputText : content;
-    for (const { fileName } of ts.preProcessFile(javascript).importedFiles) {
-      if (!fileName.startsWith('.')) continue;
-      const dependency = posix.normalize(posix.join(posix.dirname(destination), fileName.replace(/\?inline$/, '')));
-      assert(allowedRuntimeFiles.has(dependency), `${destination} imports missing release module ${dependency}`);
-    }
-  }
-});
+const temporary = action => withTempDir('release-tests', action, 'mh-release-unit-');
 
 test('installed optional binaries for other platforms are excluded from the release', () => temporary(async root => {
   await json(root, 'package.json', { name: '@motionharness/cli', dependencies: { provider: '1.0.0' } });
@@ -57,8 +40,6 @@ test('native production graph excludes browser export and retired Node build cha
   assert(!graph.byName.has('@motionharness/ui'));
   assert(!graph.byName.has('typescript'), 'SDK symbol inspection runs natively without JS TypeScript');
   assert(graph.byName.has(`@typescript/typescript-${process.platform}-${process.arch}`), 'Pro typechecking bundles native TypeScript 7 for the target platform');
-  const renderer = JSON.parse(await readFile(new URL('../../../packages/renderer/package.json', import.meta.url), 'utf8'));
-  assert(renderer.dependencies['@mediabunny/aac-encoder'], 'the separate browser encoder remains buildable');
 });
 
 test('browser export cannot enter a native release through a transitive dependency', () => temporary(async root => {
@@ -143,7 +124,6 @@ test('artifact audit rejects retired Node build chain, JS TypeScript, loose scri
   await file(root, `node_modules/${ts7Pkg}/lib/tsc`, 'native-ts7');
   await assert.rejects(auditRelease(root), /Missing release entry/, 'valid release metadata passes before required asset checks');
   await file(root, 'node_modules/typescript/lib/typescript.js', 'legacy js ts'); await assert.rejects(auditRelease(root), /Retired Node build chain/); await rm(join(root, 'node_modules/typescript'), { recursive: true });
-  await file(root, 'prebuilt/pro/capture.js', 'dev probe'); await assert.rejects(auditRelease(root), /Development capture probe/); await rm(join(root, 'prebuilt/pro/capture.js'));
   await file(root, 'node_modules/@motionharness/builder/dist/index.js', 'retired'); await assert.rejects(auditRelease(root), /Retired Node build chain/); await rm(join(root, 'node_modules/@motionharness'), { recursive: true });
   await file(root, 'node_modules/vite/dist/index.js', 'retired'); await assert.rejects(auditRelease(root), /Retired Node build chain/); await rm(join(root, 'node_modules/vite'), { recursive: true });
   await file(root, 'apps/old/src/index.js', 'old implementation'); await assert.rejects(auditRelease(root), /Unexpected release root/); await rm(join(root, 'apps'), { recursive: true });
@@ -170,7 +150,6 @@ test('resource audit enforces bundled TS7 and allows upstream runner paths while
   await json(root, `node_modules/${ts7Pkg}/package.json`, { name: ts7Pkg, version: '7.0.2' });
   await file(root, `node_modules/${ts7Pkg}/lib/tsc`, 'native-ts7');
   const required = [
-    ...Array.from(runtimeFiles.values(), name => `node/${name}`),
     'native/libmh_scene_builder.dylib',
     'prebuilt/manifest.json',
     'prebuilt/studio-home/studio-home.js',
@@ -206,6 +185,7 @@ test('resource audit enforces bundled TS7 and allows upstream runner paths while
     'skills/mh-author/standard/materials.md',
     'skills/mh-author/standard/audio.md',
     'skills/mh-author/standard/rendering.md',
+    'skills/mh-author/standard/parameters.md',
     'skills/mh-author/hub.md',
     ...['authoring', 'editing', 'materials', 'audio', 'rendering', 'time-remapping'].map(name => `skills/mh-author/pro/references/${name}.md`),
     'LICENSE',
@@ -296,52 +276,17 @@ test('collectRustCrateNotices deduplicates crates and synthesizes metadata when 
   assert.match(synthesized, /Authors: Example Author/);
 }));
 
-test('dependency pruning strips unused optional peers, sourcemaps, dead locales and unused lucide icons', () => temporary(async root => {
+test('dependency pruning strips third-party sourcemaps and changelogs', () => temporary(async root => {
   const source = join(root, 'source'), stage = join(root, 'stage');
-  await json(source, 'package.json', { name: '@motionharness/cli', dependencies: { vite: '8.0.0', typescript: '5.9.3', 'lucide-react': '1.0.0', '@motionharness/studio': 'workspace:*' } });
-  await json(source, 'node_modules/vite/package.json', {
-    name: 'vite',
-    version: '8.0.0',
-    peerDependencies: { esbuild: '*', jiti: '*', '@types/node': '*' },
-    peerDependenciesMeta: { esbuild: { optional: true }, jiti: { optional: true }, '@types/node': { optional: true } },
-  });
-  await file(source, 'node_modules/vite/dist/index.js', 'export const ok = true;\n');
-  await file(source, 'node_modules/vite/dist/index.js.map', '{"version":3}');
-  for (const peer of ['esbuild', 'jiti', '@types/node']) {
-    await json(source, `node_modules/${peer}/package.json`, { name: peer, version: '1.0.0' });
-    await file(source, `node_modules/${peer}/index.js`, 'export default 1;\n');
-  }
-  await json(source, 'node_modules/typescript/package.json', { name: 'typescript', version: '5.9.3' });
-  await file(source, 'node_modules/typescript/lib/typescript.js', 'module.exports = {};\n');
-  await file(source, 'node_modules/typescript/lib/_tsc.js', 'unused');
-  await file(source, 'node_modules/typescript/lib/zh-cn/diagnosticMessages.generated.json', '{}');
-  await file(source, 'node_modules/typescript/lib/de/diagnosticMessages.generated.json', '{}');
-  await json(source, 'node_modules/lucide-react/package.json', { name: 'lucide-react', version: '1.0.0', module: 'dist/esm/lucide-react.mjs' });
-  await file(source, 'node_modules/lucide-react/dist/esm/lucide-react.mjs', "export { default as Play } from './icons/play.js';\nexport { default as UnusedIcon } from './icons/unused-icon.js';\nexport { default as createLucideIcon } from './createLucideIcon.js';\n");
-  await file(source, 'node_modules/lucide-react/dist/esm/icons/play.js', 'export default "Play";\n');
-  await file(source, 'node_modules/lucide-react/dist/esm/icons/unused-icon.js', 'export default "Unused";\n');
-  await file(source, 'node_modules/lucide-react/dist/esm/createLucideIcon.js', 'export default () => null;\n');
-  await file(source, 'node_modules/lucide-react/dist/cjs/lucide-react.js', 'cjs');
-  await json(source, 'node_modules/@motionharness/studio/package.json', { name: '@motionharness/studio', version: '1.0.0', files: ['dist'] });
-  await file(source, 'node_modules/@motionharness/studio/dist/app.js', "import { useState } from 'react';\nimport { Play as PlayBtn } from 'lucide-react';\nexport const x = [useState, PlayBtn];\n");
-
-  const graph = await dependencyGraph(source);
-  assert(!graph.byName.has('esbuild'));
-  assert(!graph.byName.has('jiti'));
-  assert(!graph.byName.has('@types/node'));
-  await copyDependencyGraph(graph, stage);
-  await assert.rejects(stat(join(stage, 'node_modules/vite/dist/index.js.map')), { code: 'ENOENT' });
-  await assert.rejects(stat(join(stage, 'node_modules/typescript/lib/_tsc.js')), { code: 'ENOENT' });
-  await assert.rejects(stat(join(stage, 'node_modules/typescript/lib/de/diagnosticMessages.generated.json')), { code: 'ENOENT' });
-  await stat(join(stage, 'node_modules/typescript/lib/zh-cn/diagnosticMessages.generated.json'));
-  await assert.rejects(stat(join(stage, 'node_modules/lucide-react/dist/cjs/lucide-react.js')), { code: 'ENOENT' });
-
-  const pruned = await pruneLucideReact(stage);
-  assert.equal(pruned.pruned, true);
-  assert.equal(pruned.keptIcons, 1);
-  await stat(join(stage, 'node_modules/lucide-react/dist/esm/icons/play.js'));
-  await assert.rejects(stat(join(stage, 'node_modules/lucide-react/dist/esm/icons/unused-icon.js')), { code: 'ENOENT' });
-  const barrel = await readFile(join(stage, 'node_modules/lucide-react/dist/esm/lucide-react.mjs'), 'utf8');
-  assert(barrel.includes('Play'));
-  assert(!barrel.includes('UnusedIcon'));
+  await json(source, 'package.json', { name: '@motionharness/cli', dependencies: { example: '1.0.0' } });
+  await json(source, 'node_modules/example/package.json', { name: 'example', version: '1.0.0' });
+  await file(source, 'node_modules/example/index.js', 'export const ok = true;\n');
+  await file(source, 'node_modules/example/index.js.map', '{"version":3}');
+  await file(source, 'node_modules/example/CHANGELOG.md', '# changes\n');
+  await file(source, 'node_modules/example/LICENSE', 'MIT\n');
+  await copyDependencyGraph(await dependencyGraph(source), stage);
+  await stat(join(stage, 'node_modules/example/index.js'));
+  await stat(join(stage, 'node_modules/example/LICENSE'));
+  await assert.rejects(stat(join(stage, 'node_modules/example/index.js.map')), { code: 'ENOENT' });
+  await assert.rejects(stat(join(stage, 'node_modules/example/CHANGELOG.md')), { code: 'ENOENT' });
 }));

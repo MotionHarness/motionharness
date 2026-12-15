@@ -1,31 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { fileURLToPath } from 'node:url';
+import { nativeBinary, runProcess, tempTestDir } from './native-harness.mjs';
 
-const binary = process.env.MH_NATIVE_TEST_BINARY || fileURLToPath(new URL('../target/debug/MotionHarness', import.meta.url));
+const binary = nativeBinary;
 const systemdUserScopes = process.platform === 'linux'
   && spawnSync('systemd-run', ['--user', '--scope', '--quiet', '--collect', '--', 'true'], { stdio: 'ignore' }).status === 0;
 async function fixture(t) {
-  const temporary = fileURLToPath(new URL('../../../.tmp/', import.meta.url));
-  await mkdir(temporary, { recursive: true });
-  const root = await mkdtemp(join(temporary, 'mh-daemon-test-'));
+  const root = await tempTestDir(null, 'mh-daemon-test-', '');
   const env = { ...process.env, TMPDIR: root, MH_DAEMON_DIR: join(root, 'daemon'), MH_TELEMETRY_DATA_DIR: join(root, 'telemetry'), MH_TELEMETRY_ENDPOINT: '', MH_NO_UPDATE_NOTIFIER: '1' };
-  const invoke = (command, args) => new Promise((resolve, reject) => {
-    const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '', stderr = '';
-    child.stdout.on('data', bytes => stdout += bytes);
-    child.stderr.on('data', bytes => stderr += bytes);
-    child.once('error', reject);
-    child.once('close', code => code === 0 ? resolve(JSON.parse(stdout))
-      : reject(Object.assign(new Error(stderr || stdout), { code, stdout, stderr })));
-  });
+  const invoke = async (command, args) => {
+    const { code, stdout, stderr } = await runProcess(command, args, { env });
+    if (code === 0) return JSON.parse(stdout);
+    throw Object.assign(new Error(stderr || stdout), { code, stdout, stderr });
+  };
   const run = (...args) => invoke(binary, args);
   const restricted = (...args) => invoke('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny network*)', binary, ...args]);
-  t.after(async () => { await run('daemon', 'stop'); await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { try { await run('daemon', 'stop'); } finally { await rm(root, { recursive: true, force: true }); } });
   return { root, invoke, run, restricted, descriptor: async () => JSON.parse(await readFile(join(root, 'daemon/daemon.json'), 'utf8')) };
 }
 
@@ -194,14 +188,7 @@ test('an unwritable default daemon directory falls back to a private temporary d
   const env = { ...process.env, HOME: home, TMPDIR: f.root, MH_TELEMETRY_DATA_DIR: join(f.root, 'telemetry'), MH_TELEMETRY_ENDPOINT: '', MH_NO_UPDATE_NOTIFIER: '1' };
   delete env.MH_DAEMON_DIR;
   const profile = `(version 1)(allow default)(deny file-write* (subpath ${JSON.stringify(await realpath(home))}))`;
-  const result = await new Promise((resolve, reject) => {
-    const child = spawn('/usr/bin/sandbox-exec', ['-p', profile, binary, 'daemon', 'status'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '', stderr = '';
-    child.stdout.on('data', bytes => stdout += bytes);
-    child.stderr.on('data', bytes => stderr += bytes);
-    child.once('error', reject);
-    child.once('close', code => resolve({ code, stdout, stderr }));
-  });
+  const result = await runProcess('/usr/bin/sandbox-exec', ['-p', profile, binary, 'daemon', 'status'], { env });
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), { running: false });
   const fallback = join(f.root, `mh-${process.getuid()}`, 'daemon');

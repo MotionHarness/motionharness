@@ -4,7 +4,7 @@ use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{Cursor, Read, Write},
+    io::{Cursor, Read, Seek, Write},
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -44,17 +44,7 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 pub fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = File::open(path)?;
-    let mut hash = Sha256::new();
-    let mut buffer = [0u8; IO_CHUNK_BYTES];
-    loop {
-        let count = file.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        hash.update(&buffer[..count]);
-    }
-    Ok(hex::encode(hash.finalize()))
+    sha256_file_cancellable(path, &AtomicBool::new(false)).map_err(anyhow::Error::from)
 }
 
 pub fn sha256_file_cancellable(path: &Path, cancel: &AtomicBool) -> Result<String, AssetError> {
@@ -168,8 +158,42 @@ fn copy_and_hash(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn extract_archive_file(
-    archive_path: &Path,
+fn write_extracted_entry(
+    reader: &mut impl Read,
+    destination: &Path,
+    relative: String,
+    unix_mode: Option<u32>,
+    allowed_files: Option<&[String]>,
+    expected_file_sha256s: Option<&[(String, String)]>,
+    executable_matcher: &impl Fn(&str, Option<u32>) -> bool,
+    cancel: &AtomicBool,
+    buffer: &mut [u8],
+) -> Result<ExtractedFile, AssetError> {
+    check_allowed(&relative, allowed_files)?;
+    let target = destination.join(&relative);
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&target)?;
+    let (size, sha256) = copy_and_hash(reader, &mut output, cancel, buffer)?;
+    check_expected_file_sha256(&relative, &sha256, expected_file_sha256s)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if executable_matcher(&relative, unix_mode) { 0o755 } else { 0o644 };
+        output.set_permissions(fs::Permissions::from_mode(mode))?;
+    }
+    #[cfg(not(unix))]
+    let _ = (executable_matcher, unix_mode);
+    Ok(ExtractedFile { path: relative, size, sha256 })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn extract_archive_reader<R: Read + Seek>(
+    reader: R,
     format: ArchiveFormat,
     destination: &Path,
     strip_prefix: &str,
@@ -182,8 +206,7 @@ pub fn extract_archive_file(
     let mut buffer = vec![0u8; IO_CHUNK_BYTES];
     match format {
         ArchiveFormat::Zip => {
-            let file = File::open(archive_path)?;
-            let mut archive = zip::ZipArchive::new(file)
+            let mut archive = zip::ZipArchive::new(reader)
                 .context("Invalid ZIP archive")
                 .map_err(AssetError::Other)?;
             for index in 0..archive.len() {
@@ -206,39 +229,21 @@ pub fn extract_archive_file(
                 let Some(relative) = strip_top_directory(&name, strip_prefix)? else {
                     continue;
                 };
-                check_allowed(&relative, allowed_files)?;
-                let target = destination.join(&relative);
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                let mut output = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)?;
-                let (size, sha256) = copy_and_hash(&mut entry, &mut output, cancel, &mut buffer)?;
-                check_expected_file_sha256(&relative, &sha256, expected_file_sha256s)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let mode = if executable_matcher(&relative, unix_mode) {
-                        0o755
-                    } else {
-                        0o644
-                    };
-                    output.set_permissions(fs::Permissions::from_mode(mode))?;
-                }
-                #[cfg(not(unix))]
-                let _ = (&executable_matcher, unix_mode);
-                extracted.push(ExtractedFile {
-                    path: relative,
-                    size,
-                    sha256,
-                });
+                extracted.push(write_extracted_entry(
+                    &mut entry,
+                    destination,
+                    relative,
+                    unix_mode,
+                    allowed_files,
+                    expected_file_sha256s,
+                    &executable_matcher,
+                    cancel,
+                    &mut buffer,
+                )?);
             }
         }
         ArchiveFormat::TarGz => {
-            let file = File::open(archive_path)?;
-            let mut archive = tar::Archive::new(GzDecoder::new(file));
+            let mut archive = tar::Archive::new(GzDecoder::new(reader));
             for entry in archive.entries()? {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(AssetError::Cancelled);
@@ -248,10 +253,10 @@ pub fn extract_archive_file(
                 if entry_type.is_dir() {
                     continue;
                 }
+                let raw_name = std::str::from_utf8(&entry.path_bytes())
+                    .map_err(|err| AssetError::Other(err.into()))?
+                    .to_owned();
                 if entry_type.is_hard_link() {
-                    let raw_name = std::str::from_utf8(&entry.path_bytes())
-                        .map_err(|err| AssetError::Other(err.into()))?
-                        .to_owned();
                     let Some(relative) = strip_top_directory(&raw_name, strip_prefix)? else {
                         continue;
                     };
@@ -281,11 +286,7 @@ pub fn extract_archive_file(
                     let size = fs::metadata(&target)?.len();
                     let sha256 = sha256_file_cancellable(&target, cancel)?;
                     check_expected_file_sha256(&relative, &sha256, expected_file_sha256s)?;
-                    extracted.push(ExtractedFile {
-                        path: relative,
-                        size,
-                        sha256,
-                    });
+                    extracted.push(ExtractedFile { path: relative, size, sha256 });
                     continue;
                 }
                 if !entry_type.is_file() {
@@ -294,45 +295,48 @@ pub fn extract_archive_file(
                     )));
                 }
                 let unix_mode = entry.header().mode().ok();
-                let raw_name = std::str::from_utf8(&entry.path_bytes())
-                    .map_err(|err| AssetError::Other(err.into()))?
-                    .to_owned();
                 let Some(relative) = strip_top_directory(&raw_name, strip_prefix)? else {
                     continue;
                 };
-                check_allowed(&relative, allowed_files)?;
-                let target = destination.join(&relative);
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                let mut output = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)?;
-                let (size, sha256) = copy_and_hash(&mut entry, &mut output, cancel, &mut buffer)?;
-                check_expected_file_sha256(&relative, &sha256, expected_file_sha256s)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let mode = if executable_matcher(&relative, unix_mode) {
-                        0o755
-                    } else {
-                        0o644
-                    };
-                    output.set_permissions(fs::Permissions::from_mode(mode))?;
-                }
-                #[cfg(not(unix))]
-                let _ = (&executable_matcher, unix_mode);
-                extracted.push(ExtractedFile {
-                    path: relative,
-                    size,
-                    sha256,
-                });
+                extracted.push(write_extracted_entry(
+                    &mut entry,
+                    destination,
+                    relative,
+                    unix_mode,
+                    allowed_files,
+                    expected_file_sha256s,
+                    &executable_matcher,
+                    cancel,
+                    &mut buffer,
+                )?);
             }
         }
     }
     extracted.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(extracted)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn extract_archive_file(
+    archive_path: &Path,
+    format: ArchiveFormat,
+    destination: &Path,
+    strip_prefix: &str,
+    allowed_files: Option<&[String]>,
+    expected_file_sha256s: Option<&[(String, String)]>,
+    executable_matcher: impl Fn(&str, Option<u32>) -> bool,
+    cancel: &AtomicBool,
+) -> Result<Vec<ExtractedFile>, AssetError> {
+    extract_archive_reader(
+        File::open(archive_path)?,
+        format,
+        destination,
+        strip_prefix,
+        allowed_files,
+        expected_file_sha256s,
+        executable_matcher,
+        cancel,
+    )
 }
 
 pub fn extract_archive(
@@ -342,108 +346,16 @@ pub fn extract_archive(
     strip_prefix: &str,
     executable_matcher: impl Fn(&str, Option<u32>) -> bool,
 ) -> Result<()> {
-    match format {
-        ArchiveFormat::Zip => {
-            let mut archive =
-                zip::ZipArchive::new(Cursor::new(archive_bytes)).context("Invalid ZIP archive")?;
-            for index in 0..archive.len() {
-                let mut entry = archive.by_index(index)?;
-                let name = entry.name().to_owned();
-                if entry.is_dir() || name.ends_with('/') {
-                    continue;
-                }
-                if entry.is_symlink() {
-                    bail!("Unexpected symlink entry in archive: {name}");
-                }
-                let unix_mode = entry.unix_mode();
-                let Some(relative) = strip_top_directory(&name, strip_prefix)? else {
-                    continue;
-                };
-                let target = destination.join(&relative);
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                let mut output = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)?;
-                std::io::copy(&mut entry, &mut output)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let mode = if executable_matcher(&relative, unix_mode) {
-                        0o755
-                    } else {
-                        0o644
-                    };
-                    output.set_permissions(fs::Permissions::from_mode(mode))?;
-                }
-                #[cfg(not(unix))]
-                let _ = (&executable_matcher, unix_mode);
-            }
-        }
-        ArchiveFormat::TarGz => {
-            let mut archive = tar::Archive::new(GzDecoder::new(archive_bytes));
-            for entry in archive.entries()? {
-                let mut entry = entry?;
-                let entry_type = entry.header().entry_type();
-                if entry_type.is_dir() {
-                    continue;
-                }
-                if entry_type.is_hard_link() {
-                    let raw_name = std::str::from_utf8(&entry.path_bytes())?.to_owned();
-                    let Some(relative) = strip_top_directory(&raw_name, strip_prefix)? else {
-                        continue;
-                    };
-                    let link_bytes = entry
-                        .link_name_bytes()
-                        .context("Missing target for tar hard link entry")?;
-                    let raw_link = std::str::from_utf8(&link_bytes)?.to_owned();
-                    let Some(link_relative) = strip_top_directory(&raw_link, strip_prefix)? else {
-                        bail!("Invalid tar hard link target: {raw_link}");
-                    };
-                    let source = destination.join(&link_relative);
-                    let target = destination.join(&relative);
-                    if !source.is_file() {
-                        bail!("Tar hard link target does not exist: {link_relative}");
-                    }
-                    if let Some(parent) = target.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    fs::copy(&source, &target)?;
-                    continue;
-                }
-                if !entry_type.is_file() {
-                    bail!("Unexpected non-regular entry in tar archive");
-                }
-                let unix_mode = entry.header().mode().ok();
-                let raw_name = std::str::from_utf8(&entry.path_bytes())?.to_owned();
-                let Some(relative) = strip_top_directory(&raw_name, strip_prefix)? else {
-                    continue;
-                };
-                let target = destination.join(&relative);
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                let mut output = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)?;
-                std::io::copy(&mut entry, &mut output)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let mode = if executable_matcher(&relative, unix_mode) {
-                        0o755
-                    } else {
-                        0o644
-                    };
-                    output.set_permissions(fs::Permissions::from_mode(mode))?;
-                }
-                #[cfg(not(unix))]
-                let _ = (&executable_matcher, unix_mode);
-            }
-        }
-    }
-    Ok(())
+    extract_archive_reader(
+        Cursor::new(archive_bytes),
+        format,
+        destination,
+        strip_prefix,
+        None,
+        None,
+        executable_matcher,
+        &AtomicBool::new(false),
+    )
+    .map(|_| ())
+    .map_err(anyhow::Error::from)
 }

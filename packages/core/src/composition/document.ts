@@ -26,6 +26,7 @@ export interface CompositionInstance {
   name?: string;
   visible?: boolean;
   drivers?: Record<string, "keyframes" | "static">;
+  followDefaults?: string[];
   values: Record<string, ParameterValue>;
   tracks: Record<string, { keyframes: ParameterKeyframe[]; loop?: AnimationLoop }>;
   timing: InstanceTiming;

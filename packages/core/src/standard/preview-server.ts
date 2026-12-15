@@ -1,12 +1,16 @@
-import { validPreviewTarget, type PreviewReceipt, type PreviewReply } from './preview-protocol.js';
+import type { StandardValues } from '@motionharness/sdk/standard';
+import { previewReceipt, validPreviewTarget, type PreviewReply, type WirePreviewTarget } from './preview-protocol.js';
+import { snapshotStandardValues } from './values.js';
 
 export function servePreviewTargets(port: MessagePort, options: {
   buildId: string; generation: string; duration: number;
-  prepareFrame(time: number, current: () => boolean, nativeVideoPlaying?: boolean): Promise<boolean>;
+  initialValues?: StandardValues;
+  prepareFrame(time: number, current: () => boolean, nativeVideoPlaying?: boolean, values?: StandardValues): Promise<boolean>;
   stopNativeVideo?(): void;
   dispose(): void;
 }) {
-  let pending: PreviewReceipt | undefined, activeEpoch = 0, latestId = -1, busy = false, closed = false;
+  let pending: WirePreviewTarget | undefined, activeEpoch = 0, activeRevision = -1, latestId = -1, busy = false, closed = false;
+  let currentValues: StandardValues | undefined = options.initialValues !== undefined ? snapshotStandardValues(options.initialValues) : undefined;
   const send = (reply: PreviewReply) => { if (!closed) port.postMessage(reply); };
   async function drain() {
     if (busy || closed || !pending) return;
@@ -14,13 +18,16 @@ export function servePreviewTargets(port: MessagePort, options: {
     try {
       while (pending && !closed) {
         const request = pending; pending = undefined;
-        const current = () => !closed && request.epoch === activeEpoch;
+        const receipt = previewReceipt(request);
+        const current = () => !closed && request.epoch === activeEpoch && request.revision === activeRevision;
         try {
-          const presented = await options.prepareFrame(request.time, current, request.nativeVideoPlaying);
-          send({ type: 'frame', frame: request, presented });
+          const presented = request.values !== undefined
+            ? await options.prepareFrame(request.time, current, request.nativeVideoPlaying, request.values)
+            : await options.prepareFrame(request.time, current, request.nativeVideoPlaying);
+          send({ type: 'frame', frame: receipt, presented });
         } catch (error) {
-          if (current()) send({ type: 'error', frame: request, message: error instanceof Error ? error.message : String(error) });
-          else send({ type: 'frame', frame: request, presented: false });
+          if (current()) send({ type: 'error', frame: receipt, message: error instanceof Error ? error.message : String(error) });
+          else send({ type: 'frame', frame: receipt, presented: false });
         }
       }
     } finally { busy = false; }
@@ -33,12 +40,14 @@ export function servePreviewTargets(port: MessagePort, options: {
     if (message?.type === 'invalidate' && Number.isSafeInteger(message.epoch) && message.epoch >= activeEpoch) {
       activeEpoch = message.epoch; pending = undefined; options.stopNativeVideo?.(); return;
     }
-    const target = message?.target as PreviewReceipt;
+    const target = message?.target as WirePreviewTarget;
     if (message?.type !== 'target' || !validPreviewTarget(target) || target.id <= latestId
       || target.epoch < activeEpoch || target.time > options.duration
       || target.buildId !== options.buildId || target.generation !== options.generation) return;
     if (target.epoch > activeEpoch) options.stopNativeVideo?.();
-    latestId = target.id; activeEpoch = target.epoch; pending = target;
+    if (target.values !== undefined) currentValues = snapshotStandardValues(target.values);
+    latestId = target.id; activeEpoch = target.epoch; activeRevision = target.revision;
+    pending = currentValues !== undefined ? { ...target, values: currentValues } : target;
     void drain();
   };
   port.start();

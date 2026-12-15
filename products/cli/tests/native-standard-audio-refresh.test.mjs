@@ -1,30 +1,31 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
+import {testTone} from './synthetic-media.mjs';
 
 for(const dependency of ['none','config','config-case-alias'])test(`Standard audio edits preserve author semantics (${dependency})`,{timeout:120000},async t=>{
  const dependent=dependency!=='none',configPath=dependency==='config-case-alias'?'../MH.json':'../mh.json';
- const f=await nativeFixture(t,`standard-audio-refresh-${dependency}`),project=join(f.root,'project');
- await f.run('new',project);await mkdir(join(project,'assets'));
- const wave=Buffer.alloc(44+48000*6*2);wave.write('RIFF');wave.writeUInt32LE(wave.length-8,4);wave.write('WAVEfmt ',8);wave.writeUInt32LE(16,16);wave.writeUInt16LE(1,20);wave.writeUInt16LE(1,22);wave.writeUInt32LE(48000,24);wave.writeUInt32LE(96000,28);wave.writeUInt16LE(2,32);wave.writeUInt16LE(16,34);wave.write('data',36);wave.writeUInt32LE(wave.length-44,40);
- for(let at=44;at<wave.length;at+=2)wave.writeInt16LE(8192,at);
- await writeFile(join(project,'assets/tone.wav'),wave);
- const config=JSON.parse(await readFile(join(project,'mh.json'),'utf8'));
- Object.assign(config,{width:320,height:180,duration:8,audio:[{src:'assets/tone.wav',start:1,offset:.5,duration:2}]});
- await writeFile(join(project,'mh.json'),JSON.stringify(config));
- if(dependency==='config-case-alias'&&!await readFile(join(project,'MH.json')).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error;})){t.skip('Requires a case-insensitive filesystem');return;}
+ const f=await nativeFixture(t,`standard-audio-refresh-${dependency}`);
  const scene=`${dependent?`import config from '${configPath}';`:''}const emit=type=>top.postMessage({audioRefreshTest:true,type},'*');export default({root})=>{emit('create');return {prepareFrame(time){emit('frame');root.textContent=${dependent?'String(config.audio[0].start)':'"picture"'}+':'+time;},dispose(){emit('dispose');root.replaceChildren();}};};`;
- await writeFile(join(project,'src/scene.js'),scene);
+ const {directory:project}=await f.standardProject('project',{
+  config:{width:320,height:180,duration:8,audio:[{src:'assets/tone.wav',start:1,offset:.5,duration:2}]},
+  scene,
+  files:{'assets/tone.wav':testTone({seconds:6,sample:()=>8192})},
+  open:false,
+ });
+ if(dependency==='config-case-alias'&&!await readFile(join(project,'MH.json')).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error;})){t.skip('Requires a case-insensitive filesystem');return;}
  const opened=await f.run('open',project),run=(...args)=>f.run(...args,'--project',project);
- const state=async()=>{const response=await fetch(`${opened.sessionUrl}/api/state`);assert(response.ok);return response.json();};
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true,args:['--mute-audio']});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1440,height:1000},locale:'zh-CN'}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
- await page.addInitScript(()=>{if(window!==top)return;window.audioRefreshEvents=[];addEventListener('message',event=>{if(event.data?.audioRefreshTest)window.audioRefreshEvents.push(event.data.type);});});
- await page.goto(opened.url);await page.locator('main[data-preview-current="true"]').waitFor();
+ const {state}=sessionApi(opened);
+ const {page,errors}=await openBrowserPage(t,{
+  args:['--mute-audio'],
+  viewport:{width:1440,height:1000},
+  locale:'zh-CN',
+  initScript:()=>{if(window!==top)return;window.audioRefreshEvents=[];addEventListener('message',event=>{if(event.data?.audioRefreshTest)window.audioRefreshEvents.push(event.data.type);});},
+  url:opened.url,
+ });
+ await page.locator('main[data-preview-current="true"]').waitFor();
  const picture=()=>page.frameLocator('[data-mh-preview]').frameLocator('iframe[title="Standard scene"]').locator('#root');
  assert.equal((await state()).standardAudioMutable,!dependent);
  const toggle=page.locator('.studio-timeline-toggle');if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();

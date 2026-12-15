@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { defineAudioComponent, defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
 import { createCompositionDocument } from '@motionharness/core/composition';
 import { instanceTree } from '../src/studio/instance-tree.js';
@@ -28,14 +27,7 @@ function fixture() {
   const group = tree.children[0], tail = group.children[0], other = group.children[1], sound = tree.children[1];
   return { schema, document, tree, group, tail, other, sound };
 }
-beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  vi.stubGlobal('PointerEvent', class extends MouseEvent { pointerId = 1; });
-  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
-  for (const name of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'])
-    Object.defineProperty(HTMLElement.prototype, name, { configurable: true, value: vi.fn(() => false) });
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+beforeEach(() => { Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() }); });
 
 it('finds names, component names and IDs, keeping only matching layers and ancestor context without editing data', () => {
   const f = fixture(), before = structuredClone(f.document);

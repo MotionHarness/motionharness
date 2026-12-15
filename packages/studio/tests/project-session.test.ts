@@ -24,7 +24,7 @@ function session(send: StudioRequest, initialState?: ProjectState) {
   const result = createProjectSession({ id: 'project', content, transport: createOperationTransport(send), initialState, pollInterval: 20 });
   sessions.push(result); return result;
 }
-afterEach(() => { sessions.splice(0).forEach(project => project.dispose()); vi.useRealTimers(); });
+afterEach(() => { sessions.splice(0).forEach(project => project.dispose()); });
 
 it('keeps heartbeats and control delivery live while a state read exceeds the view lease',async()=>{
  vi.useFakeTimers();const initial=state();let release!:(value:ProjectState)=>void;

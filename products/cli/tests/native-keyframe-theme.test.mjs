@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {chromium} from 'playwright-core';
-import {PNG} from 'pngjs';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,readPng} from './native-harness.mjs';
 
 async function orangeFace(key) {
-  const {data,width,height}=PNG.sync.read(await key.screenshot({scale:'css'})),colors=new Map();
+  const {data,width,height}=await readPng(await key.screenshot({scale:'css'})),colors=new Map();
   for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
     const i=((Math.floor(height/2)+dy)*width+Math.floor(width/2)+dx)*4;
     const [r,g,b]=data.subarray(i,i+3);
@@ -24,7 +21,7 @@ test('Pro timeline keys stay orange and distinguish selection in both themes', {
     const Dot=defineComponent({id:'dot',parameters:{x:track('X'),y:track('Y')},component:()=>null});
     const Scene=defineComponent({id:'scene',parameters:{dots:field.componentList({label:'Dots',component:Dot,initialItems:[{}]})},component:({dots})=>dots.map(d=><Instance key={d.$instance} value={d}/>)});
     export default defineComposition({id:'keys',component:Scene,width:160,height:90,duration:2,fps:30});`);
-  const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});
+  const {browser}=await openBrowserPage(null);
   try {
     for(const theme of ['dark','light']){
       const res=await fetch(session.sessionUrl+'/api/studio/preferences',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme})});

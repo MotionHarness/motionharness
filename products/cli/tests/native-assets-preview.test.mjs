@@ -1,11 +1,9 @@
-import { findBrowserExecutable } from '../../../scripts/browser-executable.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-import { nativeFixture } from './native-harness.mjs';
+import { nativeFixture, readPngPixel } from './native-harness.mjs';
 
 const svg=color=>`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="${color}"/></svg>`;
 const source=`import {defineComponent,defineComposition,field,Image} from '@motionharness/sdk';import original from './original.svg';
@@ -19,8 +17,7 @@ test('native assets validate originals, preserve references and produce preview/
   const thumbnail=join(f.root,'thumbnail.png');await f.run("asset", 'thumbnail', green, "--output", thumbnail, "--project", project.directory);
   const thumb=await readFile(thumbnail);assert.equal(thumb.readUInt32BE(16),256);assert.equal(thumb.readUInt32BE(20),192);
   const preview=join(f.root,'preview.png');const receipt=await f.run("preview", "--time", '.2', "--output", preview, "--project", project.directory);assert.equal(receipt.time,.2);assert.equal(receipt.displayed,true);
-  const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());const page=await browser.newPage();
-  async function pixel(file){const bytes=await readFile(file);return page.evaluate(async data=>{const image=new Image();image.src='data:image/png;base64,'+data;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const context=canvas.getContext('2d');context.drawImage(image,0,0);return [...context.getImageData(Math.floor(canvas.width/2),Math.floor(canvas.height/2),1,1).data];},bytes.toString('base64'));}
+  const pixel = file => readPngPixel(file);
   assert.deepEqual(await pixel(thumbnail),[0,255,0,255]);assert.deepEqual(await pixel(preview),[0,255,0,255]);
   const blue=join(f.root,'blue.svg');await writeFile(blue,svg('#0000ff'));
   const imported=await f.run("asset", 'import', blue, "--label", 'Blue label', "--project", project.directory);const hash=imported.reference.$asset;

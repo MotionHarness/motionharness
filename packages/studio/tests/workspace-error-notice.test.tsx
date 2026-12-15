@@ -1,12 +1,10 @@
-// @vitest-environment jsdom
-import {act,cleanup,render as renderUi,screen} from '@testing-library/react';
-import {afterEach,expect,it} from 'vitest';
+import { act, render as renderUi, screen } from '@testing-library/react';
+import { expect, it } from 'vitest';
 import {setLocale} from '@motionharness/core/i18n';
 import {StudioI18nProvider} from '../src/lib/i18n.js';
 import {WorkspaceErrorNotice,errorSummary} from '../src/components/workspace/WorkspaceErrorNotice.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 const render=(ui:Parameters<typeof renderUi>[0])=>renderUi(ui,{wrapper:StudioThemeProvider});
-afterEach(()=>{cleanup();setLocale('zh-CN');});
 it('keeps full diagnostics in a collapsed disclosure while exposing the actionable first line',()=>{
  const message='Source failed: Title.tsx:23 expected expression\n    at build (source.js:12)\n    at activate (host.js:9)';
  const view=render(<WorkspaceErrorNotice message={message}/>);expect(screen.getByRole('alert').querySelector('strong')?.textContent).toBe(message.split('\n')[0]);

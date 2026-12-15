@@ -12,13 +12,35 @@ export function testImage() {
   return PNG.sync.write(image);
 }
 
-export function testTone(seconds = 6) {
-  const samples = Math.round(seconds * 48000), wav = Buffer.alloc(44 + samples * 2);
-  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
-  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(48000, 24); wav.writeUInt32LE(96000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
-  wav.write('data', 36); wav.writeUInt32LE(samples * 2, 40);
-  for (let index = 0; index < samples; index++) wav.writeInt16LE(Math.round(Math.sin(index * Math.PI * 2 * 440 / 48000) * 4096), 44 + index * 2);
+export function wavHeader({ dataBytes, sampleRate = 48000, channels = 1 }) {
+  const blockAlign = channels * 2;
+  const header = Buffer.alloc(44);
+  header.write('RIFF');
+  header.writeUInt32LE(36 + dataBytes, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * blockAlign, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(dataBytes, 40);
+  return header;
+}
+
+export function testTone(secondsOrOptions = 6, extra = {}) {
+  const options = typeof secondsOrOptions === 'object' ? secondsOrOptions : { seconds: secondsOrOptions, ...extra };
+  const { seconds = 6, sampleRate = 48000, channels = 1, frequency = 440, amplitude = 4096, sample } = options;
+  const frames = Math.round(seconds * sampleRate);
+  const dataBytes = frames * channels * 2;
+  const wav = Buffer.alloc(44 + dataBytes);
+  wavHeader({ dataBytes, sampleRate, channels }).copy(wav);
+  for (let index = 0; index < frames; index++) {
+    const value = sample ? sample(index, sampleRate) : Math.round(Math.sin(index * Math.PI * 2 * frequency / sampleRate) * amplitude);
+    for (let ch = 0; ch < channels; ch++) wav.writeInt16LE(value, 44 + (index * channels + ch) * 2);
+  }
   return wav;
 }
 

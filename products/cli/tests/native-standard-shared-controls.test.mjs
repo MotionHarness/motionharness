@@ -2,17 +2,14 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {join} from 'node:path';
 import {readFile,mkdir} from 'node:fs/promises';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
 
 test('Standard shares canvas selection/drag and timeline geometry; edits survive undo, package and direct rendering', {timeout:120000},async t=>{
- const f=await nativeFixture(t,'standard-shared-controls'),project=join(f.root,'project');await f.run('new',project);
- const session=await f.run('open',project),api=session.sessionUrl+'/api';
- const state=async()=>await(await fetch(api+'/state')).json();
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1360,height:900},locale:'zh-CN'}),errors=[];page.on('pageerror',error=>errors.push(String(error)));
- await page.goto(session.url);await page.waitForSelector('main[data-preview-current="true"]');
+ const f=await nativeFixture(t,'standard-shared-controls');
+ const session=await f.standardProject('project'),project=session.directory;
+ const state=sessionApi(session).state;
+ const {page,errors}=await openBrowserPage(t,{viewport:{width:1360,height:900},locale:'zh-CN',url:session.url});
+ await page.waitForSelector('main[data-preview-current="true"]');
  const timeUnit=page.getByRole('combobox',{name:'时间显示单位'}),play=page.locator('.studio-transport-play:visible');
  const frames=page.getByRole('option',{name:'帧',exact:true});
  const unitFocused=()=>timeUnit.evaluate(node=>node===document.activeElement&&node.getAttribute('aria-expanded')==='false');

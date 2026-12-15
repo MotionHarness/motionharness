@@ -1,12 +1,26 @@
 import type { CompositionEditHistoryEntry } from "@motionharness/core/composition-history";
 import { InspectorSection } from "../common/InspectorSection.js";
 import { useStudioI18n } from "../../lib/i18n.js";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Redo2, Undo2 } from "lucide-react";
 import { Button } from "@motionharness/ui/button";
+import { CornerFrame } from "@motionharness/ui/decoration";
 import { lazyFeature } from '../../studio/lazy-feature.js';
 import { HistoryTimeline } from './HistoryTimeline.js';
+import { ProjectNamePanel } from './ProjectNamePanel.js';
 import { EmptyPoster } from '../common/Constructs.js';
+
+export function ProjectHistoryCard({nameKey,title,locked,savePhase,saveLabel,rename,children}:{
+ nameKey?:string;title:string;locked:boolean;savePhase:string;saveLabel:string;
+ rename(title:string):Promise<void>;children?:ReactNode;
+}) {
+ const {text}=useStudioI18n();
+ return <CornerFrame asChild tone="neutral" surface><section className="studio-project-file-card" aria-label={text('当前工程')}>
+  <ProjectNamePanel compact key={nameKey} title={title} locked={locked} rename={rename}
+   status={<span className="studio-project-save-status" role="status" data-save-phase={savePhase}><i aria-hidden="true"/>{text(saveLabel)}</span>}/>
+  {children}
+ </section></CornerFrame>;
+}
 
 const CreateCheckpoint = lazyFeature(async () => (await import('./CheckpointControls.js')).CreateCheckpoint);
 const RestoreCheckpoint = lazyFeature(async () => (await import('./CheckpointControls.js')).RestoreCheckpoint);

@@ -11,7 +11,14 @@ the Standard original. Read
 for the requested editing contracts and adapt the scene entry, preserving picture, timing and sound.
 Changing projectType alone is insufficient.
 Declare instances and parameters only for the agreed edits. Keep remaining
-visuals in reusable source code. Include parent groups only where layout, shared
+visuals in reusable source code.
+
+Preserve existing scene parameters. Check `mh inspect --view parameters` in
+Standard. Keep shared inputs on the Pro root and move object-specific fields to
+their owners. Keep each source default, then transfer saved edits via Pro commands,
+including values pinned equal to defaults. Reuse plain table rows for `initialRows`,
+set the identity column, import saved data separately and draw from `row.values`.
+Compare the converted picture and check edits and resets before handoff. Include parent groups only where layout, shared
 timing, clipping or effects need them.
 
 Preserve the original drawing structure where possible. Editable objects can

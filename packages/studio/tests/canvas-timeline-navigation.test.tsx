@@ -1,37 +1,11 @@
-// @vitest-environment jsdom
 import { createRef } from 'react';
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { defineComponent, defineComposition, discoverComposition, field, type InstanceReference } from '@motionharness/sdk';
-import { createCompositionDocument } from '@motionharness/core/composition';
 import { Studio, type StudioHandle } from '../src/studio/CompositionStudio.js';
-import { createProjectSession, type ProjectSession, type ProjectState } from '../src/studio/project-session.js';
-import { createOperationTransport } from '../src/studio/transport.js';
-import { directRuntime } from './fixtures/work-runtime.js';
+import { createEmbeddedProjectFixture, installTimelineLayoutMocks } from './helpers/composition.js';
 
-const projects: ProjectSession[] = [];
-beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: Promise.resolve(), load: async () => [], check: () => true, add() {}, delete() {} } });
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-    return this.classList.contains('studio-timeline-scroll') ? 180 : 800;
-  });
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(10000);
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const top = this.classList.contains('studio-timeline-rows') ? 32 - (this.closest('.studio-timeline-scroll')?.scrollTop ?? 0) : 0;
-    return { x: 0, y: top, left: 0, top, right: 1200, bottom: top + 800, width: 1200, height: 800, toJSON: () => ({}) };
-  });
-  const computedStyle = window.getComputedStyle;
-  vi.spyOn(window, 'getComputedStyle').mockImplementation(element => {
-    const style = computedStyle(element);
-    if (element.classList.contains('studio-timeline-scroll')) Object.defineProperty(style, 'overflowY', { value: 'auto' });
-    return style;
-  });
-});
-afterEach(() => { cleanup(); projects.splice(0).forEach(project => project.dispose()); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView; });
+beforeEach(() => { installTimelineLayoutMocks(); });
 
 function fixture(standard: boolean, animated = false) {
   const Box = defineComponent({ id: 'box', parameters: animated ? {
@@ -42,14 +16,8 @@ function fixture(standard: boolean, animated = false) {
     boxes: field.componentList({ label: 'Boxes', component: Box, initialItems: Array.from({ length: 80 }, () => ({})) }),
   }, component: () => null, ...(standard ? { controls: { quick: { label: 'Quick', placement: 'standard' as const, parameters: [], component: () => <p>Quick controls</p> } } } : {}) });
   const composition = defineComposition({ id: 'canvas-navigation', component: Root, width: 1200, height: 800, duration: 30, fps: 30 });
-  const schema = discoverComposition(composition), document = createCompositionDocument(schema);
-  const state: ProjectState = { document, schema, buildId: 'test', generation: '1', styles: [], assets: [], sourceAssets: [], sourceCurrent: true, history: { revision: 0, cursor: null, entries: [] } };
-  const project = createProjectSession({ id: 'canvas-navigation', pollInterval: 60000,
-    transport: createOperationTransport(async <T,>(path: string) => (path.startsWith('state') ? state : path === 'studio/report' ? { command: null } : {}) as T),
-    content: { loadBuild: async () => ({ runtime: directRuntime(composition), activate() {}, dispose() {} }), assetUrl: () => '', downloadProject: async () => new Blob(), exportArtifactUrl: () => '' },
-  });
-  projects.push(project);
-  return { project, document, ids: (document.instances[document.rootInstanceId].values.boxes as InstanceReference[]).map(ref => ref.$instance) };
+  const built = createEmbeddedProjectFixture({ id: 'canvas-navigation', buildId: 'test', pollInterval: 60000, composition, schema: discoverComposition(composition) });
+  return { project: built.project, document: built.document, ids: (built.document.instances[built.document.rootInstanceId].values.boxes as InstanceReference[]).map(ref => ref.$instance) };
 }
 
 it('keeps one timeline viewport and layer list when switching between tracks and curves', async () => {
@@ -104,8 +72,7 @@ it('keeps one timeline viewport and layer list when switching between tracks and
 }, 15000);
 
 it('reveals inspector settings on keyframe clicks, repeated clicks and property headings without moving focus or the timeline', async () => {
-  vi.stubGlobal('PointerEvent', class extends MouseEvent { pointerId = 1; });
-  const f = fixture(false, true), ref = createRef<StudioHandle>(), before = JSON.stringify(f.document);
+    const f = fixture(false, true), ref = createRef<StudioHandle>(), before = JSON.stringify(f.document);
   const view = render(<Studio ref={ref} project={f.project} locale="en" />), ui = within(view.container);
   await waitFor(() => expect(ref.current).not.toBeNull());
   act(() => ref.current!.dispatch({ type: 'playback', operation: { type: 'seek', time: 15 } }));

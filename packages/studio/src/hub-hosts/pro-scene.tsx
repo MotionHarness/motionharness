@@ -3,14 +3,11 @@ import {createCompositionAudio, hasCompositionAudio} from '@motionharness/core/c
 import {createCompositionResources} from '@motionharness/core/composition-resources';
 import type {Composition, CompositionSchema} from '@motionharness/sdk';
 import type {TemplateTarget} from '@motionharness/core/template-preview';
-import {canonical, connectParent, envelope, frameContext, frameIdentity, matchesIdentity, readTarget} from './wire.js';
+import {connectParent, createPageDisposer, envelope, frameIdentity, loadProManifest, manifestAssetUrl, matchesIdentity, readTarget, targetStatus} from './wire.js';
 import {createTemplateAudio} from './audio.js';
 
 export async function mountCompositionHost(options: {composition: Composition; schema: CompositionSchema; buildId: string}) {
-  const identity = frameIdentity(options.buildId), manifest = await frameContext();
-  if (manifest.projectType !== 'pro' || canonical(manifest.schema) !== canonical(options.schema)) {
-    throw new Error('Component declarations changed between build and preview');
-  }
+  const identity = frameIdentity(options.buildId), manifest = await loadProManifest(options.schema);
   const {port, locale} = await connectParent(identity);
   let target: TemplateTarget | undefined;
   const renderer: CompositionFrameRenderer = mountCompositionFrame({
@@ -18,25 +15,10 @@ export async function mountCompositionHost(options: {composition: Composition; s
     root: document.getElementById('root')!,
     ready(receipt) {
       if (!target || receipt.requestId !== target.requestId || receipt.time !== target.time || receipt.revision !== target.revision || receipt.buildId !== identity.buildId) return;
-      port.postMessage(envelope(identity, {
-        type: 'presented',
-        epoch: target.epoch,
-        requestId: receipt.requestId,
-        time: receipt.time,
-        revision: receipt.revision,
-      }));
+      port.postMessage(envelope(identity, targetStatus('presented', target)));
     },
     failed(message) {
-      if (target) {
-        port.postMessage(envelope(identity, {
-          type: 'error',
-          epoch: target.epoch,
-          requestId: target.requestId,
-          time: target.time,
-          revision: target.revision,
-          message,
-        }));
-      }
+      if (target) port.postMessage(envelope(identity, targetStatus('error', target, message)));
     },
   });
   const source = {
@@ -44,11 +26,7 @@ export async function mountCompositionHost(options: {composition: Composition; s
     styles: manifest.styles,
     imports: {},
     assets: manifest.assets.map(item => item.reference),
-    assetUrl: (reference: {readonly $asset: string}) => {
-      const item = manifest.assets.find(entry => entry.reference.$asset === reference.$asset);
-      if (!item) throw new Error('The document references an undeclared original');
-      return new URL(item.file, location.href).href;
-    },
+    assetUrl: manifestAssetUrl(manifest),
   };
   const audioResources = createCompositionResources(source.assetUrl);
   const audio = createTemplateAudio({
@@ -60,15 +38,12 @@ export async function mountCompositionHost(options: {composition: Composition; s
       return createCompositionAudio(current.document, options.schema, audioResources, {composition: options.composition});
     },
   });
-  let disposed = false;
-  const dispose = async () => {
-    if (disposed) return;
-    disposed = true;
+  const {dispose, isDisposed} = createPageDisposer(async () => {
     port.close();
     await audio.dispose();
     audioResources.dispose();
     await renderer.dispose();
-  };
+  });
   port.onmessage = async event => {
     if (!matchesIdentity(event.data, identity)) return;
     if (event.data.type === 'target') {
@@ -77,7 +52,7 @@ export async function mountCompositionHost(options: {composition: Composition; s
       audio.update(target);
       try {
         await audio.prepare(target);
-        if (disposed) return;
+        if (isDisposed()) return;
         renderer.update({
           document: target.document,
           schema: options.schema,
@@ -91,14 +66,7 @@ export async function mountCompositionHost(options: {composition: Composition; s
           source,
         });
       } catch (error) {
-        port.postMessage(envelope(identity, {
-          type: 'error',
-          epoch: target.epoch,
-          requestId: target.requestId,
-          time: target.time,
-          revision: target.revision,
-          message: String(error),
-        }));
+        port.postMessage(envelope(identity, targetStatus('error', target, String(error))));
       }
     } else if (event.data.type === 'playback' && event.data.playing === false) {
       audio.pause();
@@ -106,7 +74,4 @@ export async function mountCompositionHost(options: {composition: Composition; s
       void dispose();
     }
   };
-  addEventListener('pagehide', () => {
-    void dispose();
-  }, {once: true});
 }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { crc32, deflateRaw, gunzip, gzip, inflateRaw } from 'node:zlib';
+import { sha256 as sha256Hex, sha512Integrity } from './dependencies.mjs';
 import { releasePlatforms } from './platform.mjs';
 
 const gzipAsync = promisify(gzip);
@@ -14,7 +14,6 @@ export const checksumsAssetName = 'SHA256SUMS.txt';
 const maxUncompressedArchiveBytes = 512 * 1024 * 1024;
 const dosEpochTime = 0x0000;
 const dosEpochDate = 0x0021;
-const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function githubReleaseStandaloneFilename(platform, version) {
   const spec = releasePlatforms[platform];
@@ -124,7 +123,7 @@ export async function inspectTarGzArchive(path) {
     offset += 512 + Math.ceil(size / 512) * 512;
   }
   assert(ended, 'Incomplete tar archive');
-  return { entries, directories, sha256: sha256Hex(bytes), bytes: bytes.length };
+  return { entries, directories, sha256: sha256Hex(bytes), integrity: sha512Integrity(bytes), bytes: bytes.length };
 }
 
 export async function writeZipEntries(entries, output, { level = 6 } = {}) {
@@ -281,7 +280,7 @@ export async function inspectZipArchive(path) {
   }
   assert.equal(cursor, eocdOffset, 'Unexpected trailing bytes in ZIP central directory');
   assert.equal(expectedLocalOffset, centralOffset, 'Unexpected gap before ZIP central directory');
-  return { entries, directories, sha256: sha256Hex(bytes), bytes: bytes.length };
+  return { entries, directories, sha256: sha256Hex(bytes), integrity: sha512Integrity(bytes), bytes: bytes.length };
 }
 
 export function parseChecksumsFile(text) {

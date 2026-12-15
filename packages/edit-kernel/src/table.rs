@@ -62,7 +62,7 @@ pub fn parse(text: &str, delimiter: char) -> Result<Vec<Vec<String>>> {
     }
     Ok(rows)
 }
-fn identity(value: &Value) -> Result<String> {
+pub(crate) fn identity_key(value: &Value) -> Result<String> {
     if let Some(text) = value.as_str() {
         Ok(format!("string:{text}"))
     } else {
@@ -70,35 +70,12 @@ fn identity(value: &Value) -> Result<String> {
         Ok(format!("number:{}", if value == 0.0 { 0.0 } else { value }))
     }
 }
-pub fn import(document: &mut Value, schema: &Value, request: &Value) -> Result<()> {
-    let id = string(&request["instanceId"])?;
-    let name = string(&request["parameter"])?;
-    let field = commands::field(document, schema, id, name)?.clone();
-    if !matches!(field["kind"].as_str(), Some("table" | "component-list")) {
-        bail!("Table import requires a table or component-list parameter");
-    }
-    let columns = if field["kind"] == "table" {
-        object(&field["columns"])?
-    } else {
-        object(&schema["components"][string(&field["componentId"])?]["parameters"])?
-    };
-    let identity_name = if field["kind"] == "table" {
-        string(&field["identity"])?
-    } else {
-        string(&request["identity"])?
-    };
-    let identity_field = columns
-        .get(identity_name)
-        .context("A stable text/number identity column is required")?;
-    if !matches!(identity_field["kind"].as_str(), Some("text" | "number"))
-        || identity_field["animatable"] == true
-        || field["kind"] == "table"
-            && request
-                .get("identity")
-                .is_some_and(|value| value != identity_name)
-    {
-        bail!("A stable text/number identity column is required");
-    }
+fn parse_rows(
+    field: &Value,
+    columns: &Map<String, Value>,
+    identity_name: &str,
+    request: &Value,
+) -> Result<Vec<(String, Map<String, Value>)>> {
     if request.get("rows").is_some() == request.get("text").is_some() {
         bail!("Provide exactly one of rows or text");
     }
@@ -224,7 +201,7 @@ pub fn import(document: &mut Value, schema: &Value, request: &Value) -> Result<(
             if value.as_str().is_some_and(|value| value.trim().is_empty()) {
                 bail!("Missing row identity");
             }
-            let key = identity(value)?;
+            let key = identity_key(value)?;
             if !identities.insert(key.clone()) {
                 bail!("Duplicate row identity");
             }
@@ -238,6 +215,79 @@ pub fn import(document: &mut Value, schema: &Value, request: &Value) -> Result<(
     {
         bail!("Imported row count violates collection bounds");
     }
+    Ok(rows)
+}
+pub(crate) fn import_standard(
+    document: &mut Value,
+    field: &Value,
+    name: &str,
+    request: &Value,
+) -> Result<()> {
+    if field["kind"] != "table" {
+        bail!("Table import requires a table parameter");
+    }
+    let columns = object(&field["columns"])?;
+    let identity_name = string(&field["identity"])?;
+    if request
+        .get("identity")
+        .is_some_and(|value| value != identity_name)
+    {
+        bail!("A stable text/number identity column is required");
+    }
+    let rows = parse_rows(field, columns, identity_name, request)?;
+    let original = document["values"][name]
+        .as_array()
+        .context("Invalid table value")?;
+    let previous = original
+        .iter()
+        .map(|row| Ok((identity_key(&row[identity_name])?, row)))
+        .collect::<Result<HashMap<_, _>>>()?;
+    let mut result = Vec::with_capacity(rows.len());
+    for (key, values) in rows {
+        let mut merged = if let Some(old) = previous.get(&key) {
+            object(old)?.clone()
+        } else {
+            columns
+                .iter()
+                .map(|(col_name, col_field)| (col_name.clone(), col_field["default"].clone()))
+                .collect()
+        };
+        merged.extend(values);
+        result.push(Value::Object(merged));
+    }
+    document["values"][name] = Value::Array(result);
+    Ok(())
+}
+pub fn import(document: &mut Value, schema: &Value, request: &Value) -> Result<()> {
+    let id = string(&request["instanceId"])?;
+    let name = string(&request["parameter"])?;
+    let field = commands::field(document, schema, id, name)?.clone();
+    if !matches!(field["kind"].as_str(), Some("table" | "component-list")) {
+        bail!("Table import requires a table or component-list parameter");
+    }
+    let columns = if field["kind"] == "table" {
+        object(&field["columns"])?
+    } else {
+        object(&schema["components"][string(&field["componentId"])?]["parameters"])?
+    };
+    let identity_name = if field["kind"] == "table" {
+        string(&field["identity"])?
+    } else {
+        string(&request["identity"])?
+    };
+    let identity_field = columns
+        .get(identity_name)
+        .context("A stable text/number identity column is required")?;
+    if !matches!(identity_field["kind"].as_str(), Some("text" | "number"))
+        || identity_field["animatable"] == true
+        || field["kind"] == "table"
+            && request
+                .get("identity")
+                .is_some_and(|value| value != identity_name)
+    {
+        bail!("A stable text/number identity column is required");
+    }
+    let rows = parse_rows(&field, columns, identity_name, request)?;
     if field["kind"] == "component-list" {
         document::initialize_names(document, schema)?;
     }
@@ -262,7 +312,7 @@ pub fn import(document: &mut Value, schema: &Value, request: &Value) -> Result<(
     if field["kind"] == "table" {
         let previous = original
             .iter()
-            .map(|row| Ok((identity(&row["values"][identity_name])?, row)))
+            .map(|row| Ok((identity_key(&row["values"][identity_name])?, row)))
             .collect::<Result<HashMap<_, _>>>()?;
         for (key, values) in rows {
             let old = previous.get(&key);
@@ -284,7 +334,7 @@ pub fn import(document: &mut Value, schema: &Value, request: &Value) -> Result<(
         for reference in &original {
             let child = string(&reference["$instance"])?;
             let cell = &document["instances"][child]["values"][identity_name];
-            let key = identity(cell)?;
+            let key = identity_key(cell)?;
             if cell.as_str().is_some_and(|text| text.trim().is_empty())
                 || previous.insert(key, child.to_owned()).is_some()
             {
@@ -304,23 +354,14 @@ pub fn import(document: &mut Value, schema: &Value, request: &Value) -> Result<(
                 }
                 child.clone()
             } else {
-                let mut child_schema = schema.clone();
-                child_schema["rootComponentId"] = field["componentId"].clone();
-                child_schema["settings"] = document["settings"].clone();
-                let mut created = document::create(&child_schema, &json!({}))?;
-                let child = string(&created["rootInstanceId"])?.to_owned();
-                created["instances"][&child]["timing"] =
-                    field.get("timing").cloned().unwrap_or(json!({"start":0}));
-                let child_name =
-                    document::available_name(string(&field["label"])?, &sibling_names, true);
-                sibling_names.push(child_name.clone());
-                created["instances"][&child]["name"] = json!(child_name);
-                for (id, instance) in object(&created["instances"])? {
-                    if document["instances"].get(id).is_some() {
-                        bail!("Instance identity collision");
-                    }
-                    document["instances"][id] = instance.clone();
-                }
+                let (child, child_name) = commands::instantiate_list_item(
+                    document,
+                    schema,
+                    &field,
+                    &json!({}),
+                    &sibling_names,
+                )?;
+                sibling_names.push(child_name);
                 child
             };
             for (name, value) in &values {
@@ -330,26 +371,23 @@ pub fn import(document: &mut Value, schema: &Value, request: &Value) -> Result<(
                     bail!("Import cannot overwrite computed output: {name}");
                 }
             }
+            for col_name in values.keys() {
+                document::unfollow_default(&mut document["instances"][&child], col_name);
+            }
             document["instances"][&child]["values"]
                 .as_object_mut()
                 .unwrap()
                 .extend(values);
             result.push(json!({"$instance":child}));
         }
-        let mut removed = original
+        let removed = original
             .iter()
             .filter_map(|reference| {
                 let id = reference["$instance"].as_str().unwrap();
                 (!retained.contains(id)).then(|| id.to_owned())
             })
             .collect::<Vec<_>>();
-        while let Some(id) = removed.pop() {
-            removed.extend(commands::children(document, schema, &id)?);
-            document["instances"]
-                .as_object_mut()
-                .unwrap()
-                .shift_remove(&id);
-        }
+        commands::remove_subtrees(document, schema, removed)?;
     }
     document["instances"][id]["values"][name] = json!(result);
     Ok(())

@@ -23,7 +23,7 @@ export class ResolveAdapter {
     const release = await lockfile.lock(join(directory, 'context'), { realpath: false, stale: 15000, update: 3000, retries: { retries: 600, minTimeout: 50, maxTimeout: 100 } });
     let result;
     const timeoutMs = (operation === 'duplicate_instance' && params.recover !== 'check' || operation === 'legacy_convert') ? 15 * 60_000
-      : ['discover', 'selection', 'render_status', 'cancel_render', 'finish_render', 'find_render'].includes(operation) ? 30000 : 120000;
+      : ['discover', 'selection'].includes(operation) ? 30000 : 120000;
     try { result = await run(this.python, [this.script], { input: { operation, params }, timeoutMs }); }
     finally { await release(); }
     const response = parseJson(result.stdout) as { ok: boolean; result?: T; error?: { code: string; message: string; details?: Record<string, unknown> } };
@@ -45,7 +45,6 @@ export class ResolveAdapter {
   }
   capabilities() { return this.call('discover'); }
   selection() { return this.call<ResolveSelection>('selection'); }
-  inspector(params: Record<string, unknown>) { return this.call('inspector', params); }
   media(scope: Scope, mediaPoolItemId: string) { return this.call<ResolveMedia>('media_identity', { scope: scoped(scope), mediaPoolItemId }); }
   mediaUsages(scope: Scope, mediaPoolItemId: string) { return this.call<ResolveMedia>('media', { scope: scoped(scope), mediaPoolItemId }); }
   findImport(scope: Scope, filePath: string) { return this.call<ResolveMedia | null>('find_import', { scope: scoped(scope), filePath }); }
@@ -57,15 +56,5 @@ export class ResolveAdapter {
     return this.call<ResolveMedia>('replace', { scope: scoped(scope), mediaPoolItemId, filePath, expectedFingerprint, metadata, offlineRepair, publication });
   }
   insert(params: Record<string, unknown>) { return this.call<{ media: ResolveMedia; item: TimelineItem }>('insert', params); }
-  preview(scope: Scope, timelineId: string, frame: number, expectedFingerprint: string, outputPath: string) {
-    return this.call<{ origin: 'resolve-composite'; timelineId: string; frame: number; timecode: string; fingerprint: string; uiRestored: boolean; mediaPolicy?: string }>('preview', { scope: scoped(scope), timelineId, frame, expectedFingerprint, outputPath, mediaPolicy: 'originals' });
-  }
-  createRender(params: Record<string, unknown>) { return this.call<{ jobId: string; job: Record<string, unknown>; jobFingerprint: string }>('create_render', params); }
-  startRender(scope: Scope, timelineId: string, jobId: string, expectedFingerprint: string, expectedJobFingerprint?: string) { return this.call('start_render', { scope: scoped(scope), timelineId, jobId, expectedFingerprint, expectedJobFingerprint }); }
-  renderStatus(scope: Scope, jobId: string, expectedJobFingerprint?: string) { return this.call('render_status', { scope: scoped(scope), jobId, expectedJobFingerprint }); }
-  cancelRender(scope: Scope, jobId: string, expectedJobFingerprint?: string) { return this.call('cancel_render', { scope: scoped(scope), jobId, expectedJobFingerprint }); }
-  finishRender(scope: Scope, jobId: string, playbackPolicy: Record<string, unknown>) { return this.call('finish_render', { scope: scoped(scope), jobId, playbackPolicy }); }
-  exportReferences(params: Record<string, unknown>) { return this.call<{ frames: { frame: number; index: number; filePath: string }[] }>('export_references', params); }
-  findRender(scope: Scope, filePath: string, expected?: Record<string, unknown>) { return this.call<{ jobId: string; status: Record<string, unknown>; jobFingerprint: string } | null>('find_render', { scope: scoped(scope), filePath, expected }); }
   findBinding(scope: Scope, bindingId: string) { return this.call<ResolveMedia | null>('find_binding', { scope: scoped(scope), bindingId }); }
 }

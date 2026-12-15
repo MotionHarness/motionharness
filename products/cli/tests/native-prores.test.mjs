@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFile, writeFile, access } from 'node:fs/promises';
+import { writeFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { PNG } from 'pngjs';
-import { nativeFixture, execute } from './native-harness.mjs';
+import { nativeFixture, execute, readPng, readPngPixel } from './native-harness.mjs';
+import { testTone } from './synthetic-media.mjs';
 
 const ffmpeg=process.env.MH_FFMPEG || 'ffmpeg', ffprobe=process.env.MH_FFPROBE || 'ffprobe';
 const ffmpegVersion=spawnSync(ffmpeg,['-version'],{encoding:'utf8'});
@@ -18,14 +18,9 @@ const Scene=defineComponent({id:'scene',parameters:{},component(){return <div st
  <div style={{position:'absolute',left:8,top:32,width:16,height:8,background:'#808080'}}/>
  </div>;}});
 export default defineComposition({id:'alpha',component:Scene,width:64,height:48,fps:30,duration:2});`;
-function wav(){
- const rate=48000,buffer=Buffer.alloc(44+rate*2);buffer.write('RIFF');buffer.writeUInt32LE(buffer.length-8,4);buffer.write('WAVEfmt ',8);buffer.writeUInt32LE(16,16);buffer.writeUInt16LE(1,20);buffer.writeUInt16LE(1,22);buffer.writeUInt32LE(rate,24);buffer.writeUInt32LE(rate*2,28);buffer.writeUInt16LE(2,32);buffer.writeUInt16LE(16,34);buffer.write('data',36);buffer.writeUInt32LE(rate*2,40);
- for(let i=0;i<rate;i++)buffer.writeInt16LE(Math.round(Math.sin(i*440*2*Math.PI/rate)*6000),44+i*2);return buffer;
-}
-const pixel=(image,x,y)=>[...image.data.subarray((y*image.width+x)*4,(y*image.width+x)*4+4)];
 
 test('native ProRes preserves alpha, sample timing and audio, and cancellation releases ownership', {timeout:240000,skip:available?false:'Requires FFmpeg 7+ and ffprobe (MH_FFMPEG / MH_FFPROBE)'}, async t=>{
- const f=await nativeFixture(t,'prores'),project=await f.project('project',source,{'tone.wav':wav()});
+ const f=await nativeFixture(t,'prores'),project=await f.project('project',source,{'tone.wav':testTone({seconds:1,amplitude:6000})});
  const run=(...args)=>f.run(...args,'--project',project.directory);
  let appleProbe=process.platform==='darwin'?process.env.MH_TEST_PRORES_APPLE_PROBE:undefined;
  if(!appleProbe&&process.platform==='darwin'&&spawnSync('xcrun',['--find','swiftc'],{stdio:'ignore'}).status===0){
@@ -35,17 +30,17 @@ test('native ProRes preserves alpha, sample timing and audio, and cancellation r
  const capabilities=await(await fetch(project.url+project.api+'/exports/capabilities')).json();assert.equal(capabilities.proRes,true,JSON.stringify(capabilities));
  const capture=join(f.root,'transparent.png');
  await run('render',capture,'--json','{"alpha":"straight"}');
- const original=PNG.sync.read(await readFile(capture));
- assert.equal(pixel(original,0,0)[3],0,'unpainted canvas must stay transparent');
- assert.deepEqual(pixel(original,12,12),[255,0,0,128]);
- assert.deepEqual(pixel(original,40,12),[0,0,0,255],'authored opaque black is not removed');
+ const original=await readPng(capture);
+ assert.equal(original.pixel(0,0)[3],0,'unpainted canvas must stay transparent');
+ assert.deepEqual(original.pixel(12,12),[255,0,0,128]);
+ assert.deepEqual(original.pixel(40,12),[0,0,0,255],'authored opaque black is not removed');
  const silent=join(f.root,'silent.mov');
  await run('render',silent,'--json','{"duration":0.1}');
  const silentInfo=JSON.parse(await execute(ffprobe,['-v','error','-show_streams','-of','json',silent],f.env,f.root));
  assert.equal(silentInfo.streams.length,1);assert.equal(silentInfo.streams[0].codec_name,'prores');
  const opaque=join(f.root,'opaque.mov');await run('render',opaque,'--json','{"duration":0.1,"alpha":"none"}');
  const opaqueFrame=join(f.root,'opaque.png');await execute(ffmpeg,['-v','error','-i',opaque,'-frames:v','1','-pix_fmt','rgba',opaqueFrame],f.env,f.root);
- assert.equal(pixel(PNG.sync.read(await readFile(opaqueFrame)),0,0)[3],255);
+ assert.equal((await readPngPixel(opaqueFrame,0,0))[3],255);
  const reference=(await run('asset','import',join(project.directory,'tone.wav'))).reference;
  const root=(await run('inspect','--view','full')).document.rootInstanceId;
  await run('audio','edit','--json',JSON.stringify({operation:'add',ownerId:root,asset:reference.$asset,duration:1}));
@@ -61,11 +56,11 @@ test('native ProRes preserves alpha, sample timing and audio, and cancellation r
   assert.equal(audio.codec_name,'pcm_s24le');assert.equal(audio.sample_rate,'48000');assert(Math.abs(Number(audio.duration)-.1001)<1/48000);
   const decoded=join(f.root,label+'.png');
   await execute(ffmpeg,['-v','error','-i',path,'-frames:v','1','-pix_fmt','rgba',decoded],f.env,f.root);
-  const image=PNG.sync.read(await readFile(decoded));
-  assert.equal(pixel(image,0,0)[3],0);
-  assert(Math.abs(pixel(image,12,12)[3]-128)<=1,`half alpha: ${pixel(image,12,12)}`);
-  assert.deepEqual(pixel(image,40,12),[0,0,0,255]);
-  assert(Math.abs(pixel(image,12,36)[0]-115)<=3,`sRGB gray converts to Rec.709: ${pixel(image,12,36)}`);
+  const image=await readPng(decoded);
+  assert.equal(image.pixel(0,0)[3],0);
+  assert(Math.abs(image.pixel(12,12)[3]-128)<=1,`half alpha: ${image.pixel(12,12)}`);
+  assert.deepEqual(image.pixel(40,12),[0,0,0,255]);
+  assert(Math.abs(image.pixel(12,36)[0]-115)<=3,`sRGB gray converts to Rec.709: ${image.pixel(12,36)}`);
   if(appleProbe){
    const native=JSON.parse(await execute(appleProbe,[path],f.env,f.root));
    assert.equal(native.minAlpha,0,JSON.stringify(native));assert.equal(native.maxAlpha,255,JSON.stringify(native));
@@ -96,13 +91,13 @@ test('native ProRes keeps its admitted source snapshot while the live source cha
  const state=await run('render','status');assert.equal(state.locked,false);assert.equal(state.phase,'completed');
  const last=join(f.root,'snapshot-last.png');
  await execute(ffmpeg,['-v','error','-sseof','-0.1','-i',output,'-frames:v','1','-vf','scale=64:48','-pix_fmt','rgba',last],f.env,f.root);
- const red=pixel(PNG.sync.read(await readFile(last)),12,12);
+ const red=await readPngPixel(last,12,12);
  assert(red[0]>220&&red[2]<20,'the last exported frame must retain the admitted red source');
  await f.until(async()=>{const current=await run('inspect','--view','full');return current.sourceCurrent&&!current.preparing;},'edited source is ready');
  const next=join(f.root,'updated.mov'),nextFrame=join(f.root,'updated.png');
  await run('render',next,'--json','{"duration":0.1}');
  await execute(ffmpeg,['-v','error','-i',next,'-frames:v','1','-pix_fmt','rgba',nextFrame],f.env,f.root);
- const blue=pixel(PNG.sync.read(await readFile(nextFrame)),12,12);
+ const blue=await readPngPixel(nextFrame,12,12);
  assert(blue[2]>220&&blue[0]<20,'the next export must use the updated blue source');
  await run('project','rename','Editable after snapshot export');
 });

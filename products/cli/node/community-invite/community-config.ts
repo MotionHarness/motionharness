@@ -34,7 +34,7 @@ function validateQr(value:unknown,field:string):CommunityQr|{error:string}{
  if(qr.expiresAt!==null&&!isCommunityTimestamp(qr.expiresAt))return{error:`${field}.expiresAt must be an RFC 3339 timestamp with timezone or null`};
  return{imagePath:qr.imagePath,expiresAt:qr.expiresAt};
 }
-export function isDiscordInviteUrl(value:unknown):value is string{
+function isDiscordInviteUrl(value:unknown):value is string{
  if(typeof value!=='string')return false;
  return /^https:\/\/(?:discord\.gg\/[A-Za-z0-9-]+|discord\.com\/invite\/[A-Za-z0-9-]+)$/.test(value);
 }

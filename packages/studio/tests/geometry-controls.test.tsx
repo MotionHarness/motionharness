@@ -1,15 +1,7 @@
-// @vitest-environment jsdom
 import type {ReactNode} from "react";
 import {StudioThemeProvider} from "../src/lib/theme.js";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render as renderBase,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render as renderBase, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import {
   geometryValue,
   geometryPointAtFraction,
@@ -17,7 +9,6 @@ import {
 } from "@motionharness/sdk/geometry";
 import { GeometryControls } from "../src/components/parameters/GeometryControls.js";
 const render=(ui:ReactNode)=>renderBase(<StudioThemeProvider>{ui}</StudioThemeProvider>);
-afterEach(cleanup);
 it("locked width input previews and commits the corresponding height without writing each keystroke", async () => {
   const value = geometryValue({ width: 200, height: 100, aspectLocked: true }),
     preview = vi.fn(),

@@ -12,6 +12,7 @@ const rustCoreSourcePaths = [
   'packages/scene-builder',
   'packages/studio/src/styles',
   'packages/ui/src/styles',
+  'packages/ui/src/lib/network-ball.js',
   'products/cli/release/software-update.mjs',
 ];
 

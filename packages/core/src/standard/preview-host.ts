@@ -2,6 +2,7 @@ import type { StandardConfig } from '@motionharness/project-format';
 import { createStandardViewport, type StandardState } from './viewport.js';
 import { previewProtocol } from './preview-protocol.js';
 import { servePreviewTargets } from './preview-server.js';
+import { isValidStandardValues, snapshotStandardValues } from './values.js';
 
 export function mountStandardPreview(options: { config: StandardConfig; buildId: string }) {
   const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)!.content;
@@ -20,15 +21,20 @@ export function mountStandardPreview(options: { config: StandardConfig; buildId:
       || typeof data.generation !== 'string' || !Number.isSafeInteger(data.revision)
       || !Array.isArray(data.styles) || !data.styles.every((path: unknown) => typeof path === 'string')
       || data.doubleBuffered!==undefined&&typeof data.doubleBuffered!=='boolean'
-      || data.drawingPixelRatio!==undefined&&(!Number.isFinite(data.drawingPixelRatio)||data.drawingPixelRatio<=0)) return;
+      || data.drawingPixelRatio!==undefined&&(!Number.isFinite(data.drawingPixelRatio)||data.drawingPixelRatio<=0)
+      || data.values!==undefined&&!isValidStandardValues(data.values)) return;
     const generation: string = data.generation;
+    const initialValues = data.values !== undefined ? snapshotStandardValues(data.values) : undefined;
     const state: StandardState = { projectType: 'standard', schema: options.config, buildId: options.buildId,
       generation, styles: data.styles, sourceCurrent: true,
-      document: { revision: data.revision, settings: options.config, audio: [] },
+      document: { revision: data.revision, settings: options.config, audio: [], ...(initialValues !== undefined ? { values: initialValues } : {}) },
     };
     const scene = viewport = createStandardViewport(document.getElementById('root')!, base, state, undefined, data.doubleBuffered===true, data.drawingPixelRatio);
     server = servePreviewTargets(event.ports[0], { buildId: options.buildId, generation, duration: options.config.duration,
-      prepareFrame: (time, current, nativeVideoPlaying) => scene.prepareFrame(time, current, nativeVideoPlaying),
+      ...(initialValues !== undefined ? { initialValues } : {}),
+      prepareFrame: (time, current, nativeVideoPlaying, values) => values !== undefined
+        ? scene.prepareFrame(time, current, nativeVideoPlaying, values)
+        : scene.prepareFrame(time, current, nativeVideoPlaying),
       stopNativeVideo: () => scene.stopNativeVideo?.(),
       dispose: () => { closed = true; window.removeEventListener('message', connect); void scene.dispose(); },
     });

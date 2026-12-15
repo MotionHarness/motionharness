@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { useState } from "react";
 import { setLocale } from "@motionharness/core/i18n";
 import { defineComponent, defineComposition, discoverComposition, field, type TableRow } from "@motionharness/sdk";
@@ -8,7 +7,6 @@ import { createCompositionDocument } from "@motionharness/core/composition";
 import { applyCompositionBatch } from "@motionharness/core/composition-commands";
 import { TableEditor, serializeTable } from "../src/components/parameters/TableEditor.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
-afterEach(()=>{cleanup();setLocale("zh-CN");});
 it("imports quoted data by stable identity and leaves the entire table unchanged on an invalid later row",async()=>{
  const Root=defineComponent({id:"root",parameters:{data:field.table({label:"数据",identity:"key",columns:{key:field.text({label:"标识",default:""}),value:field.number({label:"值",default:0,min:0})},initialRows:[{key:"a",value:1},{key:"b",value:2}]})},component:()=>null});
  const schema=discoverComposition(defineComposition({id:"table",component:Root,width:100,height:100,fps:30,duration:2}));

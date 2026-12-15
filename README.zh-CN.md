@@ -167,7 +167,7 @@ MotionHarness 拥有一体两面的架构设计：Standard 负责用最短上下
 
 | 工程类型 | 核心定位 | 技术栈与编辑方式 |
 | --- | --- | --- |
-| **Standard**（默认） | 覆盖 90% 的日常创作与创意探索，最小化上下文开销 | 任意前端技术栈（HTML/CSS/JS、SVG、Canvas、WebGL、Three.js、GSAP 等），仅遵循极简核心契约；在 Studio 预览、时空标注、版本对比与导出 |
+| **Standard**（默认） | 覆盖 90% 的日常创作与创意探索，最小化上下文开销 | 任意前端技术栈（HTML/CSS/JS、SVG、Canvas、WebGL、Three.js、GSAP 等），仅遵循极简核心契约；在 Studio 调整[可选参数和图表数据](products/cli/skills/mh-author/standard/parameters.md)、预览、标注、对比版本和导出 |
 | **Pro** | 解决最后 10% 的精细手调，以及商业项目模板复用 | 基于 React 与 `@motionharness/sdk` 按需开放编辑控件；在 Studio 手调图层、参数、音轨、关键帧和缓动曲线 |
 
 ### 为什么推荐「先 Standard，再按需进 Pro」？
@@ -320,7 +320,6 @@ macOS 和 Windows 发行包自带独立的 FFmpeg 和 ffprobe（**GPL-2.0-or-lat
 | `packages/builder` | TSX/Vite 构建与浏览器组件声明发现 |
 | `packages/project-format` | 可编辑工程包格式与完整性校验 |
 | `packages/bridge/davinci` | 可选 DaVinci Resolve 桥接组件 |
-| `packages/renderer` | 独立于原生 CLI 维护的浏览器渲染器，使用 Element Capture、Canvas 和 WebCodecs |
 
 SDK、CLI、平台安装包和 DaVinci 桥接组件采用统一版本号。版本标签触发跨平台构建和 npm 发布。 [架构与概念](docs/ARCHITECTURE.md) · [声音与共享时间](docs/architecture/audio-and-time.md) · [发布 CI](docs/release-ci.md)
 

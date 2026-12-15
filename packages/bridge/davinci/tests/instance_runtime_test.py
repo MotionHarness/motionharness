@@ -1,71 +1,31 @@
 """Native duplicate transaction failure/recovery contracts; no Resolve process."""
-import copy
-import hashlib
-import importlib.util
-import json
 import os
 from pathlib import Path
 import sys
-import tempfile
 import unittest
 import uuid
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).parent.parent / 'scripts'))
-SPEC = importlib.util.spec_from_file_location('instance_runtime', Path(__file__).parent.parent / 'scripts/instance_runtime.py')
-native = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(native)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fake_resolve import FakeFolder, FakeItem, FakeMedia, FakeTimeline, bridge_metadata as metadata, temp_root, write_otio
+import instance_runtime as native
+import resolve_rpc as rpc
+
+Failure, require, fingerprint = rpc.BridgeFailure, rpc.require, rpc.fingerprint
 
 
-def fingerprint(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+Media = lambda identifier, path, owner=None: FakeMedia(
+    identifier, path, metadata=owner, properties={'FPS': 30.0, 'Clip Name': 'render.mov'}, edl_name=True)
 
 
-class Failure(Exception):
-    def __init__(self, code, message, **details):
-        super().__init__(message)
-        self.code, self.details = code, details
-
-
-def require(value, code, message, **details):
-    if not value:
-        raise Failure(code, message, **details)
-
-
-def metadata(suffix):
-    return {'motionharness.bridge': json.dumps({'schemaVersion': 1, 'sourceId': 'source-' + suffix,
-                                               'bindingId': 'binding-' + suffix, 'artifactId': 'artifact-' + suffix})}
-
-
-class Media:
-    def __init__(self, identifier, path, owner=None):
-        self.identifier, self.path, self.metadata = identifier, str(path), owner or {}
-        self.properties = {'FPS': 30.0, 'Frames': '30', 'Resolution': '320x180', 'Audio Ch': '0',
-                           'Alpha mode': 'Straight', 'Input Color Space': 'Rec.709 (Scene)', 'Input Gamma': 'Rec.709',
-                           'Data Level': 'Auto', 'PAR': 'Square', 'Field Dominance': 'Auto', 'Proxy Media Path': '', 'Clip Name': 'render.mov'}
-
-    def GetUniqueId(self): return self.identifier
-    def GetClipProperty(self, key=None):
-        value = {**self.properties, 'File Path': self.path}
-        return value if key is None else value.get(key)
-    def SetClipProperty(self, key, value): self.properties[key] = value; return True
-    def SetName(self, name):
-        self.properties.update({'Clip Name': name, 'EDL Clip Name': name})
-        return True
-    def GetName(self): return self.properties['Clip Name']
-    def GetThirdPartyMetadata(self): return copy.deepcopy(self.metadata)
-    def SetThirdPartyMetadata(self, value): self.metadata.update(value); return True
-
-
-class Item:
+class Item(FakeItem):
     def __init__(self, project, media, identifier, start=0, speed=100):
-        self.project, self.media, self.identifier = project, media, identifier
-        self.start, self.duration, self.speed = start, 15, speed
-        self.source_start = 10 if speed == 0 else 0
-        self.takes, self.selected, self.name = [], 0, 'User edited title'
-        self.props, self.markers = {'Pan': 7, 'ZoomX': 1.1}, {'2': {'name': 'Keep marker'}}
-        self.linked, self.unsupported = [], []
+        super().__init__(media, identifier, name='User edited title', start=start, duration=15,
+                         source=10 if speed == 0 else 0, speed=speed,
+                         properties={'Pan': 7, 'ZoomX': 1.1}, fades={'FadeIn': 2.0, 'FadeOut': 3.0},
+                         markers={'2': {'name': 'Keep marker'}})
+        self.project, self.props, self.unsupported = project, self.properties, []
 
     def trigger(self, operation, before=False):
         fault = self.project.fault
@@ -79,37 +39,18 @@ class Item:
         if fault[1] in ('crash', 'crash-before'): raise SystemExit('simulated process loss')
         return True
 
-    def GetUniqueId(self): return self.identifier
-    def GetType(self): return 'video'
-    def GetName(self): return self.name
     def SetName(self, value): self.name = value; return self.trigger('name')
-    def GetMediaPoolItem(self): return self.media
-    def GetTakesCount(self): return len(self.takes)
-    def GetSelectedTakeIndex(self): return self.selected
-    def GetTakeByIndex(self, index): return self.takes[index - 1]
-    def GetStart(self, subframe=False): return self.start
-    def GetEnd(self, subframe=False): return self.start + self.duration
-    def GetDuration(self, subframe=False): return self.duration
-    def GetSpeed(self): return {'Percentage': self.speed}
     def SetSpeed(self, value):
         assert value['RippleTimeline'] is False
         self.trigger('speed', True)
         self.speed = value['Percentage']
         return self.trigger('speed')
-    def GetSourceStartFrame(self): return self.source_start + (self.duration - 1 if self.speed < 0 else 0)
+    def GetSourceStartFrame(self): return self.source + (self.duration - 1 if self.speed < 0 else 0)
     def GetSourceEndFrame(self):
-        if self.speed == 0: return self.source_start
-        return self.source_start if self.speed < 0 else min(29, self.source_start + int((self.duration - 1) * self.speed / 100))
-    def GetSourceStartTime(self): return self.source_start / 30
-    def GetSourceEndTime(self): return min(30, self.source_start + (1 if self.speed == 0 else self.duration * abs(self.speed) / 100)) / 30
-    def GetLeftOffset(self, subframe=False): return self.source_start
+        if self.speed == 0: return self.source
+        return self.source if self.speed < 0 else min(29, self.source + int((self.duration - 1) * self.speed / 100))
+    def GetSourceEndTime(self): return min(30, self.source + (1 if self.speed == 0 else self.duration * abs(self.speed) / 100)) / 30
     def GetRightOffset(self, subframe=False): return 30 - self.GetSourceEndTime() * 30
-    def GetProperties(self): return dict(self.props)
-    def GetFades(self): return {'FadeIn': 2.0, 'FadeOut': 3.0}
-    def GetMarkers(self): return copy.deepcopy(self.markers)
-    def GetClipEnabled(self): return True
-    def GetFusionCompCount(self): return 0
-    def GetLinkedItems(self): return self.linked
     def AddTake(self, media, start, end):
         self.trigger('add', True)
         assert self.speed == 100 and not self.takes
@@ -133,28 +74,20 @@ class Item:
         return self.trigger('finalize')
 
 
-class Project:
+class Project(FakeTimeline, FakeFolder):
     EXPORT_OTIO = 'otio'
 
     def __init__(self, root, speed):
         self.root = root
         self.original = Media('old-media', root / 'old.mov', metadata('old'))
-        self.media = [self.original]
-        self.items = [Item(self, self.original, 'target', speed=speed), Item(self, self.original, 'other', 30)]
-        self.fault = None
-        self.playhead = '00:00:01:12'
-        self.imports = 0
+        FakeFolder.__init__(self, [self.original])
+        self.media = self.clips
+        FakeTimeline.__init__(self, [Item(self, self.original, 'target', speed=speed), Item(self, self.original, 'other', 30)],
+                              start_frame=0)
+        self.fault, self.imports = None, 0
 
-    def GetUniqueId(self): return 'timeline'
-    def GetStartFrame(self): return 0
-    def GetTrackCount(self, kind): return 1 if kind == 'video' else 0
-    def GetItemListInTrack(self, kind, index): return self.items if kind == 'video' else []
     def GetCurrentTimeline(self): return self
-    def GetCurrentTimecode(self): return self.playhead
     def GetMediaPool(self): return self
-    def GetRootFolder(self): return self
-    def GetClipList(self): return self.media
-    def GetSubFolderList(self): return []
     def IsRenderingInProgress(self): return False
     def ImportMedia(self, paths):
         self.imports += 1
@@ -166,22 +99,15 @@ class Project:
         return [result]
     def Export(self, path, format):
         assert format == self.EXPORT_OTIO
-        Path(path).write_text(json.dumps(self.otio()))
-        return True
-    def otio(self):
-        children, cursor = [], 0
-        for item in self.items:
-            if item.start != cursor:
-                children.append({'OTIO_SCHEMA': 'Gap.1', 'source_range': {'duration': {'value': item.start - cursor, 'rate': 30}}})
-            children.append({'OTIO_SCHEMA': 'Clip.2', 'name': item.name, 'source_range': {'start_time': {'value': item.GetSourceStartFrame(), 'rate': 30},
-                             'duration': {'value': item.duration, 'rate': 30}}, 'effects': [{'speed': item.speed, 'properties': item.GetProperties()}],
-                             'markers': item.GetMarkers(), 'media_references': {'DEFAULT': {'target_url': item.media.path}}})
-            cursor = item.GetEnd()
-        return {'OTIO_SCHEMA': 'Timeline.1', 'tracks': {'children': [{'kind': 'Video', 'children': children}]}}
+        return write_otio(path, self.items, 0, lambda item: {
+            'OTIO_SCHEMA': 'Clip.2', 'name': item.name,
+            'source_range': {'start_time': {'value': item.GetSourceStartFrame(), 'rate': 30}, 'duration': {'value': item.duration, 'rate': 30}},
+            'effects': [{'speed': item.speed, 'properties': item.GetProperties()}],
+            'markers': item.GetMarkers(), 'media_references': {'DEFAULT': {'target_url': item.media.path}}})
 
 
 def item_snapshot(item):
-    return {'id': item.identifier, 'timelineId': 'timeline', 'track': 1, 'mediaPoolItemId': item.media.GetUniqueId(),
+    return {'id': item.identity, 'timelineId': 'timeline', 'track': 1, 'mediaPoolItemId': item.media.GetUniqueId(),
             'kind': 'video', 'startFrame': item.GetStart(), 'endFrame': item.GetEnd(), 'speed': item.GetSpeed(),
             'unsupported': item.unsupported + (['take-selector-or-multicam'] if item.takes else []), 'trackLocked': False,
             'properties': item.GetProperties(), 'fades': item.GetFades(), 'markers': item.GetMarkers(), 'gradeHash': 'stable-grade'}
@@ -206,18 +132,12 @@ def media_snapshot(project, scope, media, resolve):
 
 class TransactionTests(unittest.TestCase):
     def setUp(self):
-        scratch = Path(__file__).resolve().parents[4] / '.tmp/bridge-davinci/native/instance-tests'
-        scratch.mkdir(parents=True, exist_ok=True)
-        self.directory = tempfile.TemporaryDirectory(dir=scratch)
-        self.root = Path(self.directory.name)
+        self.root = temp_root(self, 'native/instance-tests')
         for name in ['old.mov', 'copy.mov']:
             (self.root / name).write_bytes(b'identical immutable rendered bytes')
-        self.environment = patch.dict(os.environ, {'MH_BRIDGE_SCRATCH': str(self.root)})
-        self.environment.start()
-
-    def tearDown(self):
-        self.environment.stop()
-        self.directory.cleanup()
+        env = patch.dict(os.environ, {'MH_BRIDGE_SCRATCH': str(self.root)})
+        env.start()
+        self.addCleanup(env.stop)
 
     def fixture(self, speed=100):
         project = Project(self.root, speed)
@@ -377,7 +297,7 @@ class TransactionTests(unittest.TestCase):
             self.call(fixture)
         self.assertEqual(caught.exception.code, 'APPLY_OUTCOME_UNKNOWN')
         self.assertFalse(caught.exception.details['rolledBack'])
-        self.assertEqual(fixture[0].items[0].media.identifier, 'old-media')
+        self.assertEqual(fixture[0].items[0].media.identity, 'old-media')
         self.assertEqual(fixture[0].media[-1].metadata, {})
 
     def test_foreign_import_and_changed_journal_identity_are_rejected(self):

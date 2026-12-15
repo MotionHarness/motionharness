@@ -3,6 +3,35 @@ import { useState, type ReactNode } from "react";
 import { Hand, ChevronRight } from "lucide-react";
 import { Button } from "@motionharness/ui/button";
 import { Fader } from "@motionharness/ui/fader";
+import { Annot } from "../common/Annot.js";
+import type { ViewportState } from "../../studio/viewport.js";
+
+export function CanvasGate({
+  viewport,
+  settings,
+  time,
+  annotated = false,
+}: {
+  viewport: ViewportState;
+  settings: { width: number; height: number; fps: number; duration: number };
+  time?: number;
+  annotated?: boolean;
+}) {
+  const { x, y, scale } = viewport;
+  const style = annotated
+    ? { left: x, top: y, width: settings.width * scale, height: settings.height * scale }
+    : { left: 0, top: 0, transform: `translate(${x}px, ${y}px)`, width: settings.width * scale, height: settings.height * scale };
+  return (
+    <div className="studio-canvas-gate" aria-hidden={annotated ? undefined : true} style={style}>
+      <i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" />
+      {annotated && time !== undefined && <>
+        <span className="studio-gate-annot" data-at="tl" aria-hidden="true"><Annot en="VIEWER" zh="监视器" /><b>{settings.width} × {settings.height}</b></span>
+        <span className="studio-gate-annot" data-at="tr" aria-hidden="true"><b>{settings.fps}</b><Annot en="FPS" zh="帧" /></span>
+        <span className="studio-gate-annot" data-at="bl" aria-hidden="true"><Annot en="FRAME" zh="帧号" /><b>{String(Math.round(time * settings.fps)).padStart(4, '0')} / {String(Math.round(settings.duration * settings.fps)).padStart(4, '0')}</b></span>
+      </>}
+    </div>
+  );
+}
 export function ViewportControls({
   scale,
   hand,

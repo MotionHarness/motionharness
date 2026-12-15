@@ -3,11 +3,11 @@ import {ArrowUpRight, Plus, RefreshCw, RotateCcw, Trash2, Upload, X} from 'lucid
 import {Button} from '@motionharness/ui/button';
 import {CornerFrame} from '@motionharness/ui/decoration';
 import {
-  Empty, ErrorNotice, errorCode, HubError, Loading, PageHeading, SubmissionStatus,
+  Empty, ErrorNotice, errorCode, HubError, Loading, SubmissionStatus,
   purposeLabel, shouldHandleClientNavigation, styleLabel, templateLink, TypeBadge, useCommunity, useOperation, useResource,
 } from '@motionharness/studio/template-community';
 import type {CreatorSubmission, StudioCommunityClient} from './studio-community-client.js';
-import type {Copy} from './studio-home-client.js';
+import {codedErrorMessage, type Copy} from './studio-home-client.js';
 
 const phases: Record<string, [string, string]> = {
   queued: ['排队中', 'Queued'],
@@ -26,14 +26,6 @@ const phases: Record<string, [string, string]> = {
   done: ['处理完成', 'Processing complete'],
 };
 
-const submissionErrors: Record<string, [string, string]> = {
-  preview_failed: ['预览校验失败，请检查素材与场景后提交新版本。', 'Preview validation failed. Check the assets and scene, then submit a new version.'],
-  build_failed: ['工程构建失败，请在本地修复后提交新版本。', 'The project did not build. Fix it locally and submit a new version.'],
-  dependency_unavailable: ['工程依赖无法获取，请检查锁文件后提交新版本。', 'Project dependencies could not be fetched. Check the lockfile and submit a new version.'],
-  archive_invalid: ['工程包无效，请在 MotionHarness 中重新打包。', 'The project package is invalid. Package it again in MotionHarness.'],
-  admin_withdrawn: ['此模板已由平台下架，无法自行重新上架。', 'This template was withdrawn by the platform and cannot be republished.'],
-};
-
 function Phase({phase, copy}: {phase: string; copy: Copy}) {
   const label = Object.hasOwn(phases, phase) ? copy(...phases[phase]) : copy('服务正在处理', 'Processing on the server');
   return <span>{label}</span>;
@@ -41,8 +33,9 @@ function Phase({phase, copy}: {phase: string; copy: Copy}) {
 
 function SubmissionErrorNotice({error, copy}: {error: unknown; copy: Copy}) {
   const code = errorCode(error);
-  if (Object.hasOwn(submissionErrors, code)) {
-    return <div className="hub-error" role="alert"><p>{copy(...submissionErrors[code])}</p><code>{code}</code></div>;
+  const message = codedErrorMessage(code, copy);
+  if (message) {
+    return <div className="hub-error" role="alert"><p>{message}</p><code>{code}</code></div>;
   }
   return <ErrorNotice error={error}/>;
 }
@@ -214,11 +207,10 @@ function TemplateGroupCard({group, client, copy, openPublish, refresh}: {
   </article></CornerFrame>;
 }
 
-export function StudioSubmissionsPage({client, copy, openPublish, embedded = false}: {
+export function StudioSubmissionsPage({client, copy, openPublish}: {
   client: StudioCommunityClient;
   copy: Copy;
   openPublish: () => void;
-  embedded?: boolean;
 }) {
   const {onViewReady} = useCommunity();
   const {resource, reload} = useResource(useCallback((signal: AbortSignal) => client.mySubmissions({signal}), [client]), true);
@@ -226,22 +218,14 @@ export function StudioSubmissionsPage({client, copy, openPublish, embedded = fal
     if (resource.kind !== 'loading') onViewReady?.();
   }, [resource.kind, onViewReady]);
   const groups = useMemo(() => resource.kind === 'ready' ? groupSubmissionsByTemplate(resource.value) : [], [resource]);
-  return <section className={embedded ? 'home-stack publish-submissions-section' : undefined}>
-    {embedded ? (
-      <div className="publish-submissions-head">
-        <div>
-          <h2>{copy('已提交的模板', 'Submitted templates')}</h2>
-          <p>{copy('按模板管理已发布、审核中或已下架的版本。', 'Manage your published, pending, and withdrawn versions grouped by template.')}</p>
-        </div>
-        <Button data-telemetry-id="studio.community.submissions.refresh" variant="outline" size="sm" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>
+  return <section className="home-stack publish-submissions-section">
+    <div className="publish-submissions-head">
+      <div>
+        <h2>{copy('已提交的模板', 'Submitted templates')}</h2>
+        <p>{copy('按模板管理已发布、审核中或已下架的版本。', 'Manage your published, pending, and withdrawn versions grouped by template.')}</p>
       </div>
-    ) : (
-      <PageHeading
-        title={copy('我的投稿', 'My submissions')}
-        description={copy('按模板管理已发布、审核中或已下架的版本。', 'Manage your published, pending, and withdrawn versions grouped by template.')}
-        action={<Button data-telemetry-id="studio.community.submissions.refresh" variant="outline" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>}
-      />
-    )}
+      <Button data-telemetry-id="studio.community.submissions.refresh" variant="outline" size="sm" className="hub-button" onClick={reload}><RefreshCw size={14}/>{copy('刷新进度', 'Refresh progress')}</Button>
+    </div>
     {resource.kind === 'loading' && <Loading label={copy('正在加载投稿…', 'Loading submissions…')}/>}
     {resource.kind === 'error' && <ErrorNotice error={resource.error} retry={reload}/>}
     {resource.kind === 'ready' && <>

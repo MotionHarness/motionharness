@@ -1,13 +1,11 @@
-// @vitest-environment jsdom
 import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {afterEach,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {StudioI18nProvider} from '../src/lib/i18n.js';
 import {WorkspaceTopbar} from '../src/components/workspace/WorkspaceTopbar.js';
 import {changeStudioShortcut} from '../src/studio/shortcut-bindings.js';
 import {useStudioShortcuts} from '../src/studio/useStudioShortcuts.js';
-afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals();});
 it('zooms only timeline focus and gives text entry priority over browser zoom shortcuts',()=>{
  const commands={locked:false,toggle:vi.fn(),step:vi.fn(),zoom:vi.fn()};
  function App(){useStudioShortcuts(commands);return <><div className="studio-timeline-panel"><div role="slider" aria-label="Ruler" className="studio-timeline-ruler" data-timeline-position="" tabIndex={0}/><div role="slider" aria-label="Parameter" tabIndex={0}/><input aria-label="Time"/></div><button>Outside</button></>;}
@@ -99,8 +97,7 @@ it.each([false,true])('routes each key once on the real timeline ruler (custom k
  const {CompositionTimeline}=await import('../src/studio/CompositionTimeline.js');
  const {defineComponent,defineComposition,discoverComposition}=await import('@motionharness/sdk');
  const {createCompositionDocument}=await import('@motionharness/core/composition');
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- if(custom){changeStudioShortcut('zoomIn','Shift+I');changeStudioShortcut('stepForward','L');}
+  if(custom){changeStudioShortcut('zoomIn','Shift+I');changeStudioShortcut('stepForward','L');}
  const schema=discoverComposition(defineComposition({id:'keys',component:defineComponent({id:'root',parameters:{},component:()=>null}),width:100,height:100,fps:30,duration:3})),document=createCompositionDocument(schema);
  const zoom=vi.fn(),operation=vi.fn(),toggle=vi.fn();
  function App(){useStudioShortcuts({locked:false,toggle,step(){},zoom});return <div className="studio-timeline-panel"><CompositionTimeline document={document} schema={schema} time={0} seek={()=>{}} move={async()=>{}} operation={operation}/></div>;}

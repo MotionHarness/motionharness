@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
-import { basename, dirname, extname, isAbsolute, resolve } from 'node:path';
+import { basename, extname, isAbsolute, resolve } from 'node:path';
 import { constants } from 'node:fs';
 import lockfile from 'proper-lockfile';
 import { MhAdapter } from '../adapters/mh.js';
@@ -8,8 +8,8 @@ import { ResolveAdapter } from '../adapters/resolve.js';
 import { MediaAdapter } from '../adapters/media.js';
 import { assert, BridgeError, errorResult } from './errors.js';
 import { digest, fileDigest } from './hash.js';
-import { actionPrepareSchema, adoptSchema, applyArtifactSchema, associationRestoreSchema, bindSchema, duplicateSchema, exportSchema, insertSchema, preflightSchema, prepareSchema, relinkSchema, renderSchema, syncSchema, sendSchema, updateSchema, restoreSchema, outputSpecSchema, sameOutputSpec, terminalPhases } from './model.js';
-import type { Artifact, Binding, Catalog, Job, JobPhase, Observation, OutputSpec, PreflightReceipt, ResolveMedia, Scope, Source, TimelineItem } from './model.js';
+import { actionPrepareSchema, adoptSchema, applyArtifactSchema, associationRestoreSchema, bindSchema, duplicateSchema, insertSchema, relinkSchema, renderSchema, syncSchema, sendSchema, updateSchema, restoreSchema, outputSpecSchema, sameOutputSpec, terminalPhases } from './model.js';
+import type { Artifact, Binding, Catalog, Job, JobPhase, Observation, OutputSpec, ResolveMedia, Scope, Source, TimelineItem } from './model.js';
 import { Store } from './store.js';
 import { BRIDGE_VERSION } from '../version.js';
 import { selectedSource } from './selection.js';
@@ -31,7 +31,7 @@ function prior(catalog: Catalog, key: string, hash: string) {
   return found?.result;
 }
 export function normalizeJobRequest(operation: Job['operation'], input: unknown) {
-  const schemas = { send: sendSchema, update: updateSchema, restore: restoreSchema, sync: syncSchema, insert: insertSchema, apply: applyArtifactSchema, adopt: adoptSchema, render: renderSchema, export: exportSchema, duplicate: duplicateSchema, prepare: prepareSchema, 'legacy-convert': legacyConvertSchema };
+  const schemas = { send: sendSchema, update: updateSchema, restore: restoreSchema, sync: syncSchema, insert: insertSchema, apply: applyArtifactSchema, adopt: adoptSchema, render: renderSchema, duplicate: duplicateSchema, 'legacy-convert': legacyConvertSchema };
   return schemas[operation].parse(input);
 }
 function metadata(bindingId: string, sourceId: string, artifactId: string) {
@@ -157,12 +157,6 @@ export class Bridge {
     });
   }
 
-  async listBindings(scope?: Scope, offset = 0, limit = 100) {
-    const catalog = await this.store.read();
-    const bindings = Object.values(catalog.bindings).filter(b => !scope || (b.resolve.databaseId === scope.databaseId && b.resolve.projectId === scope.projectId));
-    return { sources: Object.values(catalog.sources), bindings: bindings.slice(offset, offset + limit), artifacts: Object.values(catalog.artifacts), total: bindings.length, nextOffset: offset + limit < bindings.length ? offset + limit : null };
-  }
-
   async inspect(sourceId?: string, bindingId?: string) {
     assert(Boolean(sourceId) !== Boolean(bindingId), 'INVALID_REQUEST', '需要且只能提供 sourceId 或 bindingId。');
     if (bindingId) return this.inspectStatus(bindingId);
@@ -172,34 +166,6 @@ export class Bridge {
       ...(!present ? { error: { code: 'SOURCE_MISSING', message: '找不到源工程目录。' } } : {}) };
   }
 
-  private async inspectForExport(bindingId: string) {
-    const catalog = await this.store.read();
-    const binding = get(catalog.bindings, bindingId, '绑定');
-    const source = get(catalog.sources, binding.sourceId, '源');
-    const artifact = binding.artifactId ? catalog.artifacts[binding.artifactId] : undefined;
-    const artifactAvailable = artifact ? await fileDigest(this.store.artifactPath(artifact.relativePath)).then(hash => hash === artifact.sha256, () => false) : false;
-    let current: Observation;
-    try { current = await this.mh.inspect(this.store.path(source.locator)); }
-    catch (error) { return { source, binding, artifact, state: (error as BridgeError).code === 'SOURCE_MISSING' ? 'source-missing' : 'failed', error: errorResult(error), priorArtifactRemainsAvailable: artifactAvailable }; }
-    await this.store.mutate(c => {
-      const saved = get(c.sources, source.id, '源');
-      assert(saved.revision === source.revision && saved.locator === source.locator, 'VERSION_CONFLICT', '检查期间工程位置已改变。');
-      rememberObservation(saved, current);
-    });
-    const actual = await this.host.media(binding.resolve, binding.resolve.mediaPoolItemId);
-    let state = binding.state;
-    if (artifact && resolve(actual.path) !== this.store.bindingPath(binding, artifact)) state = 'stale';
-    else if (binding.appliedContentVersion && binding.appliedContentVersion !== current.contentVersion) state = 'stale';
-    else if (artifact?.verification === 'bridge-verified' && (!current.runtimeIdentity || artifact.receipt?.runtimeIdentity !== current.runtimeIdentity)) state = 'stale';
-    if (artifact && (!artifactAvailable || await fileDigest(this.store.bindingPath(binding, artifact)).catch(() => null) !== artifact.sha256)) state = 'failed';
-    if (artifact) {
-      try { checkOwnership(binding, actual); }
-      catch { state = 'failed'; }
-    }
-    if (current.audioPresent) state = 'unsupported';
-    const jobs = Object.values(catalog.jobs).filter(j => !terminalPhases.includes(j.phase) && JSON.stringify(j.request).includes(binding.id));
-    return { source, current, binding, artifact, actual, state, activeJobs: jobs, priorArtifactRemainsAvailable: artifactAvailable };
-  }
   async inspectStatus(bindingId: string) {
     const catalog = await this.store.read(), binding = get(catalog.bindings, bindingId, '绑定');
     const source = get(catalog.sources, binding.sourceId, '源');
@@ -277,13 +243,6 @@ export class Bridge {
     }
     return result;
   }
-  async openSelectedStudio(expectedFingerprint: string) {
-    const current = await this.selectedSource();
-    assert(current.fingerprint === expectedFingerprint, 'VERSION_CONFLICT', '所选片段或关联记录已改变，请重新选择。');
-    assert(current.canOpen && current.target, 'SELECTION_UNAVAILABLE', current.message);
-    await this.openStudio(current.target.sourceId);
-    return { opened: true, ...current.target };
-  }
 
   async submit(operation: Job['operation'], input: unknown, selectionHash?: string) {
     const request = normalizeJobRequest(operation, input);
@@ -295,7 +254,7 @@ export class Bridge {
         return cached;
       }
       const job: Job = { id: id('task'), operation, request, phase: 'queued', createdAt: now(), updatedAt: now(), cancelRequested: false,
-        progress: { completed: 0, total: operation === 'sync' || operation === 'prepare' ? (request as { targets: unknown[] }).targets.length : 1, stage: 'queued' }, results: [] };
+        progress: { completed: 0, total: operation === 'sync' ? (request as { targets: unknown[] }).targets.length : 1, stage: 'queued' }, results: [] };
       catalog.jobs[job.id] = job;
       const result = { taskId: job.id, phase: job.phase };
       catalog.idempotency[request.idempotencyKey] = { hash, result, ...(selectionHash ? { selectionHash } : {}) };
@@ -404,7 +363,7 @@ export class Bridge {
             && resolve(actual.path) === this.store.bindingPath(binding, artifact) && await fileDigest(actual.path) === artifact.sha256) {
             await this.finishAssociationRestore(taskId, binding.id, checkpoint.expectedRevision, artifact, actual); reconciled = true;
           }
-        } else if (job.operation === 'restore' || job.operation === 'update' || job.operation === 'apply' || job.operation === 'sync' || job.operation === 'prepare') {
+        } else if (job.operation === 'restore' || job.operation === 'update' || job.operation === 'apply' || job.operation === 'sync') {
           const checkpoint = journal.apply as { bindingId: string; artifactId: string; sourceId: string; expectedRevision: number; before: ResolveMedia; offlineRepair?: boolean; mediaRelativePath?: string; publication?: { sourcePath: string; sha256: string; previousSha256?: string } } | undefined;
           if (checkpoint) {
             let actual = await this.host.media(checkpoint.before.scope, checkpoint.before.mediaPoolItemId);
@@ -434,7 +393,7 @@ export class Bridge {
           job = get((await this.store.read()).jobs, taskId, '任务');
           if (job.operation === 'restore' || job.operation === 'update' || job.operation === 'apply') reconciled = job.results.some(r => r.applied === true);
           else {
-            const request = job.operation === 'prepare' ? prepareSchema.parse(job.request) : syncSchema.parse(job.request);
+            const request = syncSchema.parse(job.request);
             reconciled = request.targets.every(target => job.results.some(r => r.bindingId === target.bindingId && r.applied === true));
             for (const target of request.targets.filter(t => !job.results.some(r => r.bindingId === t.bindingId && r.applied === true))) {
               const binding = get((await this.store.read()).bindings, target.bindingId, '绑定'), source = get(catalog.sources, binding.sourceId, '源');
@@ -496,21 +455,6 @@ export class Bridge {
               if (!('bindingId' in duplicateSchema.parse(job.request))) get(c.jobs, taskId, '任务').results = [{ source, originalSourceId: checkpoint.originalSourceId, independent: true, applied: true, recovered: true }];
             });
             if (!('bindingId' in duplicateSchema.parse(job.request))) reconciled = true;
-          }
-        } else if (job.operation === 'export') {
-          const receipt = get(catalog.receipts ?? {}, exportSchema.parse(job.request).receiptId, '回执');
-          const proof = journal.export as { jobFingerprint?: string } | undefined;
-          const live = job.resolveJobId ? await this.host.renderStatus(receipt.request.scope, job.resolveJobId, proof?.jobFingerprint) : undefined;
-          const found = job.resolveJobId && live?.JobStatus === 'Rendering' && proof?.jobFingerprint
-            ? { jobId: job.resolveJobId, status: live, jobFingerprint: proof.jobFingerprint }
-            : await this.host.findRender(receipt.request.scope, receipt.request.output.filePath, receipt.request);
-          assert(!job.resolveJobId || found, 'RENDER_JOB_MISSING', '已记录的指定队列项不存在，不会重新创建或启动其他任务。');
-          if (found) {
-            assert(!job.resolveJobId || found.jobId === job.resolveJobId, 'RECOVERY_CONFLICT', '指定渲染 ID 与路径核对得到的任务不一致。');
-            const previous = journal.export as { jobFingerprint?: string } | undefined;
-            assert(!previous?.jobFingerprint || previous.jobFingerprint === found.jobFingerprint, 'RECOVERY_CONFLICT', '指定队列任务的设置在中断后发生变化。');
-            assert(['Ready', 'Rendering', 'Complete'].includes(String(found.status.JobStatus)), 'RESOLVE_RENDER_FAILED', '原输出任务已失败或取消；请用新输出路径重新预检。', { status: found.status });
-            await this.patchJob(taskId, { resolveJobId: found.jobId, journal: { ...journal, export: { ...journal.export as object, jobFingerprint: found.jobFingerprint } }, results: [{ resolveJobId: found.jobId, status: found.status, outputPath: receipt.request.output.filePath, applied: true, recovered: true }] });
           }
         }
         if (reconciled) await this.patchJob(taskId, { phase: 'completed', error: undefined, progress: { ...job.progress, completed: job.progress.total, stage: 'completed' } });
@@ -602,8 +546,6 @@ export class Bridge {
               const result = await new LegacyConversion(this.store, this.host).convert(original.request, { taskId, signal: controller.signal });
               await this.patchJob(taskId, { results: [result] });
             }
-            else if (original.operation === 'export') await this.exportTimeline(taskId, original.request, controller.signal);
-            else if (original.operation === 'prepare') await this.prepareBindings(taskId, original.request, controller.signal);
             else await this.sync(taskId, original.request, controller.signal);
             const finished = get((await this.store.read()).jobs, taskId, '任务');
             await this.patchJob(taskId, { phase: 'completed', progress: { completed: finished.progress.total, total: finished.progress.total, stage: 'completed' } });
@@ -611,10 +553,9 @@ export class Bridge {
             const current = get((await this.store.read()).jobs, taskId, '任务');
             const e = errorResult(error);
             const rejectedBeforeMutation = ['VERSION_CONFLICT', 'PREFLIGHT_STALE', 'RESOLVE_BUSY', 'UNSUPPORTED_TIMELINE_ITEM', 'CAPABILITY_UNAVAILABLE', 'PLAYBACK_POLICY_UNVERIFIED', 'PROXY_UNSUPPORTED', 'ARTIFACT_MISSING', 'TARGET_OCCUPIED', 'TARGET_LOCKED', 'INVALID_RANGE', 'INVALID_REQUEST', 'BASENAME_CONFLICT', 'INSTANCE_ROLLED_BACK'].includes(e.code)
-              || e.details?.rolledBack === true
-              || (current.operation === 'export' && current.resolveJobId && current.results.some(r => r.started === false) && e.code === 'CANCELLED');
-            const uncertain = e.details?.rolledBack !== true && ((current.phase === 'applying' && !rejectedBeforeMutation) || (current.operation === 'export' && current.resolveJobId && current.phase === 'rendering' && !['CANCELLED', 'RESOLVE_RENDER_FAILED', 'PREFLIGHT_STALE'].includes(e.code)) || e.code === 'APPLY_OUTCOME_UNKNOWN' || e.code === 'PROCESS_OUTCOME_UNKNOWN');
-            if (original.operation === 'sync' || original.operation === 'prepare') await this.store.mutate(c => {
+              || e.details?.rolledBack === true;
+            const uncertain = e.details?.rolledBack !== true && ((current.phase === 'applying' && !rejectedBeforeMutation) || e.code === 'APPLY_OUTCOME_UNKNOWN' || e.code === 'PROCESS_OUTCOME_UNKNOWN');
+            if (original.operation === 'sync') await this.store.mutate(c => {
               const job = get(c.jobs, taskId, '任务'), targets = (original.request as { targets: { bindingId: string }[] }).targets;
               const pending = targets.filter(t => !job.results.some(r => r.bindingId === t.bindingId && r.applied === true));
               const active = job.journal?.activeBindingId ?? job.journal?.validationTarget ?? pending[0]?.bindingId;
@@ -1006,13 +947,6 @@ export class Bridge {
       checkOwnership(binding, actual); checkReplacementSpec(actual, { spec: request.outputSpec });
     }
   }
-  private async prepareBindings(taskId: string, input: unknown, signal: AbortSignal) {
-    const request = prepareSchema.parse(input);
-    assert(new Set(request.targets.map(t => t.bindingId)).size === request.targets.length, 'INVALID_REQUEST', '批量准备不能重复指定绑定。');
-    const requests = request.targets.map(({ outputSpec, ...target }) => ({ targets: [target], outputSpec, purpose: request.purpose, preserveSourceRange: request.preserveSourceRange, idempotencyKey: request.idempotencyKey }));
-    for (const item of requests) await this.checkSyncTargets(taskId, item);
-    for (const item of requests) await this.sync(taskId, item, signal);
-  }
 
   private async sync(taskId: string, input: unknown, signal: AbortSignal) {
     const request = syncSchema.parse(input);
@@ -1065,110 +999,6 @@ export class Bridge {
     }
   }
 
-  async preflight(input: unknown, legacyTimelineId?: string) {
-    if (legacyTimelineId) {
-      const timeline = await this.host.timeline(input as Scope, legacyTimelineId);
-      return { timeline, complete: false, ready: false, blockers: [{ code: 'OUTPUT_RANGE_REQUIRED', message: '请明确输出区间、输出设置和手动产物策略后重新预检。' }], receipt: null };
-    }
-    const request = preflightSchema.parse(input), { scope, timelineId } = request;
-    const timeline = await this.host.timeline(scope, timelineId), catalog = await this.store.read();
-    const blockers: Record<string, unknown>[] = [];
-    const bindings: PreflightReceipt['bindings'] = [];
-    assert(isAbsolute(request.output.filePath) && /\.mp4$/i.test(request.output.filePath), 'INVALID_REQUEST', '最终输出需要明确的绝对 MP4 文件位置。');
-    assert(request.range.startFrame >= timeline.startFrame && request.range.startFrame < request.range.endFrame && request.range.endFrame <= timeline.endFrame, 'INVALID_RANGE', '预检区间必须是目标时间线内的半开帧区间。');
-    assert(request.output.fps.num * timeline.fps.den === timeline.fps.num * request.output.fps.den, 'OUTPUT_SPEC_MISMATCH', '首版受检导出不改变时间线帧率。');
-    if (!timeline.resolution || request.output.width !== timeline.resolution.width || request.output.height !== timeline.resolution.height) blockers.push({ code: 'OUTPUT_RESOLUTION_MISMATCH', expected: timeline.resolution, requested: { width: request.output.width, height: request.output.height }, nextStep: '首版受检输出采用时间线尺寸；先明确调整目标时间线，或匹配其当前输出尺寸。' });
-    if (!timeline.complete) blockers.push({ code: 'SCAN_INCOMPLETE', reasons: timeline.unsupported });
-    if (!timeline.colorPolicy?.supported) blockers.push({ code: 'COLOR_POLICY_UNVERIFIED', actual: timeline.colorPolicy, nextStep: '首版受检输出仅支持已验证的 DaVinci YRGB / Rec.709 SDR 时间线与输出颜色配置。' });
-    if (timeline.audioItems) blockers.push({ code: 'AUDIO_UNSUPPORTED', message: '首版受检输出限无音频时间线。', count: timeline.audioItems });
-    if (timeline.missingMedia?.length) blockers.push({ code: 'MEDIA_MISSING', mediaPoolItemIds: timeline.missingMedia });
-    const policy = timeline.playbackPolicy;
-    if (!policy || !['0', '1', '2'].includes(String(policy.perfProxyMediaMode)) || !['0', '1'].includes(String(policy.perfOptimisedMediaOn)) || !['none', 'smart', 'user'].includes(String(policy.perfRenderCacheMode))) blockers.push({ code: 'PLAYBACK_POLICY_UNVERIFIED', policy, nextStep: '原生代理、优化媒体或缓存设置不可读取，先处理工程能力后重新预检。' });
-    for (const item of timeline.items) {
-      if (item.endFrame <= request.range.startFrame || item.startFrame >= request.range.endFrame) continue;
-      if (item.unsupported.length) blockers.push({ code: 'UNSUPPORTED_TIMELINE_ITEM', itemId: item.id, reasons: item.unsupported });
-      const binding = Object.values(catalog.bindings).find(b => b.resolve.databaseId === scope.databaseId && b.resolve.projectId === scope.projectId && b.resolve.mediaPoolItemId === item.mediaPoolItemId);
-      if (!binding) continue;
-      if (bindings.some(b => b.bindingId === binding.id)) continue;
-      const fixed = binding.artifactId ? catalog.artifacts[binding.artifactId] : undefined;
-      if (request.manualPolicy === 'allow-pinned' && fixed?.verification === 'manual-pinned') {
-        const actual = await this.host.mediaUsages(binding.resolve, binding.resolve.mediaPoolItemId);
-        const valid = fixed.media.validation?.fullDecode && resolve(actual.path) === this.store.bindingPath(binding, fixed)
-          && await fileDigest(this.store.bindingPath(binding, fixed)).then(hash => hash === fixed.sha256, () => false);
-        let ownership = true; try { checkOwnership(binding, actual); } catch { ownership = false; }
-        if (!valid || !ownership || !actual.usageScanComplete || actual.uses.some(i => i.unsupported.length)) blockers.push({ code: 'PINNED_ARTIFACT_UNAVAILABLE', bindingId: binding.id });
-        bindings.push({ bindingId: binding.id, revision: binding.revision, sourceId: binding.sourceId, contentVersion: `manual-pinned:${fixed.sha256}`, artifactId: fixed.id, sha256: fixed.sha256, state: 'manual-pinned' });
-        continue;
-      }
-      const result = await this.inspectForExport(binding.id);
-      const pinnedAllowed = request.manualPolicy === 'allow-pinned' && result.state === 'manual-pinned';
-      if (result.state !== 'ready-final' && !pinnedAllowed) blockers.push({ code: 'BINDING_NOT_FINAL', bindingId: binding.id, state: result.state, error: 'error' in result ? result.error : undefined });
-      if (!result.artifact || !result.priorArtifactRemainsAvailable || !('current' in result) || !result.current) continue;
-      bindings.push({ bindingId: binding.id, revision: binding.revision, sourceId: binding.sourceId, contentVersion: result.current.contentVersion, artifactId: result.artifact.id, sha256: result.artifact.sha256, state: result.state as Binding['state'] });
-    }
-    const sources = (timeline as typeof timeline & { sources?: { mediaPoolItemId: string; bridgeMetadata?: string }[] }).sources ?? [];
-    for (const media of sources) if (media.bridgeMetadata && !Object.values(catalog.bindings).some(b => b.resolve.databaseId === scope.databaseId && b.resolve.projectId === scope.projectId && b.resolve.mediaPoolItemId === media.mediaPoolItemId)) blockers.push({ code: 'CATALOG_BINDING_MISSING', mediaPoolItemId: media.mediaPoolItemId });
-    const latest = await this.host.timeline(scope, timelineId);
-    assert(latest.fingerprint === timeline.fingerprint, 'VERSION_CONFLICT', '预检期间时间线发生变化，请重新检查。');
-    bindings.sort((a, b) => a.bindingId.localeCompare(b.bindingId));
-    const fingerprint = digest({ request, timeline: timeline.fingerprint, bindings });
-    const receipt: PreflightReceipt | null = blockers.length ? null : { id: id('receipt'), createdAt: now(), request, fingerprint, timelineFingerprint: timeline.fingerprint, playbackPolicy: policy, bindings };
-    if (receipt) await this.store.mutate(c => { (c.receipts ??= {})[receipt.id] = receipt; });
-    return { timeline, range: request.range, output: request.output, manualPolicy: request.manualPolicy, deliveryPolicy: 'Original media only; project proxy/optimized/cache switches are disabled while the owned job renders, then restored by guarded readback.', complete: timeline.complete, ready: blockers.length === 0, blockers, receipt,
-      concurrency: 'Bridge cannot lock out other controllers; target state is checked again before creating and starting the single render job.' };
-  }
-
-  private async validateReceipt(receipt: PreflightReceipt) {
-    const current = await this.preflight(receipt.request);
-    assert(current.ready && current.receipt?.fingerprint === receipt.fingerprint, 'PREFLIGHT_STALE', '源内容、绑定、时间线、缓存策略或输出设置已改变，请重新准备与预检。', { blockers: current.blockers });
-  }
-
-  private async exportTimeline(taskId: string, input: unknown, signal: AbortSignal) {
-    const request = exportSchema.parse(input), receipt = get((await this.store.read()).receipts ?? {}, request.receiptId, '预检回执');
-    await this.media.finalCapabilities();
-    const currentJob = await this.job(taskId), existingJobId = currentJob.resolveJobId;
-    const previousCheckpoint = currentJob.journal?.export as { jobFingerprint?: string } | undefined;
-    const existingStatus = existingJobId ? await this.host.renderStatus(receipt.request.scope, existingJobId, previousCheckpoint?.jobFingerprint) : undefined;
-    if (existingJobId && existingStatus?.JobStatus !== 'Rendering' && receipt.playbackPolicy) await this.host.finishRender(receipt.request.scope, existingJobId, receipt.playbackPolicy);
-    if (existingStatus?.JobStatus !== 'Rendering') await this.validateReceipt(receipt);
-    const output = resolve(receipt.request.output.filePath);
-    if (!existingJobId) assert(!(await stat(output).then(() => true, () => false)), 'TARGET_OCCUPIED', '最终输出文件已存在，未覆盖。');
-    await mkdir(dirname(output), { recursive: true });
-    await this.patchJob(taskId, { journal: { export: { receiptId: receipt.id, outputPath: output, scope: receipt.request.scope, timelineId: receipt.request.timelineId, jobFingerprint: previousCheckpoint?.jobFingerprint } } });
-    await this.phase(taskId, 'applying');
-    const created = existingJobId ? { jobId: existingJobId, jobFingerprint: previousCheckpoint?.jobFingerprint } : await this.host.createRender({ ...receipt.request, expectedTimelineFingerprint: receipt.timelineFingerprint, taskId });
-    await this.patchJob(taskId, { resolveJobId: created.jobId, results: [{ resolveJobId: created.jobId, outputPath: output, started: false, applied: true }] });
-    await this.patchJob(taskId, { journal: { export: { ...(await this.job(taskId)).journal?.export as object, jobFingerprint: created.jobFingerprint } } });
-    if (existingStatus?.JobStatus !== 'Rendering') await this.validateReceipt(receipt);
-    await this.phase(taskId, 'rendering');
-    const initialStatus = await this.host.renderStatus(receipt.request.scope, created.jobId, created.jobFingerprint);
-    if (initialStatus.JobStatus === 'Ready') await this.host.startRender(receipt.request.scope, receipt.request.timelineId, created.jobId, receipt.timelineFingerprint, created.jobFingerprint);
-    else assert(['Rendering', 'Complete'].includes(String(initialStatus.JobStatus)), 'RESOLVE_RENDER_FAILED', '原任务不能继续，请为新的输出位置重新预检。', { status: initialStatus });
-    await this.patchJob(taskId, { results: [{ resolveJobId: created.jobId, outputPath: output, started: true, applied: true }] });
-    let status: Record<string, unknown>;
-    while (true) {
-      status = await this.host.renderStatus(receipt.request.scope, created.jobId, created.jobFingerprint);
-      await this.patchJob(taskId, { results: [{ resolveJobId: created.jobId, outputPath: output, started: true, status, applied: true }] });
-      if (['Complete', 'Cancelled', 'Failed', 'Background Render Cancelled', 'Remote Render Cancelled'].includes(String(status.JobStatus))) break;
-      if (signal.aborted) await this.host.cancelRender(receipt.request.scope, created.jobId, created.jobFingerprint);
-      await new Promise(resolve => setTimeout(resolve, 500));
-    }
-    if (receipt.playbackPolicy) await this.host.finishRender(receipt.request.scope, created.jobId, receipt.playbackPolicy);
-    assert(status.JobStatus === 'Complete', status.JobStatus === 'Cancelled' ? 'CANCELLED' : 'RESOLVE_RENDER_FAILED', '指定 Resolve 输出任务未完成。', { resolveJobId: created.jobId, status });
-    await this.patchJob(taskId, { phase: 'validating' });
-    const { range, output: settings } = receipt.request;
-    const outputSpec: OutputSpec = { width: settings.width, height: settings.height, fps: settings.fps, startFrame: 0, frameCount: range.endFrame - range.startFrame, quality: 'high', color: settings.color, alpha: 'none' };
-    const actualMedia = await this.media.probe(output, outputSpec);
-    const sha256 = await fileDigest(output);
-    await this.validateReceipt(receipt);
-    const directory = this.store.path(`export-checks/${taskId}-${randomUUID()}`);
-    await mkdir(directory, { recursive: true });
-    const references = await this.host.exportReferences({ scope: receipt.request.scope, timelineId: receipt.request.timelineId, range, expectedTimelineFingerprint: receipt.timelineFingerprint, outputDirectory: directory });
-    const imageVerification = await this.media.verifyFrames(output, references.frames);
-    assert(await fileDigest(output) === sha256, 'ARTIFACT_CHANGED', '输出检查期间最终文件已改变。');
-    await this.validateReceipt(receipt);
-    await this.patchJob(taskId, { results: [{ resolveJobId: created.jobId, outputPath: output, receiptId: receipt.id, sha256, actualMedia, imageVerification, status, applied: true, verified: true }] });
-  }
   async relink(input: unknown) {
     const request = relinkSchema.parse(input), hash = digest({ operation: 'relink', request });
     const cached = prior(await this.store.read(), request.idempotencyKey, hash);
@@ -1188,43 +1018,5 @@ export class Bridge {
       c.idempotency[request.idempotencyKey] = { hash, result };
       return result;
     });
-  }
-  async preview(sourceId: string, time: number, expectedContentVersion: string) {
-    const source = get((await this.store.read()).sources, sourceId, '源');
-    const path = this.store.path(source.locator), before = await this.mh.inspect(path);
-    assert(before.contentVersion === expectedContentVersion, 'VERSION_CONFLICT', '源画面预期版本已改变。');
-    assert(time >= 0 && time < before.settings.duration, 'INVALID_RANGE', '检查时间必须位于工程时长内。');
-    const directory = this.store.path(`previews/${id('preview')}`);
-    await mkdir(directory, { recursive: true });
-    const output = resolve(directory, 'source.png');
-    await this.mh.preview(path, time, output);
-    assert((await this.mh.inspect(path)).contentVersion === before.contentVersion, 'VERSION_CONFLICT', '截图期间 MotionHarness 内容已改变。');
-    const image = await readFile(output);
-    assert(image.length <= 10 * 1024 * 1024 && image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), 'INVALID_IMAGE', '检查图片不是受支持大小的 PNG。');
-    return { origin: 'mh-source', sourceId, contentVersion: before.contentVersion, timeSeconds: time, filePath: output, mimeType: 'image/png' as const, data: image.toString('base64'), provesResolveComposite: false };
-  }
-
-  async previewResolve(scope: Scope, timelineId: string, frame: number, expectedTimelineFingerprint: string) {
-    const snapshot = await this.host.timeline(scope, timelineId);
-    assert(snapshot.fingerprint === expectedTimelineFingerprint, 'VERSION_CONFLICT', 'Resolve 时间线已发生变化。');
-    assert(frame >= snapshot.startFrame && frame < snapshot.endFrame, 'INVALID_RANGE', '帧坐标超出目标时间线。');
-    const directory = this.store.path(`previews/${id('resolve-preview')}`);
-    await mkdir(directory, { recursive: true });
-    const output = resolve(directory, 'resolve.png');
-    const actual = await this.host.preview(scope, timelineId, frame, expectedTimelineFingerprint, output);
-    assert(actual.origin === 'resolve-composite' && actual.frame === frame && actual.timelineId === timelineId && actual.fingerprint === expectedTimelineFingerprint,
-      'PREVIEW_READBACK_MISMATCH', 'Resolve 画面回执与请求不一致。');
-    const image = await readFile(output);
-    assert(image.length <= 10 * 1024 * 1024 && image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), 'INVALID_IMAGE', 'Resolve 未生成有效 PNG。');
-    const catalog = await this.store.read();
-    const sourceMappings = snapshot.items.filter(i => i.startFrame <= frame && frame < i.endFrame).flatMap(item => {
-      const binding = Object.values(catalog.bindings).find(b => b.resolve.projectId === scope.projectId && b.resolve.databaseId === scope.databaseId && b.resolve.mediaPoolItemId === item.mediaPoolItemId);
-      const artifact = binding?.artifactId ? catalog.artifacts[binding.artifactId] : undefined;
-      if (!binding || !artifact) return [];
-      return [{ itemId: item.id, bindingId: binding.id, sourceId: binding.sourceId, artifactId: artifact.id, encodedContentVersion: artifact.contentVersion ?? null,
-        sourceTimeSeconds: !item.unsupported.length && (item.speed?.Percentage ?? 100) === 100 && artifact.contentVersion ? artifact.spec.startFrame * artifact.spec.fps.den / artifact.spec.fps.num + (item.sourceStartTime ?? item.sourceIn * artifact.spec.fps.den / artifact.spec.fps.num) + (frame - item.startFrame) * snapshot.fps.den / snapshot.fps.num : null,
-        mapping: !item.unsupported.length ? 'original-speed-frame-sampling' : 'unavailable-for-unsupported-item' }];
-    });
-    return { ...actual, sourceMappings, filePath: output, mimeType: 'image/png' as const, data: image.toString('base64'), contentVersionKind: 'resolve-timeline-observation' };
   }
 }

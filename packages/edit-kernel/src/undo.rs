@@ -27,6 +27,11 @@ pub struct Prepared {
     epoch: u64,
 }
 
+fn default_binding(path: &[String]) -> bool {
+    (path.len() == 2 && path[0] == "followDefaults")
+        || (path.len() == 4 && path[0] == "instances" && path[2] == "followDefaults")
+}
+
 fn diff(before: &Value, after: &Value, path: &[String]) -> Result<Vec<Patch>> {
     let (before, after) = (object(before)?, object(after)?);
     let mut keys = before.keys().cloned().collect::<Vec<_>>();
@@ -47,7 +52,14 @@ fn diff(before: &Value, after: &Value, path: &[String]) -> Result<Vec<Patch>> {
         }
         let mut next = path.to_vec();
         next.push(key);
-        if a.is_some_and(Value::is_object) && b.is_some_and(Value::is_object) {
+        if next.last().is_some_and(|key| key == "followDefaults")
+            && (path.is_empty() || path.len() == 2 && path[0] == "instances")
+            && a.is_some_and(Value::is_array) && b.is_some_and(Value::is_array)
+        {
+            let bindings = |keys: &Value| Value::Object(keys.as_array().unwrap().iter()
+                .filter_map(|key| Some((key.as_str()?.to_owned(), key.clone()))).collect());
+            patches.extend(diff(&bindings(a.unwrap()), &bindings(b.unwrap()), &next)?);
+        } else if a.is_some_and(Value::is_object) && b.is_some_and(Value::is_object) {
             patches.extend(diff(a.unwrap(), b.unwrap(), &next)?);
         } else {
             patches.push(Patch {
@@ -60,6 +72,10 @@ fn diff(before: &Value, after: &Value, path: &[String]) -> Result<Vec<Patch>> {
     Ok(patches)
 }
 fn read<'a>(value: &'a Value, path: &[String]) -> Option<&'a Value> {
+    if default_binding(path) {
+        let (key, owner) = path.split_last()?;
+        return read(value, owner)?.as_array()?.iter().find(|item| *item == key);
+    }
     let mut value = value;
     for name in path {
         value = value.as_object()?.get(name)?;
@@ -69,9 +85,11 @@ fn read<'a>(value: &'a Value, path: &[String]) -> Option<&'a Value> {
 fn logical(path: &[String]) -> Vec<String> {
     if path.len() >= 2 && path[0] == "timeMarkers" {
         path[..2].to_vec()
+    } else if path.len() == 2 && path[0] == "followDefaults" {
+        vec!["values".into(), path[1].clone()]
     } else if path.len() >= 4
         && path[0] == "instances"
-        && ["values", "tracks", "drivers"].contains(&path[2].as_str())
+        && ["values", "tracks", "drivers", "followDefaults"].contains(&path[2].as_str())
     {
         vec![
             path[0].clone(),
@@ -230,6 +248,15 @@ impl History {
             let mut parameters = Vec::new();
             for patch in &patches {
                 let path = &patch.path;
+                if crate::standard::is_standard(after) && path.len() >= 2 && matches!(path[0].as_str(), "values" | "followDefaults") {
+                    if let Some(field) = schema["parameters"].get(&path[1]) {
+                        let label = field["label"].as_str().unwrap_or(&path[1]);
+                        if seen.insert(label.to_owned()) {
+                            parameters.push(json!(label));
+                        }
+                    }
+                    continue;
+                }
                 if path.len() < 4 || path[0] != "instances" {
                     continue;
                 }
@@ -379,6 +406,22 @@ impl History {
             };
             if read(document, &patch.path) != expected.as_ref() {
                 bail!("Undo target changed; history cannot overwrite current work");
+            }
+            if default_binding(&patch.path) {
+                let name = patch.path.last().unwrap();
+                let (owner, fields) = if patch.path.len() == 2 {
+                    (&mut next, &schema["parameters"])
+                } else {
+                    let instance = &mut next["instances"][&patch.path[1]];
+                    let fields = &schema["components"][string(&instance["componentId"])?]["parameters"];
+                    (instance, fields)
+                };
+                if replacement.is_some() {
+                    document::link_default(owner, object(fields)?, name);
+                } else {
+                    document::unfollow_default(owner, name);
+                }
+                continue;
             }
             let mut target = &mut next;
             for name in &patch.path[..patch.path.len() - 1] {

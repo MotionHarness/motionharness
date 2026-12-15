@@ -15,9 +15,6 @@ import shutil
 import sys
 import tempfile
 import time
-import uuid
-import xml.etree.ElementTree as ET
-from collections import OrderedDict
 from contextlib import contextmanager
 from urllib.parse import unquote, urlparse
 
@@ -26,14 +23,13 @@ import inspector_runtime as inspector
 import intrinsic_runtime as intrinsic
 import instance_runtime as instances
 import legacy_conversion as legacy
-from runtime_io import atomic_json, file_digest
+from runtime_io import INTERPRETATION_PROPERTIES, all_media, atomic_json, export_otio, file_digest, fsync_dir, node_tools, scratch_dir
 
 SUPPORTED_INSPECTOR_EFFECTS = {
     "Transform", "Source Transform", "Immersive Transform", "Cropping", "Source Cropping",
     "Source Looks", "Dynamic Zoom", "Composite", "Lens Correction", "Retime and Scaling",
     "Video Faders", "Immersive Output Transform",
 }
-ORIGINAL_PLAYBACK = {"perfProxyMediaMode": "0", "perfOptimisedMediaOn": "0", "perfRenderCacheMode": "none"}
 
 class BridgeFailure(Exception):
     def __init__(self, code, message, **details):
@@ -67,18 +63,11 @@ def scope_for(manager, project):
     require(isinstance(database, dict) and database, "CAPABILITY_UNAVAILABLE", "无法读取 Resolve 数据库作用域。")
     return {"databaseId": fingerprint(database), "projectId": project.GetUniqueId()}
 
-def project_for(resolve, requested=None, render_proof=None):
+def project_for(resolve, requested=None):
     manager = resolve.GetProjectManager()
     project = manager.GetCurrentProject()
     require(project, "PROJECT_MISSING", "Resolve 当前没有打开工程。")
-    if render_proof and requested and not manager.GetCurrentDatabase() and project.IsRenderingInProgress():
-        require(project.GetUniqueId() == requested["projectId"], "VERSION_CONFLICT", "运行中的任务已不属于原工程。")
-        job = render_job(project, render_proof["jobId"])
-        require(render_proof.get("expectedJobFingerprint") and fingerprint(job) == render_proof["expectedJobFingerprint"],
-                "VERSION_CONFLICT", "运行中的队列 ID 或设置与启动前记录不一致。")
-        scope = requested
-    else:
-        scope = scope_for(manager, project)
+    scope = scope_for(manager, project)
     if requested is not None:
         require(scope == requested, "VERSION_CONFLICT", "Resolve 当前工程与明确指定的作用域不一致。", actual=scope)
         require_active_project(resolve, project)
@@ -91,12 +80,6 @@ def timeline_for(project, timeline_id):
     found = [t for t in timelines(project) if t and t.GetUniqueId() == timeline_id]
     require(len(found) == 1, "TIMELINE_MISSING", "指定时间线不存在，未按名称猜测。")
     return found[0]
-
-def all_media(folder):
-    result = list(folder.GetClipList() or [])
-    for child in folder.GetSubFolderList() or []:
-        result.extend(all_media(child))
-    return result
 
 def media_for(project, media_id):
     found = [m for m in all_media(project.GetMediaPool().GetRootFolder()) if m.GetUniqueId() == media_id]
@@ -380,28 +363,13 @@ def otio_item_reasons(evidence, items, paths, timeline_start, fps):
     return result
 
 def otio_evidence(resolve, timeline):
-    project = resolve.GetProjectManager().GetCurrentProject()
-    previous = project.GetCurrentTimeline()
     try:
-        require(project.SetCurrentTimeline(timeline), "CAPABILITY_UNAVAILABLE", "无法明确设置结构检查时间线。")
-        await_timeline(project, timeline, resolve=resolve)
-        with tempfile.TemporaryDirectory(prefix="mh-bridge-otio-") as directory:
-            path = os.path.join(directory, "timeline.otio")
-            if not timeline.Export(path, resolve.EXPORT_OTIO):
-                raise RuntimeError("OTIO export unavailable")
-            with open(path, encoding="utf8") as file:
-                return inspect_otio(json.load(file))
+        with timeline_context(resolve, timeline):
+            return inspect_otio(export_otio(resolve, timeline, None, "mh-bridge-otio-"))
     except BridgeFailure:
         raise
     except Exception:
         return {"complete": False, "reasons": ["otio-inspection-unavailable"], "hash": None}
-    finally:
-        active = resolve.GetProjectManager().GetCurrentProject()
-        if (active and active.GetUniqueId() == project.GetUniqueId() and previous
-                and previous.GetUniqueId() != timeline.GetUniqueId()
-                and project.GetCurrentTimeline().GetUniqueId() == timeline.GetUniqueId()):
-            project.SetCurrentTimeline(previous)
-            await_timeline(project, previous, resolve=resolve)
 
 def identity_lut(data):
     if not data or data[0] != "LUT_3D_SIZE 17" or len(data) != 4914:
@@ -434,8 +402,7 @@ def grade_evidence(resolve, timeline, native_items, intrinsic_ids=None):
                 if not intrinsic_item and (item.GetType() != "video" or not item.GetMediaPoolItem()):
                     continue
                 reasons = []
-                graph = item.GetNodeGraph()
-                tools = [graph.GetToolsInNode(index) or [] for index in range(1, graph.GetNumNodes() + 1)] if graph else []
+                tools = node_tools(item.GetNodeGraph())
                 allowed_tools = {"一级平衡", "饱和度，色相与亮度 混合", "Primaries", "Saturation, Hue and Lum Mix", "Primary Balance"}
                 if any(tool not in allowed_tools for group in tools for tool in group) or item.GetColorGroup():
                     reasons.append("grade-tools-or-group-unverified")
@@ -524,8 +491,7 @@ def scan_current_timeline(timeline, resolve, grade_media_id=None):
             owner = entry["identity"]
             if any(owner[key] != value for key, value in entry_scope.items()):
                 item["unsupported"] = sorted(set(item["unsupported"] + ["inspector-identity-conflict"]))
-    graph = timeline.GetNodeGraph()
-    if graph and any(graph.GetToolsInNode(index) for index in range(1, graph.GetNumNodes() + 1)):
+    if any(node_tools(timeline.GetNodeGraph())):
         for item in items: item["unsupported"] = sorted(set(item["unsupported"] + ["timeline-grade-unverified"]))
     return items
 
@@ -556,11 +522,7 @@ def publish_playback(path, publication, before_path):
             os.fsync(out.fileno())
         require(file_digest(pending) == publication["sha256"], "ARTIFACT_CHANGED", "发布副本与已验证产物不同。")
         os.replace(pending, path)
-        directory = os.open(os.path.dirname(path), os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        fsync_dir(os.path.dirname(path))
     finally:
         if os.path.exists(pending):
             os.unlink(pending)
@@ -646,8 +608,8 @@ def save_insert_progress(params, before, stage, media=None, item=None):
     path = params.get("nativeJournal")
     if not path:
         return
-    scratch = os.path.realpath(os.environ.get("MH_BRIDGE_SCRATCH", ""))
-    require(scratch and os.path.dirname(os.path.realpath(path)) == scratch and os.path.basename(path).startswith("native-insert-"),
+    scratch = scratch_dir(require, "原生插入记录必须位于桥接工作目录。", create=False)
+    require(os.path.dirname(os.path.realpath(path)) == scratch and os.path.basename(path).startswith("native-insert-"),
             "INVALID_REQUEST", "原生插入记录必须位于桥接工作目录。")
     record = {"schemaVersion": 1, "token": params["nativeToken"], "stage": stage,
               "scope": params["scope"], "timelineId": params["timelineId"], "metadata": params["metadata"],
@@ -709,208 +671,6 @@ def seek_timecode(project, timeline, requested, timeout=3.0, resolve=None):
             return actual
         time.sleep(0.02)
     raise BridgeFailure("PREVIEW_READBACK_MISMATCH", "播放头未停在请求帧。", expected=requested, actual=actual)
-
-def preview_frame(resolve, project, scope, params, before=None):
-    require_active_project(resolve, project)
-    require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "Resolve 正在导出。")
-    timeline = timeline_for(project, params["timelineId"])
-    before = before if before is not None else timeline_snapshot(project, scope, timeline, resolve)
-    require(before["fingerprint"] == params["expectedFingerprint"], "VERSION_CONFLICT", "截图前时间线已改变。")
-    frame = params["frame"]
-    require(before["startFrame"] <= frame < before["endFrame"], "INVALID_RANGE", "截图帧超出时间线区间。")
-    output = params["outputPath"]
-    require(os.path.isabs(output) and output.lower().endswith(".png") and not os.path.exists(output), "INVALID_REQUEST", "检查图片需要新的绝对 PNG 路径。")
-    previous = project.GetCurrentTimeline()
-    previous_page = resolve.GetCurrentPage()
-    target_timecode = timeline.GetCurrentTimecode()
-    requested_timecode = frame_timecode(frame, before["fps"], before["dropFrame"])
-    current_timecode, restored = None, False
-    try:
-        require(project.SetCurrentTimeline(timeline), "VERSION_CONFLICT", "无法明确设置检查时间线。")
-        await_timeline(project, timeline, resolve=resolve)
-        require(resolve.OpenPage("edit"), "CAPABILITY_UNAVAILABLE", "无法明确设置合成截图页面。")
-        await_page(resolve, project, "edit")
-        current_timecode = seek_timecode(project, timeline, requested_timecode, resolve=resolve)
-        require(project.ExportCurrentFrameAsStill(output), "CAPABILITY_UNAVAILABLE", "Resolve 未能捕获当前合成画面。")
-        require_active_project(resolve, project)
-        require(project.GetCurrentTimeline().GetUniqueId() == timeline.GetUniqueId() and timeline.GetCurrentTimecode() == current_timecode,
-                "VERSION_CONFLICT", "捕获期间时间线或播放头已改变。")
-        require(timeline_snapshot(project, scope, timeline, resolve)["fingerprint"] == before["fingerprint"], "VERSION_CONFLICT", "捕获期间时间线内容已改变。")
-    finally:
-        active_project = resolve.GetProjectManager().GetCurrentProject()
-        active = project.GetCurrentTimeline() if active_project and active_project.GetUniqueId() == project.GetUniqueId() else None
-        restore_from = (current_timecode, requested_timecode, target_timecode) if current_timecode is None else (current_timecode,)
-        if active and active.GetUniqueId() == timeline.GetUniqueId() and timeline.GetCurrentTimecode() in restore_from:
-            try:
-                restored = bool(seek_timecode(project, timeline, target_timecode, resolve=resolve))
-                if previous and previous.GetUniqueId() != timeline.GetUniqueId():
-                    restored = bool(project.SetCurrentTimeline(previous)) and restored
-                    await_timeline(project, previous, resolve=resolve)
-                if resolve.GetCurrentPage() == "edit" and previous_page != "edit":
-                    resolve.OpenPage(previous_page)
-                    await_page(resolve, project, previous_page)
-            except BridgeFailure:
-                restored = False
-    return {"origin": "resolve-composite", "timelineId": timeline.GetUniqueId(), "frame": frame,
-            "timecode": requested_timecode, "fingerprint": before["fingerprint"], "uiRestored": restored}
-
-def render_job(project, job_id):
-    found = [job for job in project.GetRenderJobList() or [] if job.get("JobId") == job_id]
-    require(len(found) == 1, "RENDER_JOB_MISSING", "指定渲染任务不存在，未启动其他队列项。", jobId=job_id)
-    return found[0]
-
-def playback_policy(project):
-    settings = project.GetSettings()
-    return {key: settings.get(key) for key in ORIGINAL_PLAYBACK}
-
-def render_preset_evidence(resolve, project):
-    name = "MotionHarness Bridge delivery check " + str(uuid.uuid4())
-    require(project.SaveAsNewRenderPreset(name), "CAPABILITY_UNAVAILABLE", "无法核对导出预设的缓存策略。")
-    try:
-        with tempfile.TemporaryDirectory(prefix="mh-bridge-preset-") as directory:
-            require(resolve.ExportRenderPreset(name, directory), "CAPABILITY_UNAVAILABLE", "无法导出自有临时预设以核对原始画面策略。")
-            root = ET.parse(os.path.join(directory, name + ".xml")).getroot()
-            fields = {key: root.findtext(key) for key in ("UseRenderCachedImagesForRecording", "RecordFormatType", "RecordFormatSubType", "RecordAudioEnabled", "RecordBitDepth")}
-            require(fields == {"UseRenderCachedImagesForRecording": "false", "RecordFormatType": "mp4", "RecordFormatSubType": "avc1", "RecordAudioEnabled": "false", "RecordBitDepth": "8"}, "PLAYBACK_POLICY_UNVERIFIED", "当前导出预设没有通过原始画面和格式核对。", actual=fields)
-            return fields
-    finally:
-        project.DeleteRenderPreset(name)
-
-def create_render(resolve, project, scope, params):
-    require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "Resolve 已有输出任务在运行。")
-    timeline = timeline_for(project, params["timelineId"])
-    expected = params["expectedTimelineFingerprint"]
-    require(timeline_snapshot(project, scope, timeline, resolve)["fingerprint"] == expected, "VERSION_CONFLICT", "创建输出任务前时间线已改变。")
-    output, bounds = params["output"], params["range"]
-    path = output["filePath"]
-    require(os.path.isabs(path) and path.lower().endswith(".mp4") and not os.path.exists(path), "TARGET_OCCUPIED", "输出需要新的绝对 MP4 路径。")
-    previous = project.GetCurrentTimeline()
-    before_jobs = project.GetRenderJobList() or []
-    require(not any(os.path.realpath(job.get("TargetDir", "")) == os.path.realpath(os.path.dirname(path)) and job.get("OutputFilename") == os.path.basename(path) for job in before_jobs), "TARGET_OCCUPIED", "输出位置已被其他队列项占用。")
-    backup = "MotionHarness Bridge restore " + str(uuid.uuid4())
-    require(project.SaveAsNewRenderPreset(backup), "CAPABILITY_UNAVAILABLE", "无法保存原有导出配置，未修改设置。")
-    job_id = None
-    try:
-        require(project.SetCurrentTimeline(timeline), "VERSION_CONFLICT", "无法设置明确的输出时间线。")
-        await_timeline(project, timeline, resolve=resolve)
-        require(resolve.OpenPage("deliver"), "CAPABILITY_UNAVAILABLE", "无法明确设置输出页面。")
-        await_page(resolve, project, "deliver")
-        require(project.LoadRenderPreset("H.264 Master"), "CAPABILITY_UNAVAILABLE", "缺少经过验证的 H.264 Master 导出预设。")
-        require(project.SetCurrentRenderFormatAndCodec("mp4", "H264") and project.SetCurrentRenderMode(1), "CAPABILITY_UNAVAILABLE", "MP4/H.264 单文件输出不可用。")
-        settings = {"MarkIn": bounds["startFrame"], "MarkOut": bounds["endFrame"] - 1,
-                    "TargetDir": os.path.dirname(path), "CustomName": os.path.splitext(os.path.basename(path))[0],
-                    "UseUniqueFilenames": False, "ExportVideo": True, "ExportAudio": False,
-                    "FormatWidth": output["width"], "FormatHeight": output["height"], "FrameRate": output["fps"]["num"] / output["fps"]["den"],
-                    "PixelAspectRatio": "square", "VideoQuality": 0 if output["quality"] == "Best" else max(2400, int(output["width"] * output["height"] * output["fps"]["num"] / output["fps"]["den"] * 0.15 / 1000)),
-                    "ColorSpaceTag": "Rec.709", "GammaTag": "Gamma 2.4",
-                    "ExportSubtitle": False, "DataBurnIn": "None"}
-        require(project.SetRenderSettings(settings), "CAPABILITY_UNAVAILABLE", "Resolve 拒绝明确的输出设置。")
-        preset_evidence = render_preset_evidence(resolve, project)
-        require_active_project(resolve, project)
-        require(timeline_snapshot(project, scope, timeline, resolve)["fingerprint"] == expected, "VERSION_CONFLICT", "配置输出期间时间线已改变。")
-        job_id = project.AddRenderJob()
-        require(job_id, "APPLY_OUTCOME_UNKNOWN", "Resolve 未返回创建的任务 ID；必须按输出路径核对后恢复。")
-        job = render_job(project, job_id)
-        require(job.get("IsExportVideo") is True and job.get("IsExportAudio") is False and job.get("FormatWidth") == output["width"] and job.get("FormatHeight") == output["height"]
-                and int(job.get("MarkIn", -1)) == bounds["startFrame"] and int(job.get("MarkOut", -1)) == bounds["endFrame"] - 1
-                and os.path.realpath(job.get("TargetDir", "")) == os.path.realpath(os.path.dirname(path))
-                and job.get("OutputFilename") == os.path.basename(path) and job.get("ExportAlpha") is False
-                and fps_value(job.get("FrameRate")) == output["fps"] and job.get("VideoFormat") == "MP4" and job.get("VideoCodec") == "H.264" and job.get("RenderMode") == "Single clip",
-                "APPLY_OUTCOME_UNKNOWN", "已创建任务的输出设置与请求不一致，未开始输出。", job=job)
-        old = {job["JobId"]: job for job in before_jobs}
-        after = {job["JobId"]: job for job in project.GetRenderJobList() or []}
-        require(all(after.get(key) == value for key, value in old.items()), "APPLY_OUTCOME_UNKNOWN", "创建期间已有队列项发生变化，停止启动。")
-    finally:
-        active = resolve.GetProjectManager().GetCurrentProject()
-        if active and active.GetUniqueId() == project.GetUniqueId():
-            restored = project.LoadRenderPreset(backup)
-            if restored:
-                project.DeleteRenderPreset(backup)
-            if previous and project.GetCurrentTimeline().GetUniqueId() == timeline.GetUniqueId():
-                project.SetCurrentTimeline(previous)
-                await_timeline(project, previous, resolve=resolve)
-    return {"jobId": job_id, "job": job, "jobFingerprint": fingerprint(job), "presetEvidence": preset_evidence}
-
-def start_render(resolve, project, scope, params):
-    require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "Resolve 正在执行其他渲染；未启动队列。")
-    job = render_job(project, params["jobId"])
-    require(params.get("expectedJobFingerprint") and fingerprint(job) == params["expectedJobFingerprint"], "VERSION_CONFLICT", "队列任务的输出设置已改变或没有核对记录，未启动。")
-    require(project.GetRenderJobStatus(params["jobId"]).get("JobStatus") == "Ready", "VERSION_CONFLICT", "目标任务已不处于待开始状态。")
-    timeline = timeline_for(project, params["timelineId"])
-    require(project.SetCurrentTimeline(timeline), "VERSION_CONFLICT", "无法明确设置指定输出任务的时间线。")
-    await_timeline(project, timeline, resolve=resolve)
-    require(resolve.OpenPage("deliver"), "CAPABILITY_UNAVAILABLE", "无法明确设置指定任务的输出上下文。")
-    await_page(resolve, project, "deliver")
-    before = timeline_snapshot(project, scope, timeline, resolve)
-    require(before["fingerprint"] == params["expectedFingerprint"], "VERSION_CONFLICT", "启动前时间线已改变，拒绝旧回执。")
-    previous = playback_policy(project)
-    try:
-        require(project.SetSettings(ORIGINAL_PLAYBACK) and playback_policy(project) == ORIGINAL_PLAYBACK, "PLAYBACK_POLICY_UNVERIFIED", "未能明确关闭代理、优化媒体和渲染缓存；未开始输出。")
-        after = timeline_snapshot(project, scope, timeline, resolve)
-        semantic = lambda data: {key: value for key, value in data.items() if key not in ("fingerprint", "playbackPolicy")}
-        require(semantic(before) == semantic(after), "VERSION_CONFLICT", "准备原始画面期间目标内容已改变，未开始输出。")
-        require(project.StartRendering([params["jobId"]], False), "APPLY_OUTCOME_UNKNOWN", "Resolve 未确认启动指定任务，必须查询该 ID；不能重启整个队列。")
-    except Exception:
-        if not project.IsRenderingInProgress() and playback_policy(project) == ORIGINAL_PLAYBACK:
-            project.SetSettings(previous)
-        raise
-    return {"jobId": params["jobId"], "job": job, "previousPolicy": previous, "deliveryPolicy": "originals"}
-
-def finish_render(resolve, project, params):
-    render_job(project, params["jobId"])
-    require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "仍有渲染运行，保留原始画面模式直至可核对的终态。")
-    expected, actual = params["playbackPolicy"], playback_policy(project)
-    require(set(expected) == set(ORIGINAL_PLAYBACK), "RECOVERY_EVIDENCE_MISSING", "缺少本任务开始前的播放设置。")
-    if actual != expected:
-        require(actual == ORIGINAL_PLAYBACK, "VERSION_CONFLICT", "播放设置已被其他控制端修改，未覆盖其新设置。", actual=actual, original=expected)
-        require(project.SetSettings(expected) and playback_policy(project) == expected, "APPLY_OUTCOME_UNKNOWN", "输出已经结束，但原播放设置尚未恢复。")
-    return {"jobId": params["jobId"], "playbackPolicy": playback_policy(project), "restored": True}
-
-def export_references(resolve, project, scope, params):
-    require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "输出后画面核对需要已完成渲染的目标工程。")
-    timeline = timeline_for(project, params["timelineId"])
-    before = timeline_snapshot(project, scope, timeline, resolve)
-    require(before["fingerprint"] == params["expectedTimelineFingerprint"], "VERSION_CONFLICT", "输出后的时间线已改变，不能生成原回执的参考画面。")
-    directory = params["outputDirectory"]
-    require(os.path.isabs(directory) and os.path.isdir(directory), "INVALID_REQUEST", "检查参考图片需要明确的输出目录。")
-    original = playback_policy(project)
-    frames = []
-    try:
-        require(project.SetSettings(ORIGINAL_PLAYBACK) and playback_policy(project) == ORIGINAL_PLAYBACK, "PLAYBACK_POLICY_UNVERIFIED", "无法使用原始媒体核对输出。")
-        current = timeline_snapshot(project, scope, timeline, resolve)
-        semantic = lambda data: {key: value for key, value in data.items() if key not in ("fingerprint", "playbackPolicy")}
-        require(semantic(before) == semantic(current), "VERSION_CONFLICT", "设置原始画面策略期间时间线已改变。")
-        count = params["range"]["endFrame"] - params["range"]["startFrame"]
-        for index in sorted(set((0, count // 2, count - 1))):
-            frame = params["range"]["startFrame"] + index
-            path = os.path.join(directory, "%09d.png" % index)
-            preview_frame(resolve, project, scope, {"timelineId": params["timelineId"], "frame": frame, "expectedFingerprint": current["fingerprint"], "outputPath": path})
-            frames.append({"frame": frame, "index": index, "filePath": path})
-    finally:
-        active = resolve.GetProjectManager().GetCurrentProject()
-        if active and active.GetUniqueId() == project.GetUniqueId() and playback_policy(project) == ORIGINAL_PLAYBACK:
-            require(project.SetSettings(original) and playback_policy(project) == original, "APPLY_OUTCOME_UNKNOWN", "参考图片已生成，但原始播放设置未恢复。")
-    return {"frames": frames, "origin": "resolve-composite-original-media", "timelineFingerprint": before["fingerprint"]}
-
-def preview_original(resolve, project, scope, params):
-    require(not project.IsRenderingInProgress(), "RESOLVE_BUSY", "不能在导出期间改变合成画面检查策略。")
-    timeline = timeline_for(project, params["timelineId"])
-    before = timeline_snapshot(project, scope, timeline, resolve)
-    require(before["fingerprint"] == params["expectedFingerprint"], "VERSION_CONFLICT", "原始合成画面检查前时间线已改变。")
-    original = playback_policy(project)
-    try:
-        require(project.SetSettings(ORIGINAL_PLAYBACK) and playback_policy(project) == ORIGINAL_PLAYBACK, "PLAYBACK_POLICY_UNVERIFIED", "无法确定原始媒体检查策略。")
-        current = timeline_snapshot(project, scope, timeline, resolve)
-        semantic = lambda data: {key: value for key, value in data.items() if key not in ("fingerprint", "playbackPolicy")}
-        require(semantic(before) == semantic(current), "VERSION_CONFLICT", "检查策略切换期间时间线已改变。")
-        result = preview_frame(resolve, project, scope, {**params, "expectedFingerprint": current["fingerprint"]}, before=current)
-    finally:
-        active = resolve.GetProjectManager().GetCurrentProject()
-        if active and active.GetUniqueId() == project.GetUniqueId():
-            require(playback_policy(project) == ORIGINAL_PLAYBACK, "VERSION_CONFLICT", "检查期间播放策略被另一控制端修改，未覆盖新设置。")
-            require(project.SetSettings(original) and playback_policy(project) == original, "APPLY_OUTCOME_UNKNOWN", "检查完成，但播放设置未恢复。")
-    require(timeline_snapshot(project, scope, timeline, resolve)["fingerprint"] == before["fingerprint"], "VERSION_CONFLICT", "原始合成截图后的时间线已改变。")
-    return {**result, "fingerprint": before["fingerprint"], "captureFingerprint": current["fingerprint"], "mediaPolicy": "originals", "playbackPolicyRestored": True}
 
 def selection_snapshot(resolve, plain_media_only=False):
     def plain_item(item):
@@ -1019,88 +779,11 @@ def entry_target(resolve, project, scope, params):
             "VERSION_CONFLICT", "读取管理入口期间素材身份或文件发生变化。")
     return result
 
-def inspector_operation(resolve, params):
-    require(params.get("experimental") is True, "CAPABILITY_UNAVAILABLE", "检查器入口尚待实机验收，仅开放明确的隔离实验操作。")
-    require(params.get("remove") or params.get("compositionOnly") is True, "CAPABILITY_UNAVAILABLE",
-            "ImportFusionComp 不能创建 Edit 检查器效果，请通过原生特效库应用 MotionHarness Bridge 模板。")
-    identity = params["identity"]
-    require(identity.get("schemaVersion") == 1, "INVALID_REQUEST", "检查器入口身份版本无效。")
-    selected = selection_snapshot(resolve)
-    require(selected["fingerprint"] == params["expectedSelectionFingerprint"] and selected["selectedCount"] == 1,
-            "VERSION_CONFLICT", "挂载前所选片段已改变。")
-    require(selected["timelineId"] == params["timelineId"] and selected["item"]["id"] == params["itemId"]
-            and selected["item"]["mediaPoolItemId"] == identity["mediaPoolItemId"], "VERSION_CONFLICT", "目标片段与入口身份不一致。")
-    project, scope = project_for(resolve, {"databaseId": identity["databaseId"], "projectId": identity["projectId"]})
-    timeline = project.GetCurrentTimeline()
-    item = (timeline.GetSelectedClips() or [None])[0]
-    link = json.loads(selected["item"]["bridgeMetadata"] or "null")
-    require(isinstance(link, dict) and link.get("sourceId") == identity["sourceId"] and link.get("bindingId") == identity["bindingId"],
-            "VERSION_CONFLICT", "媒体的桥接身份已改变。")
-    owned = inspector.read_entry(item)
-    if owned:
-        require(owned["identity"] == identity, "VERSION_CONFLICT", "已有入口属于其他桥接工作目录。")
-    if params.get("remove"):
-        require(owned, "TARGET_OCCUPIED", "未找到完整且未改动的自有入口，未删除用户合成。")
-        tracks = [track for track in range(1, timeline.GetTrackCount("video") + 1)
-                  if any(clip.GetUniqueId() == item.GetUniqueId() for clip in (timeline.GetItemListInTrack("video", track) or []))]
-        require(len(tracks) == 1 and not timeline.GetIsTrackLocked("video", tracks[0]), "TARGET_LOCKED", "入口所在轨道已锁定或无法明确定位，未移除。")
-        names = item.GetFusionCompNameList() or []
-        require(len(names) == 1, "VERSION_CONFLICT", "Fusion 合成列表已改变。")
-        require(selection_snapshot(resolve)["fingerprint"] == selected["fingerprint"], "VERSION_CONFLICT", "移除前所选片段已改变。")
-        require(item.DeleteFusionCompByName(names[0]), "APPLY_OUTCOME_UNKNOWN", "移除入口的宿主结果不明，请先检查片段。")
-        require(item.GetFusionCompCount() == 0, "APPLY_OUTCOME_UNKNOWN", "移除后的合成数量未能核实。")
-        require_active_project(resolve, project)
-        return {"removed": True, "itemId": item.GetUniqueId(), "identity": identity}
-    if owned:
-        return {"attached": True, "reused": True, "itemId": item.GetUniqueId(), "entry": owned, "nativeValidation": "pending"}
-    require(item.GetFusionCompCount() == 0, "TARGET_OCCUPIED", "片段已有 Fusion 合成，未覆盖。")
-    before = timeline_snapshot(project, scope, timeline, resolve)
-    targets = [value for value in before["items"] if value["id"] == item.GetUniqueId()]
-    require(len(targets) == 1 and not targets[0]["unsupported"] and not targets[0].get("trackLocked"),
-            "UNSUPPORTED_TIMELINE_ITEM", "实验入口只接受完整读回通过、未锁定的普通 MotionHarness 片段。")
-    with open(params["compositionPath"], "rb") as stream:
-        data = stream.read()
-    require(hashlib.sha256(data).hexdigest() == params["compositionSha256"] and data.startswith(b"-- MH Resolve Bridge inspector v1\n"),
-            "VERSION_CONFLICT", "待挂载入口文件已改变。")
-    require(selection_snapshot(resolve)["fingerprint"] == selected["fingerprint"], "VERSION_CONFLICT", "导入前所选片段已改变。")
-    try:
-        comp = item.ImportFusionComp(params["compositionPath"])
-        require(comp and item.GetFusionCompCount() == 1, "APPLY_OUTCOME_UNKNOWN", "入口导入结果不明。")
-        macro, media_in, media_out = (comp.FindTool(name) for name in ("MHBridge", "MediaIn1", "MediaOut1"))
-        require(macro and media_in and media_out, "APPLY_OUTCOME_UNKNOWN", "入口图结构未能读回。")
-        media_in.SetInput("MediaID", item.GetMediaPoolItem().GetMediaId(), 0)
-        require(macro.ConnectInput("MainInput1", media_in.FindMainOutput(1)) and media_out.ConnectInput("Input", macro.FindMainOutput(1)),
-                "APPLY_OUTCOME_UNKNOWN", "入口图像连接未能核实。")
-        receipt = {"schemaVersion": 1, "identity": identity, "graphFingerprint": inspector.graph(comp, identity), "nativeValidation": "pending"}
-        evidence = otio_evidence(resolve, timeline)
-        rate = before["fps"]["num"] / before["fps"]["den"]
-        target = targets[0]
-        details = evidence["tracks"][target["track"] - 1]
-        matches = []
-        for clip in details["clips"]:
-            if clip["startSeconds"] is None or clip["durationSeconds"] is None: continue
-            parsed = urlparse(clip.get("path") or "")
-            path = unquote(parsed.path) if parsed.scheme == "file" and parsed.netloc in ("", "localhost") else clip.get("path")
-            if (abs(clip["startSeconds"] * rate - (target["startFrame"] - before["startFrame"])) < 0.01
-                    and abs(clip["durationSeconds"] * rate - (target["endFrame"] - target["startFrame"])) < 0.01
-                    and path and os.path.realpath(path) == os.path.realpath(item.GetMediaPoolItem().GetClipProperty("File Path"))):
-                matches.append(clip)
-        require(len(matches) == 1, "APPLY_OUTCOME_UNKNOWN", "无法将入口的 OTIO 效果对应到明确片段。")
-        receipt["otioEffectsFingerprint"] = inspector.signature(inspector.unknown_effects(matches[0].get("effects", []), SUPPORTED_INSPECTOR_EFFECTS))
-        comp.SetData(inspector.DATA_KEY, receipt)
-        require(inspector.read_entry(item) == receipt, "APPLY_OUTCOME_UNKNOWN", "入口身份和图结构未能完整核实。")
-        require_active_project(resolve, project)
-        return {"attached": True, "reused": False, "itemId": item.GetUniqueId(), "entry": receipt, "nativeValidation": "pending"}
-    except Exception as error:
-        raise BridgeFailure("APPLY_OUTCOME_UNKNOWN", "检查器挂载可能已部分完成，请先检查目标片段，不要直接重放导入。", diagnostic=str(error), itemId=item.GetUniqueId())
-
 def dispatch(resolve, operation, params):
     if operation == "ofx_source_target":
         return ofx_source_target(resolve, params)
     if operation == "selection":
         return selection_snapshot(resolve, plain_media_only=params.get("plainMediaOnly") is True)
-    if operation == "inspector":
-        return inspector_operation(resolve, params)
     if operation in ("connection", "target"):
         manager = resolve.GetProjectManager()
         project = manager.GetCurrentProject()
@@ -1133,8 +816,7 @@ def dispatch(resolve, operation, params):
                 "frameConvention": "half-open",
                 "profile": {"platform": sys.platform, "architecture": platform.machine()},
                 "timelineReadback": "top-level-video; native speed/properties/fades and conservative OTIO structure check"}
-    proof = params if operation in ("render_status", "cancel_render") else None
-    project, scope = project_for(resolve, params.get("scope"), proof)
+    project, scope = project_for(resolve, params.get("scope"))
     if operation == "entry_target":
         return entry_target(resolve, project, scope, params)
     if operation in ("legacy_preview", "legacy_convert", "legacy_check"):
@@ -1151,29 +833,6 @@ def dispatch(resolve, operation, params):
         found = [media for media in all_media(project.GetMediaPool().GetRootFolder()) if os.path.realpath(media.GetClipProperty("File Path") or "") == path]
         require(len(found) <= 1, "RECOVERY_CONFLICT", "多个素材池对象指向待恢复的产物，未按名称猜测。")
         return media_snapshot(project, scope, found[0], resolve) if found else None
-    if operation == "preview":
-        return preview_original(resolve, project, scope, params) if params.get("mediaPolicy") == "originals" else preview_frame(resolve, project, scope, params)
-    if operation == "create_render":
-        return create_render(resolve, project, scope, params)
-    if operation == "start_render":
-        return start_render(resolve, project, scope, params)
-    if operation == "finish_render":
-        return finish_render(resolve, project, params)
-    if operation == "export_references":
-        return export_references(resolve, project, scope, params)
-    if operation == "find_render":
-        path = os.path.realpath(params["filePath"])
-        jobs = [job for job in project.GetRenderJobList() or [] if os.path.realpath(os.path.join(job.get("TargetDir", ""), job.get("OutputFilename", ""))) == path]
-        require(len(jobs) <= 1, "RECOVERY_CONFLICT", "多个队列项指向同一输出路径，未按名称猜测。")
-        expected = params.get("expected")
-        if jobs and expected:
-            job, output, bounds = jobs[0], expected["output"], expected["range"]
-            timeline = timeline_for(project, expected["timelineId"])
-            require(sum(t.GetName() == timeline.GetName() for t in timelines(project)) == 1, "RECOVERY_CONFLICT", "队列接口缺少稳定时间线 ID，存在同名时间线时不能据队列显示名称恢复。")
-            require(job.get("TimelineName") == timeline.GetName() and job.get("FormatWidth") == output["width"] and job.get("FormatHeight") == output["height"] and fps_value(job.get("FrameRate")) == output["fps"]
-                    and job.get("MarkIn") == bounds["startFrame"] and job.get("MarkOut") == bounds["endFrame"] - 1 and job.get("VideoCodec") == "H.264" and job.get("IsExportAudio") is False and job.get("ExportAlpha") is False,
-                    "RECOVERY_CONFLICT", "中断队列项的时间线、区间或格式与原请求不一致。")
-        return {"jobId": jobs[0]["JobId"], "status": project.GetRenderJobStatus(jobs[0]["JobId"]), "jobFingerprint": fingerprint(jobs[0])} if jobs else None
     if operation == "find_binding":
         found = []
         for media in all_media(project.GetMediaPool().GetRootFolder()):
@@ -1185,15 +844,6 @@ def dispatch(resolve, operation, params):
                 pass
         require(len(found) <= 1, "RECOVERY_CONFLICT", "多个媒体对象拥有同一绑定身份，未自动选择。")
         return media_snapshot(project, scope, found[0], resolve) if found else None
-    if operation in ("render_status", "cancel_render"):
-        render_job(project, params["jobId"])
-        status = project.GetRenderJobStatus(params["jobId"])
-        if operation == "cancel_render" and status.get("JobStatus") == "Rendering":
-            running = [job["JobId"] for job in project.GetRenderJobList() or [] if project.GetRenderJobStatus(job["JobId"]).get("JobStatus") == "Rendering"]
-            require(running == [params["jobId"]], "RESOLVE_BUSY", "有其他任务正在运行，未调用全局 StopRendering。", running=running)
-            project.StopRendering()
-            status = project.GetRenderJobStatus(params["jobId"])
-        return status
     if operation == "media_identity":
         media = media_for(project, params["mediaPoolItemId"])
         result = media_identity(project, scope, media)
@@ -1233,12 +883,13 @@ def dispatch(resolve, operation, params):
                     "APPLY_OUTCOME_UNKNOWN" if publication else "VERSION_CONFLICT", "重连前原素材的身份或关联已改变。")
             require(project.GetMediaPool().RelinkClips([media], os.path.dirname(path)), "APPLY_OUTCOME_UNKNOWN", "Resolve 未确认重连版本目录，需读回核对后处理。")
             current_properties = media.GetClipProperty() or {}
-            for key in ("Alpha mode", "Input Color Space", "Input Gamma", "Data Level", "PAR", "Field Dominance", "Clip Name"):
+            preserved = (*INTERPRETATION_PROPERTIES, "Clip Name")
+            for key in preserved:
                 wanted = before["clipProperties"].get(key)
                 if wanted is not None and current_properties.get(key) != wanted:
                     require(media.SetName(wanted) if key == "Clip Name" else media.SetClipProperty(key, wanted), "APPLY_OUTCOME_UNKNOWN", "素材已替换，但媒体解释未能恢复。", property=key, expected=wanted)
             readback = media.GetClipProperty() or {}
-            require(all(readback.get(key) == before["clipProperties"].get(key) for key in ("Alpha mode", "Input Color Space", "Input Gamma", "Data Level", "PAR", "Field Dominance", "Clip Name") if key in before["clipProperties"]),
+            require(all(readback.get(key) == before["clipProperties"].get(key) for key in preserved if key in before["clipProperties"]),
                     "APPLY_OUTCOME_UNKNOWN", "媒体解释读回与替换前不同，需核对原生状态。")
         set_metadata(media, {**before["metadata"], **params["metadata"]})
         after = media_identity(project, scope, media)
@@ -1317,9 +968,8 @@ def dispatch(resolve, operation, params):
 
 def main():
     try:
-        scratch = os.environ.get("MH_BRIDGE_SCRATCH")
+        scratch = scratch_dir()
         if scratch:
-            os.makedirs(scratch, mode=0o700, exist_ok=True)
             tempfile.tempdir = scratch
         request = json.load(sys.stdin)
         result = dispatch(connect(), request["operation"], request.get("params", {}))

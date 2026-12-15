@@ -1,4 +1,4 @@
-import {TimelinePlayhead,TimelineTrack} from '@motionharness/ui/timeline';
+import {TimelineGrid,TimelinePlayhead,TimelineTrack} from '@motionharness/ui/timeline';
 import { Plus } from 'lucide-react';
 import { createContext, memo, useContext, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { Button } from '@motionharness/ui/button';
@@ -10,7 +10,6 @@ import { timelineTimeToPixel } from '../../studio/timeline.js';
 import { visibleTimelineKeys } from '../../studio/timeline-window.js';
 import { TimelineRangeBar, type TimelineGeometry, type useTimelineRanges } from './TimelineRanges.js';
 import type { TimingLock } from '../../studio/timing-lock.js';
-import {TimelineGrid} from './TimelineAxis.js';
 import type { TimelineRangeMove } from '../../studio/timeline-range-preview.js';
 import {pendingLayerDeletions} from '../../studio/pending-deletion.js';
 import {PendingDeletionHint} from '../layers/PendingDeletionHint.js';
@@ -161,7 +160,6 @@ export const TimelineRowView = memo(function TimelineRowView({ waveform,retime,m
   layerDragging, dropAllowed, dropScope, layerSettled, range, showRange = true, rangeLock, rangeDisabled, rangeSelectionDisabled, rangeDragging, rangeLinked, rangeLinkSource, keysDisabled, timeShift = 0 }: Props) {
   const { text } = useStudioI18n(), { instanceId, label, property } = row, { width } = geometry;
   const legend = curveLegend?.(row);
-  const keyGeometry = timeShift ? {...geometry,scroll:geometry.scroll-timeShift*geometry.pixelsPerSecond} : geometry;
   const selectHeading = () => property ? ports.current.selectInstance?.(instanceId, row.markers[0]?.members[0]) : ports.current.selectInstance?.(instanceId);
   const holdEndpoint = (time: number) => time + (ghost && row.markers.some(marker =>
     Math.abs(marker.time - time) < 1e-9 && ghost.ids.includes(marker.members[0].keyframeId)) ? ghost.delta : 0);

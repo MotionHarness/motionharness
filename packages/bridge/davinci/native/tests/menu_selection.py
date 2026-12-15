@@ -3,66 +3,32 @@
 import json
 import hashlib
 import os
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-class Media:
-    def __init__(self, linked=True):
-        self.linked = linked
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+from fake_resolve import FakeItem, FakeMedia, FakeProject, FakeResolve, FakeTimeline, bridge_metadata
 
-    def GetUniqueId(self):
-        return "media-video"
+Item = lambda kind="video", identifier="video", linked=True: FakeItem(
+    FakeMedia("media-video", metadata=bridge_metadata("video") if linked else {}), identifier, kind=kind)
 
-    def GetThirdPartyMetadata(self):
-        return {"motionharness.bridge": json.dumps({"schemaVersion": 1, "bindingId": "binding-video",
-                "sourceId": "source-video", "artifactId": "artifact-video"})} if self.linked else {}
 
-class Item:
-    def __init__(self, kind="video", identifier="video", linked=True):
-        self.kind, self.identifier, self.media = kind, identifier, Media(linked)
-
-    def GetType(self):
-        return self.kind
-
-    def GetUniqueId(self):
-        return self.identifier
-
-    def GetMediaPoolItem(self):
-        return self.media
-
-class Timeline:
+class ChangingTimeline(FakeTimeline):
     def __init__(self, selected, changes=False):
-        self.selected, self.changes, self.reads = selected, changes, 0
-
-    def GetUniqueId(self):
-        return "timeline"
+        super().__init__(selected=selected)
+        self.changes, self.reads = changes, 0
 
     def GetSelectedClips(self):
         self.reads += 1
         return [] if self.changes and self.reads > 1 else self.selected
 
-class Resolve:
-    def __init__(self, selected, changes=False):
-        self.timeline = Timeline(selected, changes)
 
-    def GetProjectManager(self):
-        return self
-
-    def GetCurrentProject(self):
-        return self
-
-    def GetCurrentDatabase(self):
-        return {"DbType": "Disk", "DbName": "isolated test"}
-
-    def GetCurrentTimeline(self):
-        return self.timeline
-
-    def GetUniqueId(self):
-        return "project"
-
-    def IsRenderingInProgress(self):
-        return False
+Resolve = lambda selected, changes=False: FakeResolve(
+    FakeProject(current=ChangingTimeline(selected, changes)),
+    database={"DbType": "Disk", "DbName": "isolated test"})
 
 def main():
     repository = Path(__file__).resolve().parents[5]

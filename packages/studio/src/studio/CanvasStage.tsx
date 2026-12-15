@@ -5,7 +5,7 @@ import { StudioChrome } from "../lib/theme.js";
 import { basicBindings, evaluatedBasicTransform, basicTransformEdits } from './basic-transform.js';
 import { applyTransformOffset, basicTransformMatrix, changeBasicAnchor, type BasicTransformValue, type BasicProperty, type TransformOffset } from '@motionharness/sdk/basic-properties';
 import { applyCompositionBatch, type CompositionOperation } from '@motionharness/core/composition-commands';
-import { ViewportControls } from "../components/canvas/ViewportControls.js";
+import { CanvasGate, ViewportControls } from "../components/canvas/ViewportControls.js";
 import { CanvasContextMenu } from '../components/canvas/CanvasContextMenu.js';
 import { canvasElementOwner, canvasHits, canvasHitInstances, canvasOwnerSelector, canvasTransformTarget, type CanvasHit, type CanvasMenuTarget } from './canvas-menu.js';
 import {useAiMarkers,type MarkerLocation} from './ai-markers.js';
@@ -650,13 +650,7 @@ export function CanvasStage({
         />
         {aiMarkers&&<CanvasMarkers document={document} time={annotationTime} playing={playing} viewport={viewport??{x:0,y:0,scale:1}}/>}
         <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={markerSelection??markerDraft?.anchor} viewport={viewport??{x:0,y:0,scale:1}} color={markerSelection?aiMarkers?.creationColor??'#169cff':markerDraft?.color??'#169cff'}/></StudioChrome>
-        {viewport && <div className="studio-canvas-gate" aria-hidden="true" style={{
-          left: 0,
-          top: 0,
-          transform: `translate(${viewport.x}px, ${viewport.y}px)`,
-          width: document.settings.width * viewport.scale,
-          height: document.settings.height * viewport.scale,
-        }}><i/><i/><i/><i/></div>}
+        {viewport && <CanvasGate viewport={viewport} settings={document.settings} />}
       </div>
       <CanvasContextMenu target={locked?undefined:menu} close={()=>setMenu(undefined)} document={document} schema={schema}
         annotate={aiMarkers&&menu?.marker?()=>{void aiMarkers.add(menu.marker!,new DOMRect(menu.x,menu.y,1,1));}:undefined}

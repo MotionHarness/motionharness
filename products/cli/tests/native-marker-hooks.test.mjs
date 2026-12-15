@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {spawn} from 'node:child_process';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chromium} from 'playwright-core';
-import {PNG} from 'pngjs';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeBinary,nativeFixture,openBrowserPage,readPng} from './native-harness.mjs';
 
-const binary=fileURLToPath(new URL('../target/debug/MotionHarness',import.meta.url));
+const binary=nativeBinary;
 const evidence=fileURLToPath(new URL('../../../.tmp/agent-markers/',import.meta.url));
 function hook(f,args=[],input){return new Promise((resolve,reject)=>{
  const child=spawn(binary,['hook','context',...args],{env:f.env,cwd:f.root,stdio:['pipe','pipe','pipe']});let stdout='',stderr='';
@@ -76,10 +73,9 @@ test('Studio deletion, live Hook snapshots, source removal, completion and packa
  assert.equal(Object.values(removed.document.timeMarkers??{}).length,0,'removable list items need no source-edit request');
  const before=join(f.root,'visible.png'),after=join(f.root,'hidden.png');
  await run('preview','--time','0.5','--output',before);
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});
+ const {browser,page,errors}=await openBrowserPage(null,{viewport:{width:1440,height:1050},formatError:error=>error.message,url:project.url+'/?lang=en'});
  try{
-  const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(project.url+'/?lang=en');await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'MotionHarness Studio',exact:true}).waitFor();
   await page.locator('[data-studio-shell][data-mode="pro"]').waitFor();
   const row=page.locator(`.studio-timeline-row[data-timeline-instance="${id}"]`).filter({visible:true}).first();
   const select=()=>row.locator('[data-telemetry-id="timeline.layer.select"]').click();
@@ -101,7 +97,7 @@ test('Studio deletion, live Hook snapshots, source removal, completion and packa
   await run('marker','edit','--json',JSON.stringify({operation:'upsert',markers:[{id:'manual',start:0,label:'Manual request',origin:'user'}]}));
   assert.notEqual((await run('inspect')).userMarkers.version,first.version);
   await run('preview','--time','0.5','--output',after);
-  const a=PNG.sync.read(await readFile(before)),b=PNG.sync.read(await readFile(after));
+  const a=await readPng(before),b=await readPng(after);
   const redPixels=image=>{let count=0;for(let at=0;at<image.data.length;at+=4)if(image.data[at]>200&&image.data[at+1]<30&&image.data[at+2]<30)count++;return count;};
   assert(redPixels(a)>100,'the original prepared frame contains the red layer');assert.equal(redPixels(b),0,'pending layer is absent from prepared pixels');
   await page.keyboard.press('Escape');await page.mouse.move(1300,900);

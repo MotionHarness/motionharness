@@ -1,15 +1,7 @@
+mod common;
+use common::fixture;
 use mh_edit_kernel::{document, undo};
-use serde_json::{json, Value};
-
-fn fixture() -> (Value, Value) {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../products/cli/tests/fixtures/domain-contract.json"
-    ))
-    .unwrap();
-    let schema = vectors["schema"].clone();
-    let document = document::create(&schema, &json!({})).unwrap();
-    (schema, document)
-}
+use serde_json::json;
 
 #[test]
 fn seek_undoes_and_redoes_multiple_edits_as_one_revision() {

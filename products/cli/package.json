@@ -31,7 +31,6 @@
   "devDependencies": {
     "@motionharness/core": "workspace:*",
     "@motionharness/project-format": "workspace:*",
-    "@motionharness/renderer": "workspace:*",
     "@motionharness/sdk": "workspace:*",
     "@motionharness/studio": "workspace:*",
     "@motionharness/ui": "workspace:*",

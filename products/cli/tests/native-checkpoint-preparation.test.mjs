@@ -4,28 +4,19 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {access,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {PNG} from 'pngjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,readPngPixel} from './native-harness.mjs';
 
 const standardSource=(color,gate='')=>`export default async ({root})=>{${gate}return {prepareFrame(){root.style.background='${color}';},dispose(){root.replaceChildren();}};};`;
 const proSource=(color,gate='')=>`import {defineComponent,defineComposition,Canvas} from '@motionharness/sdk';
 const Scene=defineComponent({id:'scene',parameters:{},component(){return <Canvas width={64} height={48} draw={async({context:ctx,pixelWidth,pixelHeight})=>{${gate}ctx.fillStyle='${color}';ctx.fillRect(0,0,pixelWidth,pixelHeight);}}/>;}});
 export default defineComposition({id:'composition',component:Scene,width:64,height:48,fps:4,duration:2});`;
 
-async function standard(f,source) {
-  const directory=join(f.root,'project');await f.run('new',directory);
-  await writeFile(join(directory,'mh.json'),JSON.stringify({version:3,projectType:'standard',runtimeVersion:1,entry:'src/scene.js',width:64,height:48,duration:2,fps:4}));
-  await writeFile(join(directory,'src/scene.js'),source);
-  return {directory,...await f.run('open',directory)};
-}
+const standard=(f,scene)=>f.standardProject('project',{config:{width:64,height:48,duration:2,fps:4},scene});
 async function request(project,path,input) {
   const response=await fetch(`${project.sessionUrl}/api/${path}`,input===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
   return {ok:response.ok,status:response.status,body:await response.json()};
 }
-async function pixel(path) {
-  const image=PNG.sync.read(await readFile(path));
-  return [...image.data.subarray((Math.floor(image.height/2)*image.width+Math.floor(image.width/2))*4,(Math.floor(image.height/2)*image.width+Math.floor(image.width/2))*4+4)];
-}
+const pixel=path=>readPngPixel(path);
 async function barrier(t) {
   let released=false,arrive,release;
   const arrived=new Promise(resolve=>{arrive=resolve;}), pending=new Set();

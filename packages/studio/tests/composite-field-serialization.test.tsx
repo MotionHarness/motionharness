@@ -1,13 +1,11 @@
-// @vitest-environment jsdom
 import { useState, type ReactNode } from "react";
-import { act, cleanup, fireEvent, render as renderBase, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render as renderBase, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { geometryValue, type GeometryValue } from "@motionharness/sdk/geometry";
 import { GeometryControls } from "../src/components/parameters/GeometryControls.js";
 import { ParameterField } from "../src/components/parameters/ParameterField.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
 const render = (ui: ReactNode) => renderBase(<StudioThemeProvider>{ui}</StudioThemeProvider>);
-afterEach(cleanup);
 
 it.each(["geometry", "transform"] as const)("%s serializes sibling axes without losing earlier writes", async (kind) => {
   let release!: () => void;

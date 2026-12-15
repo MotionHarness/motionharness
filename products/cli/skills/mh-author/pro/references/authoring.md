@@ -205,7 +205,7 @@ field.select({
 Keep option values stable; labels and ordering may change without rewriting saved
 values. When `animatable: true`, choices switch at keyframes rather than interpolate.
 Removing a value still used by an instance or keyframe requires explicit resolution;
-changing the default does not reset existing instances.
+changing the default updates only fields still following it.
 
 ## Parameter bounds and composition timing
 

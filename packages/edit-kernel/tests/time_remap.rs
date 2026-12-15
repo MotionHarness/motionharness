@@ -1,14 +1,8 @@
+mod common;
+use common::remap;
 use serde_json::{json,Value};
 use mh_edit_kernel::{animation,commands,document,time_remap::{self,Interval}};
-fn fixture()->(Value,Value,String){
- let vectors:Value=serde_json::from_str(include_str!("../../../products/cli/tests/fixtures/domain-contract.json")).unwrap();
- let mut schema=vectors["schema"].clone();schema["settings"]["duration"]=json!(4);
- let doc=document::create(&schema,&json!({})).unwrap();let id=doc["rootInstanceId"].as_str().unwrap().to_string();
- (schema,doc,id)
-}
-fn remap(doc:&Value,schema:&Value,id:&str,points:Value)->Value{
- commands::apply(doc,schema,"time-remap",&json!({"expectedRevision":doc["revision"],"instanceId":id,"remap":{"keyframes":points}})).unwrap()
-}
+fn fixture()->(Value,Value,String){common::fixture_with_duration(4)}
 #[test]
 fn batch_projections_match_single_queries_and_reject_invalid_requests() {
  let (schema,doc,id)=fixture();

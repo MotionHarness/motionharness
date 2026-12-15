@@ -128,6 +128,33 @@ impl PlayheadTracker {
     pub(crate) fn reset(&self) {
         self.latest.lock().unwrap().clear();
     }
+
+    pub(crate) fn check_preempted(
+        &self,
+        request: &FrameRequest,
+        cancel: &CancellationToken,
+        track_playhead: bool,
+        register: bool,
+    ) -> Option<EncodedFrameOutcome> {
+        if cancel.is_cancelled() {
+            return Some(EncodedFrameOutcome::Cancelled {
+                request_id: request.request_id,
+            });
+        }
+        if !track_playhead {
+            return None;
+        }
+        let latest = if register {
+            self.register(&request.playhead_id, request.request_id)
+        } else {
+            self.superseded_by(&request.playhead_id, request.request_id)
+        };
+        latest.map(|latest_request_id| EncodedFrameOutcome::Superseded {
+            request_id: request.request_id,
+            latest_request_id,
+            playhead_id: request.playhead_id.clone(),
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -233,6 +260,44 @@ impl LiveBrowser {
                     .map_err(|_| primary_err)
             }
         }
+    }
+
+    pub(crate) async fn ensure_connected<'a>(
+        slot: &'a mut Option<Self>,
+        config: &SessionConfig,
+        cancel: &CancellationToken,
+    ) -> Result<&'a mut Self> {
+        if slot
+            .as_ref()
+            .is_none_or(|live| !live.connection.connected())
+        {
+            if let Some(old) = slot.take() {
+                let _ = old.close().await;
+            }
+            *slot = Some(Self::launch(config, cancel).await?);
+        }
+        Ok(slot.as_mut().unwrap())
+    }
+
+    pub(crate) fn is_mounted(&self, subproject_id: &SubprojectId, build_id: &str) -> bool {
+        self.mounted
+            .as_ref()
+            .is_some_and(|m| m.subproject_id == *subproject_id && m.build_id == build_id)
+    }
+
+    pub(crate) async fn mount_with_tracker(
+        &mut self,
+        tracker: &PlayheadTracker,
+        base_url: &str,
+        subproject_id: SubprojectId,
+        artifact: &BuildArtifactManifest,
+        cancel: &CancellationToken,
+    ) -> Result<MountedScene> {
+        if !self.is_mounted(&subproject_id, &artifact.build_id) {
+            tracker.reset();
+        }
+        self.mount_scene(base_url, subproject_id, artifact, cancel)
+            .await
     }
 
     pub(crate) async fn dispose_mounted_surface(&mut self) {
@@ -427,19 +492,8 @@ impl LiveBrowser {
             self.cached_doc_key = Some((request.build_id.clone(), doc_key));
         }
 
-        if cancel.is_cancelled() {
-            return Ok(EncodedFrameOutcome::Cancelled {
-                request_id: request.request_id,
-            });
-        }
-        if let Some(latest_request_id) =
-            tracker.superseded_by(&request.playhead_id, request.request_id)
-        {
-            return Ok(EncodedFrameOutcome::Superseded {
-                request_id: request.request_id,
-                latest_request_id,
-                playhead_id: request.playhead_id,
-            });
+        if let Some(outcome) = tracker.check_preempted(&request, cancel, true, false) {
+            return Ok(outcome);
         }
 
         let (bytes, capture_ms) = tokio::time::timeout(
@@ -451,19 +505,8 @@ impl LiveBrowser {
 
         self.diagnostics.check()?;
 
-        if cancel.is_cancelled() {
-            return Ok(EncodedFrameOutcome::Cancelled {
-                request_id: request.request_id,
-            });
-        }
-        if let Some(latest_request_id) =
-            tracker.superseded_by(&request.playhead_id, request.request_id)
-        {
-            return Ok(EncodedFrameOutcome::Superseded {
-                request_id: request.request_id,
-                latest_request_id,
-                playhead_id: request.playhead_id,
-            });
+        if let Some(outcome) = tracker.check_preempted(&request, cancel, true, false) {
+            return Ok(outcome);
         }
 
         let session_reused = self.frames_rendered > 0;
@@ -564,38 +607,11 @@ impl RenderSession {
         artifact.validate()?;
         let mut inner = self.inner.lock().await;
         ensure!(!inner.closed, "Render session is closed");
-        if inner.server.is_none() {
-            inner.server = Some(ArtifactServer::start().await?);
-        }
-        let need_relaunch = inner
-            .browser
-            .as_ref()
-            .is_none_or(|live| !live.connection.connected());
-        if need_relaunch {
-            if let Some(old) = inner.browser.take() {
-                let _ = old.close().await;
-            }
-            inner.browser = Some(LiveBrowser::launch(&inner.config, cancel).await?);
-        }
-
-        let base_url = inner.server.as_ref().unwrap().base_url().to_owned();
-        inner.server.as_ref().unwrap().mount_build(
-            artifact.build_id.clone(),
-            artifact.directory.clone(),
-            originals_root.map(Path::to_path_buf),
-        );
-
-        let live = inner.browser.as_mut().unwrap();
-        let same_mounted = live
-            .mounted
-            .as_ref()
-            .is_some_and(|existing| {
-                existing.subproject_id == subproject_id && existing.build_id == artifact.build_id
-            });
-        if !same_mounted {
-            self.tracker.reset();
-        }
-        live.mount_scene(&base_url, subproject_id, artifact, cancel)
+        let base_url =
+            ArtifactServer::ensure_mounted(&mut inner.server, artifact, originals_root).await?;
+        let config = inner.config.clone();
+        let live = LiveBrowser::ensure_connected(&mut inner.browser, &config, cancel).await?;
+        live.mount_with_tracker(&self.tracker, &base_url, subproject_id, artifact, cancel)
             .await
     }
 
@@ -623,40 +639,16 @@ impl RenderSession {
         cancel: &CancellationToken,
     ) -> Result<EncodedFrameOutcome> {
         request.validate()?;
-        if cancel.is_cancelled() {
-            return Ok(EncodedFrameOutcome::Cancelled {
-                request_id: request.request_id,
-            });
-        }
-        if let Some(latest_request_id) = self
-            .tracker
-            .register(&request.playhead_id, request.request_id)
-        {
-            return Ok(EncodedFrameOutcome::Superseded {
-                request_id: request.request_id,
-                latest_request_id,
-                playhead_id: request.playhead_id,
-            });
+        if let Some(outcome) = self.tracker.check_preempted(&request, cancel, true, true) {
+            return Ok(outcome);
         }
 
         let started = Instant::now();
         let mut inner = self.inner.lock().await;
         ensure!(!inner.closed, "Render session is closed");
 
-        if cancel.is_cancelled() {
-            return Ok(EncodedFrameOutcome::Cancelled {
-                request_id: request.request_id,
-            });
-        }
-        if let Some(latest_request_id) = self
-            .tracker
-            .superseded_by(&request.playhead_id, request.request_id)
-        {
-            return Ok(EncodedFrameOutcome::Superseded {
-                request_id: request.request_id,
-                latest_request_id,
-                playhead_id: request.playhead_id,
-            });
+        if let Some(outcome) = self.tracker.check_preempted(&request, cancel, true, false) {
+            return Ok(outcome);
         }
 
         let live = inner

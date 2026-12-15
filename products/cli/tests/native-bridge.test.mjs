@@ -3,18 +3,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, chmod, mkdir, mkdtemp, readFile, writeFile, rm, stat } from 'node:fs/promises';
+import { access, chmod, mkdir, readFile, writeFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { nativeBinary, tempTestDir, waitUntil } from './native-harness.mjs';
 const repository = fileURLToPath(new URL('../../..', import.meta.url));
-const binary = join(repository, 'products/cli/target/debug/MotionHarness');
+const binary = nativeBinary;
 const component = join(repository, 'packages/bridge/davinci');
 
 test('the optional bridge fetches the exact CLI version from the configured update registry', {timeout:15000,skip:process.platform==='win32'}, async t => {
-  const temporary = join(repository, '.tmp/bridge-cli-tests');
-  await mkdir(temporary, {recursive:true});
-  const root = await mkdtemp(join(temporary, 'download-'));
-  t.after(() => rm(root, {recursive:true,force:true}));
+  const root = await tempTestDir(t, 'download-', 'bridge-cli-tests');
   const npm = join(root, 'npm'), npmArgs = join(root, 'npm-args.json');
   await writeFile(npm, '#!/usr/bin/env node\nimport("node:fs").then(({writeFileSync}) => { writeFileSync(process.env.MH_TEST_NPM_ARGS, JSON.stringify(process.argv.slice(2))); process.exitCode = 1; });\n');
   await chmod(npm, 0o755);
@@ -38,8 +36,7 @@ test('the optional bridge fetches the exact CLI version from the configured upda
 });
 
 test('optional bridge installation is isolated, repairable and preserves user modifications and associations', {timeout:30000,skip:process.platform!=='darwin'}, async t => {
-  const temporary = join(repository, '.tmp/bridge-cli-tests'); await mkdir(temporary, {recursive:true});
-  const root = await mkdtemp(join(temporary, 'installation-')); t.after(() => rm(root, {recursive:true,force:true}));
+  const root = await tempTestDir(t, 'installation-', 'bridge-cli-tests');
   const fakeResolve = join(root,'fake-resolve.mjs');
   await writeFile(fakeResolve, '#!/usr/bin/env node\nimport {existsSync} from \"node:fs\";\nif(!existsSync(process.argv[2]))process.exit(2);\nprocess.stdout.write(JSON.stringify({ok:true,result:{connected:false,reason:\"fixture offline\"}}));\n');
   await chmod(fakeResolve,0o755);
@@ -117,8 +114,7 @@ test('optional bridge installation is isolated, repairable and preserves user mo
 });
 
 test('an interrupted inline runner reaps native descendants while detached task workers survive', { timeout: 20000, skip: process.platform === 'win32' }, async t => {
-  const temporary = join(repository, '.tmp/bridge-cli-tests'); await mkdir(temporary, { recursive: true });
-  const root = await mkdtemp(join(temporary, 'lease-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await tempTestDir(t, 'lease-', 'bridge-cli-tests');
   const packageRoot = join(root, 'package'); await mkdir(join(packageRoot, 'dist'), { recursive: true });
   const script = `import {spawn} from 'node:child_process';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -141,7 +137,7 @@ await writeFile(join(request.workspace,'owned-pids.json'),JSON.stringify({child:
   const request = spawn(binary, ['bridge', 'davinci', 'status'], { env, stdio: 'ignore' });
   let pids;
   t.after(() => { request.kill('SIGKILL'); for (const pid of Object.values(pids ?? {})) { try { process.kill(pid, 'SIGKILL'); } catch {} } });
-  const until = async check => { const end = Date.now() + 5000; while (Date.now() < end) { if (await check()) return; await new Promise(done => setTimeout(done, 20)); } throw new Error('Owned process did not settle'); };
+  const until = check => waitUntil(check, 'Owned process did not settle', 5000, 20);
   await until(async () => { pids = await readFile(join(workspace, 'owned-pids.json'), 'utf8').then(JSON.parse).catch(() => undefined); return pids; });
   request.kill('SIGKILL');
   await until(() => { try { process.kill(pids.child, 0); return false; } catch (error) { if (error.code !== 'ESRCH') throw error; return true; } });
@@ -149,7 +145,7 @@ await writeFile(join(request.workspace,'owned-pids.json'),JSON.stringify({child:
 });
 
 test('component compatibility diagnostics never load incompatible code and retain exact legacy contracts',{timeout:15000},async t=>{
-  const temporary=join(repository,'.tmp/bridge-cli-tests');await mkdir(temporary,{recursive:true});const directory=await mkdtemp(join(temporary,'compatibility-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+  const directory=await tempTestDir(t,'compatibility-','bridge-cli-tests');
   const root=join(directory,'components/davinci'),packageRoot=join(root,'versions/fixture');await mkdir(join(packageRoot,'dist'),{recursive:true});
   const runner='throw new Error("incompatible runner must not execute");\n';await writeFile(join(packageRoot,'dist/runner.mjs'),runner);
   const version=JSON.parse(await readFile(join(repository,'products/cli/package.json'),'utf8')).version;
@@ -171,20 +167,20 @@ test('component compatibility diagnostics never load incompatible code and retai
 });
 
 test('interrupted native publication retains its lease and repairs before activating a replacement', {timeout:30000,skip:process.platform!=='darwin'}, async t => {
-  const temporary=join(repository,'.tmp/bridge-cli-tests'); await mkdir(temporary,{recursive:true});
-  const root=await mkdtemp(join(temporary,'interrupted-install-'));
+  const root=await tempTestDir(null,'interrupted-install-','bridge-cli-tests');
   const env={...process.env,MH_NODE:process.execPath,MH_BRIDGE_DIR:join(root,'components'),MH_DAVINCI_SCRIPTS_DIR:join(root,'scripts'),
     MH_DAVINCI_NATIVE_CONFIG:join(root,'native-entry.json'),MH_DAVINCI_OFX_DIR:join(root,'ofx'),MH_DAEMON_DIR:join(root,'daemon'),
     MH_TELEMETRY_ENDPOINT:'',MH_TELEMETRY_DATA_DIR:join(root,'telemetry'),MH_NO_UPDATE_NOTIFIER:'1',MH_TEST_INSTALL_MARKER:join(root,'marker.json')};
   let child,pids;
   const alive=pid=>{try{process.kill(pid,0);return true;}catch(error){if(error.code==='ESRCH')return false;throw error;}};
-  const until=async check=>{const end=Date.now()+7000;while(Date.now()<end){if(await check())return;await new Promise(done=>setTimeout(done,25));}throw new Error('Owned install fixture did not settle');};
+  const until=check=>waitUntil(check,'Owned install fixture did not settle',7000,25);
   t.after(async()=>{
-    try{if(pids?.guard)process.kill(pids.guard,'SIGCONT');}catch{}
-    child?.kill('SIGKILL');
-    for(const pid of Object.values(pids??{})){try{process.kill(pid,'SIGKILL');}catch{}}
-    await until(()=>Object.values(pids??{}).every(pid=>!alive(pid)));
-    await rm(root,{recursive:true,force:true});
+    try{
+      try{if(pids?.guard)process.kill(pids.guard,'SIGCONT');}catch{}
+      child?.kill('SIGKILL');
+      for(const pid of Object.values(pids??{})){try{process.kill(pid,'SIGKILL');}catch{}}
+      await until(()=>Object.values(pids??{}).every(pid=>!alive(pid)));
+    }finally{await rm(root,{recursive:true,force:true});}
   });
   const pack=async(name,hold)=>{
     const directory=join(root,name),manifest=await completePackageFixture(directory,name);

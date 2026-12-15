@@ -10,7 +10,7 @@ import {PlaybackNotice} from '../components/workspace/PlaybackNotice.js';
 import {monitorState} from './monitor-state.js';
 import {ProWorkflowProvider} from '../components/workspace/pro-workflow-feature.js';
 import {proRequestIds} from '../components/workspace/pro-workflow-context.js';
-import {AgentInput, MarkerQuickEdit, MarkerSketchEditorOverlay, PendingPoint, PendingTimelineNote, PointingGuide, ProSplitEditor, TimeMarkerEditor} from '../components/markers/deferred.js';
+import {AgentInput, MarkerSketchEditorOverlay, PendingPoint, PointingGuide, ProSplitEditor, TimeMarkerEditor} from '../components/markers/deferred.js';
 import {deferExportTask} from './export-task-loader.js';
 import {isFrameNavigation} from './frame-commit.js';
 import { WorkSceneProvider, type WorkRuntime } from './work-runtime.js';
@@ -26,23 +26,20 @@ import {duplicateSelectedInstances} from './duplicate-selection.js';
 import {keyframeClipboard,resolveClipboardKeys} from './keyframe-clipboard.js';
 import {AudioOwnership} from '../components/timeline/AudioOwnership.js';
 import {AudioFadePanel} from '../components/timeline/AudioFadePanel.js';
-import {useTimeMarkers} from './useTimeMarkers.js';
+import {useProMarkerInteraction,useTimeMarkerLanes} from './useTimeMarkers.js';
 import {AiMarkerProvider,type AiMarkerServices,type MarkerLocation} from './ai-markers.js';
 import {MarkerRangeProvider} from './marker-range.js';
-import {editCompositionMarkers,listCompositionMarkers,sketchAnchorBounds} from '@motionharness/core/composition-markers';
-import {holdSketchFrame,sketchHoldsPlayhead,useMarkerSketch} from './useMarkerSketch.js';
-import {saveEditedSketchMarker} from './marker-sketch-save.js';
-import type {AgentNote,PendingAnchor} from '../components/agent/AgentInput.js';
+import {editCompositionMarkers,listCompositionMarkers} from '@motionharness/core/composition-markers';
+import {sketchHoldsPlayhead,useHoldSketchFrame} from './useMarkerSketch.js';
+import {useMarkerWorkflow} from './useMarkerWorkflow.js';
 import {timecode} from '../lib/timecode.js';
 import {markerAnchorFrom} from './canvas-marker-picker.js';
-import {quickEditAnchor,type QuickEditAnchor} from '../components/markers/quick-edit-anchor.js';
-import type {DockTab} from '../components/workspace/WorkspaceShell.js';
 import {RetimeToolbar} from '../components/timeline/TimeEditingToolbar.js';
 import {VideoSoundPanel} from '../components/timeline/VideoSoundPanel.js';
 import {AudioWaveform} from '../components/timeline/AudioWaveform.js';
 import {canReadAudioSourceWaveform} from '@motionharness/core/composition-audio';
-import {disposeAudioWaveforms} from './audio-waveform-cache.js';
-import {useAudioWaveforms} from './useAudioWaveforms.js';
+import {audioWaveformCache,disposeAudioWaveforms} from './audio-waveform-cache.js';
+import {animationDocument} from '@motionharness/core/composition-surface';
 import {PlaybackProgress} from '../components/timeline/PlaybackProgress.js';
 import {AudioMonitor} from '../components/timeline/AudioMonitor.js';
 import {compositionInstanceOwners} from "@motionharness/core/composition";
@@ -58,7 +55,7 @@ import {TimeRemapPanel} from '../components/timeline/TimeRemapPanel.js';
 import { studioKeyframes } from "./keyframe-index.js";
 declare const __MH_PERF__: boolean;
 import { layoutSize, layerTransformOffset } from './canvas-geometry.js';
-import { AnchorPresets } from '../components/parameters/AnchorPresets.js';
+import { AnchorPresets } from '../components/parameters/GeometryControls.js';
 import { basicBindings, evaluatedBasicTransform, basicTransformEdits, basicParameterEdits, basicParameterResetTargets } from './basic-transform.js';
 import { applyTransformOffset, changeBasicAnchor } from '@motionharness/sdk/basic-properties';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@motionharness/ui/dialog';
@@ -67,11 +64,9 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { inspectorInstanceIds } from "./inspector-scope.js";
 import {schemaPresentation} from "../lib/parameter-labels.js";
 import { WorkspaceErrorNotice } from "../components/workspace/WorkspaceErrorNotice.js";
-import {MonitorNotice} from '../components/canvas/MonitorNotice.js';
 import { parameterVisible } from "./parameter-visibility.js";
 import { ComponentCatalog } from "../components/components/ComponentCatalog.js";
 import { ComponentListEditor } from "../components/parameters/ComponentListEditor.js";
-import { ProjectNamePanel } from "../components/history/ProjectNamePanel.js";
 import { GlobalSettingsPanel } from "../components/history/GlobalSettingsPanel.js";
 import { useStudioI18n } from "../lib/i18n.js";
 import { deleteSelectedInstances } from "./delete-selection.js";
@@ -79,8 +74,8 @@ import { type ExportOptions } from "../components/history/ExportSettingsDialog.j
 import type { StudioExportActions, StudioExportCapabilities } from "./export-actions.js";
 import { useStudioShortcuts } from "./useStudioShortcuts.js";
 import { applyHostShortcuts } from "./shortcut-bindings.js";
-import { ProjectHistoryPanel } from "../components/history/ProjectHistoryPanel.js";
-import { prepareProjectArchive, saveProjectFile } from "./project-download.js";
+import { ProjectHistoryCard, ProjectHistoryPanel } from "../components/history/ProjectHistoryPanel.js";
+import { saveProjectFile } from "./project-download.js";
 import { TableEditor } from "../components/parameters/TableEditor.js";
 import { SequenceEditor } from "../components/parameters/SequenceEditor.js";
 import { ComponentEditorHost } from "../components/parameters/ComponentEditorHost.js";
@@ -90,8 +85,6 @@ import { EffectCatalog } from "../components/effects/EffectCatalog.js";
 import { EffectStackPanel } from "../components/effects/EffectStackPanel.js";
 import { AssetPicker, AssetCenter } from '../components/assets/deferred-assets.js';
 import { createAssetPreviewLoader } from "./asset-preview.js";
-import { deferMarkerFrameCapture } from './marker-frame-loader.js';
-import {useMarkerNotes} from './useMarkerNotes.js';
 import { CameraPanel } from "../components/camera/CameraPanel.js";
 import { applyCompositionBatch } from "@motionharness/core/composition-commands";
 import type { EditableValue } from "@motionharness/sdk";
@@ -135,7 +128,6 @@ import {
   StudioChrome,
 } from "../lib/theme.js";
 import { Button } from "@motionharness/ui/button";
-import { CornerFrame } from "@motionharness/ui/decoration";
 import { getLocale, type Locale } from "@motionharness/core/i18n";
 import { StudioI18nProvider } from "../lib/i18n.js";
 import { StudioScopeProvider, useStudioScope } from "./scope.js";
@@ -164,9 +156,7 @@ import type {
   CompositionSchema,
   AssetReference,
   InstanceReference,
-  TransformValue,
 } from "@motionharness/sdk";
-import { TRANSFORM_AXES } from "@motionharness/sdk/values";
 import { type StudioExport } from "./ExportDialog.js";
 import type { ExportDismissal } from './ExportPanel.js';
 import { lazyFeature } from './lazy-feature.js';
@@ -310,8 +300,6 @@ function StudioView({
   });
   const { state, work } = view, composition = work.computed;
   const { buildId } = state;
-  const latestState = useRef(state); latestState.current = state;
-  const captureMarkerFrame = useMemo(() => deferMarkerFrameCapture(request, () => ({ buildId: latestState.current.buildId, revision: latestState.current.document.revision, width: latestState.current.document.settings.width })), [request]);
   const schemaSnapshot=useRef<{buildId:string;signature:string;schema:CompositionSchema}|undefined>(undefined);
   const schema=useMemo(()=>{
     const signature=JSON.stringify(state.schema),previous=schemaSnapshot.current;
@@ -319,7 +307,8 @@ function StudioView({
     schemaSnapshot.current={buildId,signature,schema:state.schema};return state.schema;
   },[state.schema,buildId]);
   const presentationSchema=useMemo(()=>schemaPresentation(schema,locale),[schema,locale]);
-  useAudioWaveforms({document:state.document,schema,composition,resources});
+  const waveformAnimation=animationDocument(state.document,schema),waveformCache=useMemo(()=>audioWaveformCache(resources),[resources]);
+  useEffect(()=>{waveformCache.prepare({document:waveformAnimation,schema,composition});},[waveformCache,waveformAnimation,schema,composition]);
   const editEpoch = `${buildId}:${state.generation}`;
   const [canvasRestriction, setCanvasRestriction] = useState<{
     reason: string;
@@ -789,146 +778,45 @@ function StudioView({
   const nativeVideoPlaying = work.mode === 'direct' && nativeVideoExperimentEnabled() && playing && !playbackView.starting
     && !controlLocked.current && playbackMode === 1 && !previewSettings.doubleBuffered && !drafting && !parameterDraft && !curvePreview && !timingPreview;
 
-  const edit = async (
-    instanceId: string,
-    parameter: string,
-    value: unknown,
-  ) => {
+  const expected = () => ({ expectedRevision: state.document.revision, expectedBuildId: buildId });
+  const runMutation = async <T,>(action: () => Promise<T>, { pause = true, rethrow = true }: { pause?: boolean; rethrow?: boolean } = {}) => {
+    if (pause) setPlaying(false);
     try {
-      setPlaying(false);
-      await commands.mutate("batch", {
-        operations: [{ type: "edit", instanceId, parameter, value, time }],
-        expectedRevision: state.document.revision,
-        expectedBuildId: buildId,
-      });
+      const result = await action();
       setError("");
+      return result;
     } catch (cause) {
       setError(String(cause));
+      if (rethrow) throw cause;
+      return undefined as T;
     }
   };
-  const list = async (
-    ownerId: string,
-    parameter: string,
-    operation: string,
-    instanceId?: string,
-    index?: number,
-  ) => {
-    setPlaying(false);
-    try {
-      const previous=viewRef.current.state.document;
-      const next=await commands.mutate("list", {
-        ownerId,
-        parameter,
-        operation,
-        instanceId,
-        index,
-        expectedRevision: state.document.revision,
-        expectedBuildId: buildId,
-      });
-      if(operation==='add'||operation==='duplicate')await revealCreatedLayer(previous,next.document);
-      setError("");
-    } catch (cause) {
-      setError(String(cause));
-      throw cause;
-    }
-  };
-  const settings = async (
-    settings: Partial<CompositionDocument["settings"]>,
-  ) => {
-    setPlaying(false);
-    try {
-      const next = await commands.mutate("settings", {
-        settings,
-        expectedRevision: state.document.revision,
-        expectedBuildId: buildId,
-      });
-      setTime((current) => Math.min(current, next.document.settings.duration));
-      setError("");
-    } catch (cause) {
-      setError(String(cause));
-      throw cause;
-    }
-  };
-  const updateKeyframe = async (
-    instanceId: string,
-    parameter: string,
-    keyframeId: string,
-    changes: { time?: number; easing?: string },
-  ) => {
-    setPlaying(false);
-    const updated=await commands.mutate("keyframe/edit", {
-      instanceId, parameter, keyframeId, ...changes,
-      expectedRevision: state.document.revision, expectedBuildId: buildId,
-    });
-    setError("");
-    return updated.document.revision;
-  };
-  const replaceAsset = async (
-    instanceId: string,
-    parameter: string,
-    file: File,
-  ) => {
-    setPlaying(false);
-    try {
-      await commands.mutate("assets/replace", {
-        instanceId,
-        parameter,
-        name: file.name,
-        file,
-        expectedRevision: state.document.revision,
-        expectedBuildId: buildId,
-      });
-      setError("");
-    } catch (cause) {
-      setError(String(cause));
-      throw cause;
-    }
-  };
-  const checkpoint = async (checkpointLabel:string) => {
-    try {
-      await transport.flush();
-      await request<{ checkpoint: { label: string } }>(
-        "checkpoints/create",
-        {
-          label: checkpointLabel,
-          expectedRevision: state.document.revision,
-          expectedBuildId: buildId,
-        },
-      );
-      await publish(await request<State>("state"));
-      setError("");
-    } catch (cause) {
-      setError(String(cause));
-      throw cause;
-    }
-  };
-  const restore = async (id: string) => {
-    setPlaying(false);
-    try {
-      await transport.settle();
-      const result = await request<{ state: State }>("checkpoints/restore", {
-        id,
-        expectedRevision: state.document.revision,
-        expectedBuildId: buildId,
-      });
-      await publish(result.state);
-      transport.acknowledgeFailure();
-      setError("");
-    } catch (cause) {
-      setError(String(cause));
-      throw cause;
-    }
-  };
-  const seekEdit = async (id: string) => {
-    setPlaying(false);
-    try {
-      await commands.mutate("history/seek", { id });
-      setError("");
-    } catch (cause) {
-      setError(String(cause));
-      throw cause;
-    }
-  };
+  const list = (ownerId: string, parameter: string, operation: string, instanceId?: string, index?: number) => runMutation(async () => {
+    const previous = viewRef.current.state.document;
+    const next = await commands.mutate("list", { ownerId, parameter, operation, instanceId, index, ...expected() });
+    if (operation === 'add' || operation === 'duplicate') await revealCreatedLayer(previous, next.document);
+  });
+  const settings = (nextSettings: Partial<CompositionDocument["settings"]>) => runMutation(async () => {
+    const next = await commands.mutate("settings", { settings: nextSettings, ...expected() });
+    setTime((current) => Math.min(current, next.document.settings.duration));
+  });
+  const updateKeyframe = (instanceId: string, parameter: string, keyframeId: string, changes: { time?: number; easing?: string }) =>
+    runMutation(async () => (await commands.mutate("keyframe/edit", { instanceId, parameter, keyframeId, ...changes, ...expected() })).document.revision);
+  const replaceAsset = (instanceId: string, parameter: string, file: File) => runMutation(async () => {
+    await commands.mutate("assets/replace", { instanceId, parameter, name: file.name, file, ...expected() });
+  });
+  const checkpoint = (checkpointLabel: string) => runMutation(async () => {
+    await transport.flush();
+    await request<{ checkpoint: { label: string } }>("checkpoints/create", { label: checkpointLabel, ...expected() });
+    await publish(await request<State>("state"));
+  }, { pause: false });
+  const restore = (id: string) => runMutation(async () => {
+    await transport.settle();
+    const result = await request<{ state: State }>("checkpoints/restore", { id, ...expected() });
+    await publish(result.state);
+    transport.acknowledgeFailure();
+  });
+  const seekEdit = (id: string) => runMutation(async () => { await commands.mutate("history/seek", { id }); });
   const [projectPacking,setProjectPacking]=useState(false);
   const projectPackingRef=useRef(false);
   const exportProject=async()=>{
@@ -971,11 +859,9 @@ function StudioView({
 
     },
   }):undefined;
-  const startExport=async(options:ExportOptions)=>{
-    if(!exportTask)throw new Error('Export is unavailable');
-    setPlaying(false);
-    try{const task=await exportTask.start(options,{recordPerformance:Boolean(typeof __MH_PERF__!=="undefined"&&__MH_PERF__&&props.exportPerformance&&recordExportPerformance)});setError("");return task;}
-    catch(cause){setError(String(cause));throw cause;}
+  const startExport=(options:ExportOptions)=>{
+    if(!exportTask)return Promise.reject(new Error('Export is unavailable'));
+    return runMutation(()=>exportTask.start(options,{recordPerformance:Boolean(typeof __MH_PERF__!=="undefined"&&__MH_PERF__&&props.exportPerformance&&recordExportPerformance)}));
   };
   const cancelExport=async(id:string)=>{try{await exportTask?.cancel(id);}catch(cause){setError(String(cause));}};
   const presentation = studioPresentation({
@@ -1017,22 +903,12 @@ function StudioView({
     if(playbackView.error&&!updateError&&!targetState.error&&!frameError){setPlaying(true);return;}
     setFrameError('');setError('');setUpdateError(undefined);setDisplayed(undefined);retryUpdate(value=>value+1);
   };
-  const undoRedo = async (direction: "undo" | "redo") => {
-    if(markerCreation)return;
-    setPlaying(false);
-    try {
-      await commands.mutate(direction, {});
-      setError("");
-    } catch (cause) {
-      setError(String(cause));
-    }
-  };
+  const undoRedo = (direction: "undo" | "redo") => markerCreation ? Promise.resolve() : runMutation(async () => { await commands.mutate(direction, {}); }, { rethrow: false });
   const readableInstanceNames=useMemo(()=>{
     const names=new Map<string,string>();
     const visit=(node:ReturnType<typeof instanceTree>)=>{names.set(node.id,node.label);node.children.forEach(visit);};
     visit(instanceTree(state.document,schema));return names;
   },[state.document,schema]);
-  const workspaceMode = "pro";
   const [proNavigation,setProNavigation]=useState<ProDestination & {sequence:number;panel:"global"|"properties";focusInspector?:boolean}>();
   const [timelineReveal,setTimelineReveal]=useState<ProDestination & {nearest?:boolean;centerTime?:boolean}>();
   const navigateInspector=(target:ProDestination,focusInspector:boolean)=>setProNavigation(previous=>({...target,focusInspector,
@@ -1076,8 +952,8 @@ function StudioView({
   };
   useStudioShortcuts({copy:features.editing?()=>clipboardAction('copy'):undefined,cut:features.editing?()=>clipboardAction('cut'):undefined,paste:features.editing?()=>clipboardAction('paste'):undefined,locked:sessionLocked,addMarker:()=>{if(proMarking||!markersOn)return;if(aiMarkerActive)markerSketch.requestExit(()=>setAiMarkerActive(false));else setAiMarkerActive(true);},undo:features.editing&&state.undoHistory?.undo?()=>void undoRedo("undo"):undefined,redo:features.editing&&state.undoHistory?.redo?()=>void undoRedo("redo"):undefined,
     draftUndo:()=>sketchUndoRef.current.undo(),draftRedo:()=>sketchUndoRef.current.redo(),hasMarkerDraft:()=>sketchUndoRef.current.hasDraft(),
-    remove:(features.editing&&workspaceMode==="pro")||studioView.selection.markers.length?removeSelection:undefined,
-    zoom:workspaceMode==="pro"?direction=>studioSession.dispatch({type:"timeline",operation:timelineKeyZoom(studioSession.read().timeline,direction)}):undefined,
+    remove:features.editing||studioView.selection.markers.length?removeSelection:undefined,
+    zoom:direction=>studioSession.dispatch({type:"timeline",operation:timelineKeyZoom(studioSession.read().timeline,direction)}),
     toggle:()=>{const operation={type:studioSession.read().playback.playing?'pause' as const:'play' as const};guardPlayhead(operation,()=>studioSession.dispatch({type:'playback',operation}));},step:direction=>guardPlayhead({type:'step'},()=>{studioSession.dispatch({type:"timeline",operation:{type:"step",direction}});})});
   const dropEffect = (instanceId:string,payload:string)=>{
               try {
@@ -1086,11 +962,13 @@ function StudioView({
                 void commands.mutate("effects",change).then(()=>setError(""),cause=>setError(String(cause)));
               } catch(cause) { setError(cause instanceof Error?cause.message:String(cause)); }
             };
-  const previewControlField = (instanceId:string,parameter:string,value:unknown) => {
-    if(value!==undefined)studioSession.dispatch({type:'marker-focus',instanceId});
+  const previewParameter = (instanceId: string, parameter: string, value: unknown, options?: { singleParameter?: boolean; scaleLinked?: boolean }) =>
     setParameterDraft(current => value === undefined
       ? current?.instanceId === instanceId && current.parameter === parameter ? null : current
-      : {instanceId,parameter,value,singleParameter:true,contextKey:parameterContextKey(state.document,schema,editEpoch,time,instanceId,parameter)});
+      : { instanceId, parameter, value, ...options, contextKey: parameterContextKey(state.document, schema, editEpoch, time, instanceId, parameter) });
+  const previewControlField = (instanceId: string, parameter: string, value: unknown) => {
+    if (value !== undefined) studioSession.dispatch({ type: 'marker-focus', instanceId });
+    previewParameter(instanceId, parameter, value, { singleParameter: true });
   };
   const authorSurface = (placement:"toolbar"|"overlay") => {
     const selected=studioView.selection.instances;
@@ -1202,124 +1080,45 @@ function StudioView({
   const [keyEditorOpen,setKeyEditorOpen]=useState(false);
   const [aiMarkerActive,setAiMarkerActive]=useState(false);
   const [proMarking,setProMarking]=useState(false);
-  const markerSketch=useMarkerSketch({compositionSize:state.document.settings,now:()=>studioSession.read().playback.time});
+  const candidates=useRef(new Map<string,NonNullable<MarkerLocation['candidateTarget']>>());
+  const markerCommand=async(route:string,body:Record<string,unknown>)=>{setPlaying(false);return commands.mutate(route,body);};
+  const assetUrl=(reference:AssetReference)=>project.content.assetUrl(reference);
+  const markerInteraction=useProMarkerInteraction({
+    enabled:markersOn,contextKey:editEpoch,document:state.document,schema,composition,session:studioSession,selected:studioView.selection.markers,
+    reveal:revealMarkerLayer,locked:sessionLocked,label:text('AI 标记'),pause:()=>setPlaying(false),seek:setTime,error:setError,
+    command:body=>commands.mutate('markers',body),
+  });
+  const markerWorkflow=useMarkerWorkflow({
+    state,marker:markerInteraction,enabled:markersOn,active:aiMarkerActive,proMode:proMarking,locked:sessionLocked,overlayLocked:editingLocked,
+    features,request,track:transport.track,getTime:()=>studioSession.read().playback.time,pause:()=>setPlaying(false),seek:setTime,
+    setPointing:setAiMarkerActive,command:body=>commands.mutate('markers',body),overlayCommand:markerCommand,assetUrl,preview:assetPreview,
+    reportError:cause=>setError(String(cause)),
+    onNoteSubmitted:({id,pending:submitted})=>{if(submitted?.candidateTarget)candidates.current.set(id,submitted.candidateTarget);},
+    onCancelSketch:wasEditing=>{if(proMarking)setProMarking(false);if(!wasEditing)setAiMarkerActive(false);},
+  });
+  const {sketch:markerSketch,pending:agentDraft,setPending:setAgentDraft,focusRequest:agentFocus,focusInput:focusAgentInput,setQuick,dockRequest:notesDockRequest,showNotes:openNotesDock,captureFrame:captureMarkerFrame,access:markerAccess,notes:markerNotes,nextNumber:nextMarkerNumber,savePending:saveMarkerPending,setType:setMarkerType,submitNote:submitAgentNote,editSketch:editMarkerSketch,submitSketch:submitMarkerSketch,cancelSketch:cancelMarkerSketch,openMarker}=markerWorkflow;
   const guardPlayhead=(operation:{type:string;time?:number},go:()=>void)=>{
     if(!sketchHoldsPlayhead(operation,markerSketch.dirty,markerSketch.startedAt)){go();return;}
     markerSketch.requestExit(()=>{markerSketch.reset(markerSketch.editingMarker?'pick':markerSketch.tool);go();});
   };
-  const sketchRef=useRef(markerSketch);sketchRef.current=markerSketch;
-  useEffect(()=>holdSketchFrame({subscribe:studioSession.subscribe,time:()=>studioSession.read().playback.time,seek:time=>studioSession.dispatch({type:'playback',operation:{type:'seek',time}})},{
-    heldFrame:()=>sketchRef.current.heldFrame(),
-    requestExit:proceed=>sketchRef.current.requestExit(proceed),
-    reset:()=>sketchRef.current.reset(sketchRef.current.editingMarker?'pick':sketchRef.current.tool),
-  }),[studioSession]);
-  const wasAiMarkerActive=useRef(aiMarkerActive);
-  useEffect(()=>{
-    if(aiMarkerActive&&!wasAiMarkerActive.current&&!markerSketch.editingMarker)markerSketch.setTool('pick');
-    if(!aiMarkerActive&&wasAiMarkerActive.current&&!markerSketch.editingMarker)markerSketch.reset('pick');
-    wasAiMarkerActive.current=aiMarkerActive;
-  },[aiMarkerActive,markerSketch.editingMarker]);
-  const [agentDraft,setAgentDraft]=useState<PendingAnchor&{target?:MarkerLocation['target'];candidateTarget?:MarkerLocation['candidateTarget']}>();
-  const [agentFocus,setAgentFocus]=useState(0);
-  const markerNotes=useMarkerNotes({state,enabled:markersOn,captureFrames:!features.comments,draft:agentDraft,capture:captureMarkerFrame,command:body=>commands.mutate('markers',body),track:transport.track});
-  const candidates=useRef(new Map<string,NonNullable<MarkerLocation['candidateTarget']>>());
-  const [quick,setQuick]=useState<QuickEditAnchor&{n:number}>(),quickCount=useRef(0);
-  const openMarkerPort=useRef<AiMarkerServices['open']>(()=>{});
-  const openMarker=useRef<AiMarkerServices['open']>((...args)=>openMarkerPort.current(...args)).current;
+  useHoldSketchFrame({subscribe:studioSession.subscribe,time:()=>studioSession.read().playback.time,seek:time=>studioSession.dispatch({type:'playback',operation:{type:'seek',time}})},markerSketch,[studioSession]);
   const sketchTimelineDraft=!agentDraft&&aiMarkerActive&&!proMarking&&!markerSketch.editingMarker?{time:markerSketch.startedAt??time}:undefined;
-  const {data:markerData,savePending:saveMarkerDetails,saveDetailsForArchive,creationColor,setCreationColor,markerEditor,markerCreation,hasActiveGesture:markerGestureActive,setMarkerEditor,showMarker,selectMarker,beginMarkerMarquee,finishMarkerMarquee,addMarker,timeMarkers,showCanvas,showTimeline,setShowCanvas,setShowTimeline,renderMarkerLane,renderProjectMarkers,renderCompactMarkers,openCreatedMarker,leaveMarker,keepMarker,pinMarker,closeMarkerEditor,registerMarkerSave,setSelected:setSelectedMarkers}=useTimeMarkers({
-    enabled:markersOn,draft:agentDraft??sketchTimelineDraft,pendingMarkers:markerNotes.markers,contextKey:editEpoch,document:state.document,schema,composition,session:studioSession,selected:studioView.selection.markers,
-    hiddenTimelineInstances:studioView.hiddenTimelineInstances,
-    reveal:revealMarkerLayer,
-    locked:sessionLocked,label:text('AI 标记'),pause:()=>setPlaying(false),seek:setTime,error:setError,
+  const {data:markerData,creationColor,setCreationColor,markerEditor,markerCreation,setMarkerEditor,showMarker,selectMarker,beginMarkerMarquee,finishMarkerMarquee,addMarker,timeMarkers,showCanvas,showTimeline,setShowCanvas,setShowTimeline,renderMarkerLane,renderProjectMarkers,renderCompactMarkers,openCreatedMarker,leaveMarker,keepMarker,pinMarker,closeMarkerEditor,registerMarkerSave,setSelected:setSelectedMarkers}=useTimeMarkerLanes(markerInteraction,{
+    enabled:markersOn,draft:agentDraft??sketchTimelineDraft,pendingMarkers:markerNotes.markers,contextKey:editEpoch,document:state.document,schema,session:studioSession,
+    hiddenTimelineInstances:studioView.hiddenTimelineInstances,reveal:revealMarkerLayer,locked:sessionLocked,pause:()=>setPlaying(false),seek:setTime,
     command:body=>commands.mutate('markers',body),open:openMarker,
   });
-  pendingMarkerInput.current = () => Boolean(agentDraft || markerSketch.dirty || markerSketch.editingMarker || markerCreation || markerGestureActive());
-  sketchUndoRef.current = {
-    undo: markerSketch.undo,
-    redo: markerSketch.redo,
-    hasDraft: () => Boolean(agentDraft || quick || markerSketch.editingMarker || markerSketch.dirty || markerEditor),
-  };
-  const saveMarkerPending=async()=>{if(!await saveMarkerDetails())return false;try{await markerNotes.flush();return true;}catch(error){setError(String(error));return false;}};
-  openMarkerPort.current=(id,anchor,mode='pin')=>{
-    if(timeMarkers.some(marker=>marker.id===id&&marker.intent?.kind==='pro-edit')){showMarker(id,anchor,'pin');return;}
-    if(mode!=='pin'){showMarker(id,anchor,mode);return;}
-    keepMarker();if(markerEditor?.pinned===false)setMarkerEditor(undefined);
-    if(sessionLocked||markerCreation)return;setPlaying(false);
-    setQuick({...quickEditAnchor(id,anchor),n:++quickCount.current});
-  };
-  useEffect(()=>{if(quick&&!timeMarkers.some(item=>item.id===quick.id))setQuick(undefined);},[quick,timeMarkers]);
-  const quickMarker=quick&&timeMarkers.find(item=>item.id===quick.id);
-  const [notesDockRequest,setNotesDockRequest]=useState<{tab:DockTab;nonce:number}>();
-  const openNotesDock=()=>setNotesDockRequest(previous=>({tab:'notes',nonce:(previous?.nonce??0)+1}));
+  pendingMarkerInput.current = markerWorkflow.hasPendingMarker;
+  sketchUndoRef.current = { undo: markerSketch.undo, redo: markerSketch.redo, hasDraft: markerWorkflow.hasMarkerDraft };
   const prepareArchive=async()=>{
     await prepareProjectAction();
-    await prepareProjectArchive(()=>saveDetailsForArchive(openNotesDock),()=>markerNotes.flush(note=>{
-      setPlaying(false);setTime(note.start);openNotesDock();
-    }),()=>transport.flush());
+    await markerWorkflow.prepareMarkerArchive(()=>transport.flush());
     await audioLayout.flush();
   };
   useEffect(()=>{
     if(markerEditor?.view==='manager'||markerEditor?.id&&markerEditor.pinned!==false&&!timeMarkers.some(marker=>marker.id===markerEditor.id&&marker.intent?.kind==='pro-edit'))openNotesDock();
   },[markerEditor?.id,markerEditor?.view,markerEditor?.pinned]);
   useEffect(()=>{if(markerEditor?.id&&!timeMarkers.some(marker=>marker.id===markerEditor.id))closeMarkerEditor();},[markerEditor?.id,timeMarkers]);
-  const submitAgentNote=async({notes,attachments,start,duration=0,onResolve='delete',proControls}:AgentNote)=>{
-    if(sessionLocked||!await saveMarkerDetails())throw new Error(text('当前不能编辑'));
-    setPlaying(false);
-    const id=randomUuid(),at=start??agentDraft?.time??studioSession.read().playback.time;
-    const point=markerAnchorFrom(agentDraft);
-    const isPro=Boolean(agentDraft?.proSplit);
-    markerNotes.submit({id,timeSpace:'project',start:at,...(!isPro&&duration>0?{end:at+duration}:{}),number:agentDraft?.number??nextMarkerNumber(),label:isPro?'Pro':text('AI 标记'),notes,
-      color:isPro?'#df783e':agentDraft?.color??creationColor,origin:'user',onResolve:isPro?'delete':onResolve,
-      ...(isPro?{intent:{kind:'pro-edit',...(proControls?.length?{controls:proControls}:{})}}:{}),
-      ...(point?{anchor:point}:{}),...(agentDraft?.target?{target:agentDraft.target}:{}),
-      },attachments);
-    if(agentDraft?.candidateTarget)candidates.current.set(id,agentDraft.candidateTarget);
-    setAgentDraft(undefined);
-    if(!isPro)setAiMarkerActive(false);
-  };
-  const editMarkerSketch=(id:string)=>{
-    if(sessionLocked)return;
-    const target=timeMarkers.find(item=>item.id===id);
-    if(!target||target.timeSpace!=='project')return;
-    setPlaying(false);
-    if(target.start!==undefined)setTime(target.start);
-    setAgentDraft(undefined);setQuick(undefined);closeMarkerEditor();
-    markerSketch.startEditing(target);
-  };
-  const submitMarkerSketch=async(note:AgentNote)=>{
-    if(sessionLocked||!await saveMarkerDetails())throw new Error(text('当前不能编辑'));
-    setPlaying(false);
-    if(markerSketch.editingMarker){
-      await saveEditedSketchMarker({
-        marker:markerSketch.editingMarker,note,compositionSize:state.document.settings,
-        captureFrame:captureMarkerFrame,captureFrames:!features.comments,
-        command:body=>commands.mutate('markers',body),revision:state.document.revision,
-      });
-      markerSketch.reset('pick');
-      if(!proMarking)setAiMarkerActive(false);
-      return;
-    }
-    const id=randomUuid(),at=note.start??markerSketch.startedAt??studioSession.read().playback.time;
-    const nextSketch=note.sketch?.items.length?note.sketch:undefined;
-    const point=sketchAnchorBounds(nextSketch,state.document.settings);
-    const isPro=proMarking;
-    markerNotes.submit({id,timeSpace:'project',start:at,...(!isPro&&(note.duration??0)>0?{end:at+(note.duration??0)}:{}),
-      number:nextMarkerNumber(),label:isPro?'Pro':text('AI 标记'),notes:note.notes,
-      color:isPro?'#df783e':note.color??creationColor,origin:'user',onResolve:isPro?'delete':note.onResolve??'delete',
-      ...(isPro?{intent:{kind:'pro-edit',...(note.proControls?.length?{controls:note.proControls}:{})}}:{}),
-      ...(point?{anchor:point}:{}),...(nextSketch?{sketch:nextSketch}:{})},note.attachments);
-    markerSketch.reset('pick');
-    if(!isPro)setAiMarkerActive(false);
-  };
-  const cancelMarkerSketch=()=>{
-    const wasEditing=Boolean(markerSketch.editingMarker);
-    markerSketch.reset('pick');
-    setAgentDraft(undefined);
-    if(proMarking)setProMarking(false);
-    if(!wasEditing)setAiMarkerActive(false);
-  };
-  const nextMarkerNumber=()=>Math.max(Number((state.document as {markerSequence?:number}).markerSequence??0),...timeMarkers.map(item=>item.number??0))+1;
   const pickPlace=(location:MarkerLocation&{anchor:{x:number;y:number}})=>{
     if(sessionLocked)return;
     markerSketch.requestExit(()=>{setAiMarkerActive(false);setPlaying(false);
@@ -1330,7 +1129,7 @@ function StudioView({
     if(sessionLocked)return;
     markerSketch.requestExit(()=>{setAiMarkerActive(false);setPlaying(false);setTime(location.time);
     setAgentDraft({time:location.time,number:nextMarkerNumber(),color:creationColor,...(location.target?{target:location.target}:{}),...(anchor?{timelineAnchor:{x:anchor.left+anchor.width/2,y:anchor.bottom}}:{})});
-    if(!anchor)setAgentFocus(value=>value+1);});
+    if(!anchor)focusAgentInput();});
   };
   const aiMarkerPorts=useRef({setSelectedMarkers,addMarker,selectMarker,showMarker,leaveMarker,commands,setMarkerEditor,setError,pickPlace,beginDraft,editMarkerSketch});
   aiMarkerPorts.current={setSelectedMarkers,addMarker,selectMarker,showMarker,leaveMarker,commands,setMarkerEditor,setError,pickPlace,beginDraft,editMarkerSketch};
@@ -1744,29 +1543,7 @@ function StudioView({
                     disabled={editingLocked}
                     animated={Boolean(instance.tracks[name])}
                     onStart={() => setPlaying(false)}
-                    onPreview={(value, options) =>
-                      setParameterDraft((current) =>
-                        value === undefined
-                          ? current?.instanceId === id &&
-                            current.parameter === name
-                            ? null
-                            : current
-                          : {
-                              instanceId: id,
-                              parameter: name,
-                              scaleLinked: options?.scaleLinked,
-                              value,
-                              contextKey: parameterContextKey(
-                                state.document,
-                                schema,
-                                editEpoch,
-                                time,
-                                id,
-                                name,
-                              ),
-                            },
-                      )
-                    }
+                    onPreview={(value, options) => previewParameter(id, name, value, { scaleLinked: options?.scaleLinked })}
                     onCommit={async (value, options) => {
                       try {
                         await commands.mutate("batch", {
@@ -1865,12 +1642,11 @@ function StudioView({
     </fieldset>
   );
   const historyPanel = <div className="studio-project-history-page">
-    <CornerFrame asChild tone="neutral" surface><section className="studio-project-file-card" aria-label={text("当前工程")}>
-      <ProjectNamePanel compact key={`${buildId}:${state.document.revision}`} title={state.document.title ?? schema.id} locked={editingLocked}
-        status={<span className="studio-project-save-status" role="status" data-save-phase={presentation.savePhase}><i aria-hidden="true"/>{text(presentation.saveLabel)}</span>}
-        rename={async title=>{await commands.mutate("rename",{title,expectedRevision:state.document.revision,expectedBuildId:buildId});}}/>
+    <ProjectHistoryCard nameKey={`${buildId}:${state.document.revision}`} title={state.document.title ?? schema.id} locked={editingLocked}
+      savePhase={presentation.savePhase} saveLabel={presentation.saveLabel}
+      rename={async title=>{await commands.mutate("rename",{title,...expected()});}}>
       {!features.projectFiles || props.managedTutorial ? null : props.projectSave ? props.projectSave({ locked: editingLocked || Boolean(state.historyOperation), prepare: prepareArchive }) : props.onProjectAction && <Button data-telemetry-id="project.save-copy" variant="outline" disabled={editingLocked} onClick={() => void launchProject('save-copy')}>{text('导出工程（.vmg）')}</Button>}
-    </section></CornerFrame>
+    </ProjectHistoryCard>
     <ProjectHistoryPanel edits={state.editHistory} entries={features.checkpoints ? state.history?.entries??[] : []} cursor={features.checkpoints ? state.history?.cursor??null : null} locked={Boolean(state.historyOperation)} seekLocked={editingLocked||Boolean(markerCreation)} operation={state.historyOperation?.kind}
     createBlocked={state.documentConflict?"请先解决工程的外部修改冲突。":state.preparing?"请等待当前源码准备完成。":state.error?"当前源码有错误，请修复或恢复 Checkpoint。":!state.sourceCurrent?"请等待当前源码准备完成。":frameError?"当前预览失败，请先修复后再创建 Checkpoint。":undefined}
     create={features.checkpoints?checkpoint:undefined} restore={features.checkpoints?restore:undefined} seek={seekEdit}/></div>;
@@ -1889,13 +1665,13 @@ function StudioView({
       notesBadge={timeMarkers.filter(marker=>!marker.completion&&marker.origin!=='agent'&&marker.intent?.kind!=='pro-edit').length||undefined}
       notes={markersOn?<NotesPanel markers={timeMarkers} retryTarget={markerNotes.retryTarget} types={markerData.types} selected={aiMarkerServices.selected}
         expanded={markerEditor?.pinned!==false?markerEditor?.id:undefined} setExpanded={id=>{if(!id){closeMarkerEditor();return;}const candidateTarget=candidates.current.get(id);setMarkerEditor({id,pinned:true,...(candidateTarget?{candidateTarget}:{})});}}
-        locked={sessionLocked} revision={state.document.revision} command={async(route,body)=>{setPlaying(false);return commands.mutate(route,body);}}
+        locked={sessionLocked} revision={state.document.revision} command={markerCommand}
         select={selectMarker} setSelected={setSelectedMarkers} creationColor={creationColor} setCreationColor={setCreationColor}
-        registerSave={registerMarkerSave} access={{assetUrl:reference=>project.content.assetUrl(reference),preview:assetPreview,captureFrame:captureMarkerFrame}}
+        registerSave={registerMarkerSave} access={markerAccess}
         document={state.document} schema={schema} creation={markerCreation} editorTarget={markerEditor}/>:undefined}
       agentInput={markersOn?<AgentInput locked={sessionLocked||Boolean(markerCreation)} pointing={aiMarkerActive} onPointingChange={setAiMarkerActive} focusRequest={agentFocus}
         pending={agentDraft} upcoming={{number:nextMarkerNumber(),color:creationColor}} types={markerData.types}
-        onTypeChange={color=>{setCreationColor(color);setAgentDraft(draft=>draft&&{...draft,color});}}
+        onTypeChange={setMarkerType}
         onActivate={()=>{if(editingLocked||agentDraft)return;setPlaying(false);setAgentDraft({time:studioSession.read().playback.time,number:nextMarkerNumber(),color:creationColor});}}
         onCancelPending={()=>{setAgentDraft(undefined);if(!proMarking)setAiMarkerActive(false);}} submit={submitAgentNote} timeLabel={timecode(time)} currentTime={time}
         sketch={markerSketch} sketchTime={markerSketch.startedAt===undefined?undefined:timecode(markerSketch.startedAt)} proSplit={proMarking} onSubmitSketch={submitMarkerSketch} onCancelSketch={cancelMarkerSketch}/>:undefined}
@@ -1993,7 +1769,7 @@ function StudioView({
             onSelect={(instances) => {
               const ids=instances.filter(id=>id!==state.document.rootInstanceId);
               studioSession.dispatch({ type: "select", instances:ids });
-              if(workspaceMode==='pro'&&ids.length===1&&!studioView.hiddenTimelineInstances.includes(ids[0]))setTimelineReveal({instanceId:ids[0],nearest:true,centerTime:false});
+              if(ids.length===1&&!studioView.hiddenTimelineInstances.includes(ids[0]))setTimelineReveal({instanceId:ids[0],nearest:true,centerTime:false});
             }}
             onViewportChange={(operation) => {
               autoFit.current = false;
@@ -2077,9 +1853,9 @@ function StudioView({
           {aiMarkerActive&&markerSketch.tool==='pick'&&!markerSketch.editingMarker&&<PointingGuide/>}
           {agentDraft?.x!==undefined&&<PendingPoint key={`${agentDraft.x}:${agentDraft.y}:${agentDraft.time}`} viewport={studioView.viewport}
             locked={sessionLocked||Boolean(markerCreation)} pending={agentDraft} types={markerData.types}
-            onTypeChange={color=>{setCreationColor(color);setAgentDraft(draft=>draft&&{...draft,color});}}
+            onTypeChange={setMarkerType}
             onCancelPending={()=>setAgentDraft(undefined)} submit={submitAgentNote}
-            access={{assetUrl:reference=>project.content.assetUrl(reference),preview:assetPreview,captureFrame:captureMarkerFrame}}/>}
+            access={markerAccess}/>}
         </fieldset>
       )}
       camera={
@@ -2093,28 +1869,7 @@ function StudioView({
           command={async (route, body) => {
             await commands.mutate(route, body);
           }}
-          preview={(instanceId, parameter, value) =>
-            setParameterDraft((current) =>
-              value === undefined
-                ? current?.instanceId === instanceId &&
-                  current.parameter === parameter
-                  ? null
-                  : current
-                : {
-                    instanceId,
-                    parameter,
-                    value,
-                    contextKey: parameterContextKey(
-                      state.document,
-                      schema,
-                      editEpoch,
-                      time,
-                      instanceId,
-                      parameter,
-                    ),
-                  },
-            )
-          }
+          preview={(instanceId, parameter, value) => previewParameter(instanceId, parameter, value)}
         />
       }
       inspector={renderInspector("selection")}
@@ -2131,7 +1886,7 @@ function StudioView({
           closeRetime={()=>{setTimingDraft(null);closeAllRetime();}}
           addSpeedPoint={()=>{if(retimeTarget){setPlaying(false);void commands.batch([{type:'time-remap/retime',instanceId:retimeTarget,operation:'add',time,timeSpace:'project'}],{expectedRevision:state.document.revision,expectedBuildId:buildId}).catch(cause=>setError(String(cause)));}}}/>:undefined}
           curveOpen={curveOpen}
-          onCurveToggle={workspaceMode === "pro" && features.editing ? ()=>setCurveActivation(state=>({open:!state.open})) : undefined}
+          onCurveToggle={features.editing ? ()=>setCurveActivation(state=>({open:!state.open})) : undefined}
           canAddKeyframe={animationTargets.length > 0}
           onAddKeyframe={features.editing?()=>addKeysAt(time):undefined}
           state={studioView.playback}
@@ -2253,11 +2008,7 @@ function StudioView({
       }}
       notices={error&&error!==frameError?<WorkspaceErrorNotice message={error} onDismiss={()=>setError('')}/>:undefined}
       overlays={<>
-        {agentDraft?.timelineAnchor&&<PendingTimelineNote key={`${agentDraft.time}:${agentDraft.number}`} pending={agentDraft} locked={editingLocked} types={markerData.types}
-          onTypeChange={color=>{setCreationColor(color);setAgentDraft(draft=>draft&&{...draft,color});}} onCancelPending={()=>setAgentDraft(undefined)} submit={submitAgentNote}
-          access={{assetUrl:reference=>project.content.assetUrl(reference),preview:assetPreview,captureFrame:captureMarkerFrame}}/>}
-        {quick&&quickMarker&&<MarkerQuickEdit key={quick.n} marker={quickMarker} anchor={quick} types={markerData.types} revision={state.document.revision} locked={editingLocked}
-          command={async(route,body)=>{setPlaying(false);return commands.mutate(route,body);}} access={{assetUrl:reference=>project.content.assetUrl(reference),preview:assetPreview,captureFrame:captureMarkerFrame}} close={()=>setQuick(current=>current?.n===quick.n?undefined:current)}/>}
+        {markerWorkflow.markerOverlays}
         {exportTask&&<ExportPanel fileName={state.document.title??schema.id} open={exportPanelOpen} setOpen={setExportPanelOpen} presentExport={props.presentExport}
           configuration={{format:'mp4',settings:state.document.settings,time,capabilities:props.exportCapabilities,
             actions:props.exportActions?context=>props.exportActions!({...context,hasPendingEdits:Boolean(hasDraft.current || projectSnapshot.save.pending > 0 || ['saving','error','conflict'].includes(projectSnapshot.save.phase)),observe:action=>context.observe(async()=>{
@@ -2278,7 +2029,7 @@ function StudioView({
             task:state.export,status:exportTask.status,cancel:id=>void cancelExport(id),artifactUrl:id=>project.content.exportArtifactUrl(id)}}/>}
       </>}
     />
-    {markerEditor&&(markerEditor.view==='settings'||markerEditor.pinned===false)&&<TimeMarkerEditor key={markerEditor.id??markerEditor.view??'manager'} target={markerEditor} selectedMarkerIds={studioView.selection.markers.map(marker=>marker.id)} creation={markerCreation} onAddProjectMarker={async at=>beginDraft({time:at})} navigate={setMarkerEditor} creationColor={creationColor} onCreationColorChange={setCreationColor} assetUrl={reference=>project.content.assetUrl(reference)} captureFrame={captureMarkerFrame} resources={resources} close={closeMarkerEditor} document={state.document} schema={schema} composition={composition} time={time} locked={editingLocked} preview={assetPreview} select={selectMarker} onCreated={openCreatedMarker} onPin={pinMarker} onKeep={keepMarker} onLeave={leaveMarker} registerSave={registerMarkerSave} command={async(route,body)=>{setPlaying(false);return commands.mutate(route,body);}}/>}
+    {markerEditor&&(markerEditor.view==='settings'||markerEditor.pinned===false)&&<TimeMarkerEditor key={markerEditor.id??markerEditor.view??'manager'} target={markerEditor} selectedMarkerIds={studioView.selection.markers.map(marker=>marker.id)} creation={markerCreation} onAddProjectMarker={async at=>beginDraft({time:at})} navigate={setMarkerEditor} creationColor={creationColor} onCreationColorChange={setCreationColor} assetUrl={assetUrl} captureFrame={captureMarkerFrame} resources={resources} close={closeMarkerEditor} document={state.document} schema={schema} composition={composition} time={time} locked={editingLocked} preview={assetPreview} select={selectMarker} onCreated={openCreatedMarker} onPin={pinMarker} onKeep={keepMarker} onLeave={leaveMarker} registerSave={registerMarkerSave} command={markerCommand}/>}
     </LayerSnapshots></ParameterKeyframeNavigationProvider></MarkerRangeProvider></AiMarkerProvider></ProWorkflowProvider></WorkSceneProvider>
   );
 }

@@ -1,6 +1,5 @@
 import { collectRustCrateNotices, releaseNoticeFiles } from './notices.mjs';
 import { parseBuildOptions } from './build-options.mjs';
-import { runtimeFiles } from './runtime-files.mjs';
 import { releasePlatform } from './platform.mjs';
 import { writeTar } from './tar.mjs';
 import { cp, chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
@@ -43,7 +42,7 @@ try {
   if (pnpmVersion !== '10.33.0') throw new Error('Release assembly requires the workspace pnpm 10.33.0');
   if (!skipWorkspaceBuild) {
     await command('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: workspace, env });
-    await command('pnpm', ['exec', 'turbo', 'run', 'build', '--filter=@motionharness/cli^...', '--filter=!@motionharness/renderer'], { cwd: workspace, env, timeoutMs: 1800000 });
+    await command('pnpm', ['exec', 'turbo', 'run', 'build', '--filter=@motionharness/cli^...'], { cwd: workspace, env, timeoutMs: 1800000 });
   } else if (process.env.MH_SKIP_PNPM_INSTALL !== '1') {
     await command('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline'], { cwd: workspace, env });
   }
@@ -81,13 +80,7 @@ try {
     }
   }
 
-  if (runtimeFiles.size > 0 || candidate) {
-    await mkdir(join(stage, 'node'), { recursive: true });
-    await Promise.all([...runtimeFiles.entries()].map(async ([source, destination]) => {
-      await mkdir(dirname(join(stage, 'node', destination)), { recursive: true });
-      await cp(join(cliRoot, 'node', source), join(stage, 'node', destination));
-    }));
-  }
+  if (candidate) await mkdir(join(stage, 'node'), { recursive: true });
 
   let prebuilt;
   const prebuiltSource = join(cliRoot, 'prebuilt');
@@ -173,9 +166,8 @@ try {
   const indexedFiles = [...audit.files, manifestEntry].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const indexedBytes = audit.bytes + manifestEntry.size;
 
-  const indexPath = join(assembly, 'runtime-index.json'), archive = join(assembly, 'runtime.tar.gz'), list = join(assembly, 'files.list');
+  const indexPath = join(assembly, 'runtime-index.json'), archive = join(assembly, 'runtime.tar.gz');
   await writeFile(indexPath, JSON.stringify({ files: indexedFiles }));
-  await writeFile(list, indexedFiles.map(file => file.path + '\0').join(''));
   await Promise.all([
     writeTar(stage, indexedFiles, archive, { level: 6 }),
     coreBuildPromise,

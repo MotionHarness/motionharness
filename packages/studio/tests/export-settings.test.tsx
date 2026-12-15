@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import { act,cleanup,fireEvent,render,screen,waitFor } from "@testing-library/react";
-import { beforeEach,afterEach,expect,it,vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { ExportSettingsDialog,type ExportOptions } from "../src/components/history/ExportSettingsDialog.js";
 import { StudioThemeProvider } from "../src/lib/theme.js";
 import { useEffect, type ReactNode } from 'react';
@@ -9,16 +8,6 @@ import { useLocalExportCapabilities } from '../src/studio/useLocalExportCapabili
 import type { StudioRequest } from '../src/studio/transport.js';
 import { Dialog, DialogContent } from '@motionharness/ui/dialog';
 function SettingsWrapper({children}:{children:ReactNode}){return <StudioThemeProvider><Dialog open><DialogContent>{children}</DialogContent></Dialog></StudioThemeProvider>;}
-const originalScrollIntoView=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'scrollIntoView');
-beforeEach(()=>{
- vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}});
- Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{value:vi.fn(),configurable:true});
-});
-afterEach(()=>{
- cleanup();vi.unstubAllGlobals();
- if(originalScrollIntoView)Object.defineProperty(HTMLElement.prototype,'scrollIntoView',originalScrollIntoView);
- else Reflect.deleteProperty(HTMLElement.prototype,'scrollIntoView');
-});
 const input=(label:string)=>screen.getByLabelText(label) as HTMLInputElement;
 function edit(label:string,value:string){const field=input(label);fireEvent.focus(field);fireEvent.change(field,{target:{value}});fireEvent.blur(field);}
 const settings={width:1280,height:720,fps:30,duration:6.4};

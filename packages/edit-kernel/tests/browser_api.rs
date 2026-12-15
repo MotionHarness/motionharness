@@ -1,18 +1,7 @@
-use mh_edit_kernel::{api, bake, component, document, normalize_numbers, undo};
+mod common;
+use common::{fixture, vectors};
+use mh_edit_kernel::{api, bake, component, normalize_numbers, undo};
 use serde_json::{json, Value};
-
-fn vectors() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../products/cli/tests/fixtures/domain-contract.json"
-    ))
-    .unwrap()
-}
-fn fixture() -> (Value, Value) {
-    let vectors = vectors();
-    let schema = vectors["schema"].clone();
-    let document = document::create(&schema, &json!({})).unwrap();
-    (schema, document)
-}
 fn call(input: Value) -> anyhow::Result<Value> {
     api::execute(&input).map(|mut value| {
         normalize_numbers(&mut value);

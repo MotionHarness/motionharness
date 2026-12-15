@@ -1,7 +1,7 @@
 import { packSdk } from './sdk-package-fixture.mjs';
 import { spawn } from './verification-process.mjs';
 import { cp, mkdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
@@ -12,9 +12,9 @@ const env = { ...process.env, MH_DAEMON_DIR: join(temporary, 'daemon'), MH_TELEM
 export function createVerifier() {
   let host;
 
-  function command(program, args, cwd = process.cwd()) {
+  function command(program, args, cwd = process.cwd(), customEnv = env) {
     return new Promise((resolve, reject) => {
-      const child = spawn(program, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(program, args, { cwd, env: customEnv, stdio: ['ignore', 'pipe', 'pipe'] });
       let output = '';
       child.stdout.on('data', value => output += value);
       child.stderr.on('data', value => output += value);
@@ -33,8 +33,8 @@ export function createVerifier() {
     await command('pnpm', ['install', '--ignore-workspace', '--ignore-scripts'], project);
   }
 
-  async function until(check, label) {
-    const deadline = Date.now() + 60000;
+  async function until(check, label, timeout = 60000) {
+    const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       if (await check()) return;
       await new Promise(resolve => setTimeout(resolve, 75));

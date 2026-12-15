@@ -1,63 +1,27 @@
 """Public native boundary contracts; these are not substitutes for Resolve acceptance."""
-import importlib.util
 import io
 import json
 import math
 import os
 from pathlib import Path
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 from contextlib import nullcontext
+
 sys.dont_write_bytecode = True
-SPEC = importlib.util.spec_from_file_location('resolve_rpc', Path(__file__).parent.parent / 'scripts/resolve_rpc.py')
-rpc = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(rpc)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fake_resolve import FakeFolder, FakeItem, FakeMedia, FakeProject, FakeResolve as Resolve, FakeTimeline as Timeline, temp_root
+import resolve_rpc as rpc
 
-class Media:
-    def __init__(self, path):
-        self.path, self.metadata = path, {}
-        self.properties = {'FPS': 30, 'Frames': '30', 'Resolution': '320x180', 'Audio Ch': '0', 'Start': '0',
-            'Alpha mode': 'Straight', 'Input Color Space': 'Rec.709 (Scene)', 'Input Gamma': 'Rec.709', 'Data Level': 'Auto',
-            'PAR': 'Square', 'Field Dominance': 'Auto', 'Clip Name': 'User title', 'Proxy Media Path': ''}
-    def GetUniqueId(self): return 'media'
-    def GetTimeline(self): return None
-    def GetClipProperty(self, key=None):
-        properties = {**self.properties, 'File Path': self.path}
-        return properties if key is None else properties.get(key)
-    def SetClipProperty(self, key, value): self.properties[key] = value; return True
-    def SetName(self, value): self.properties['Clip Name'] = value; return True
-    def GetName(self): return self.properties['Clip Name']
-    def GetThirdPartyMetadata(self): return self.metadata
-    def SetThirdPartyMetadata(self, values): self.metadata.update(values); return True
+Media = lambda path: FakeMedia('media', path)
+Item = lambda media, speed=100: FakeItem(media, speed=speed)
 
-class Item:
-    def __init__(self, media, speed=100): self.media, self.speed = media, speed
-    def GetMediaPoolItem(self): return self.media
-    def GetFusionCompCount(self): return 0
-    def GetTakesCount(self): return 0
-    def GetUniqueId(self): return 'clip'
-    def GetType(self): return 'video'
-    def GetSpeed(self): return {'Percentage': self.speed}
-    def GetProperties(self): return {'ZoomX': 1.2, 'ZoomY': 1.2}
-    def GetFades(self): return {'FadeIn': 2, 'FadeOut': 3}
-    def GetStart(self): return 100
-    def GetEnd(self): return 130
-    def GetSourceStartFrame(self): return 0
-    def GetSourceEndFrame(self): return 29
-    def GetSourceStartTime(self): return 0
-    def GetSourceEndTime(self): return 1
-    def GetLeftOffset(self): return 0
-    def GetRightOffset(self): return 0
-    def GetClipEnabled(self): return True
-    def GetMarkers(self): return {3: {'name': 'Keep marker'}}
 
-class Pool:
-    def __init__(self, media): self.media, self.relinks = media, 0
-    def GetRootFolder(self): return self
-    def GetClipList(self): return [self.media]
-    def GetSubFolderList(self): return []
+class Pool(FakeFolder):
+    def __init__(self, media):
+        super().__init__([media])
+        self.media, self.relinks = media, 0
     def RelinkClips(self, clips, directory):
         assert clips == [self.media]
         self.relinks += 1
@@ -66,35 +30,8 @@ class Pool:
         self.media.properties['Clip Name'] = 'render.mov'
         return True
 
-class Timeline:
-    def __init__(self, items): self.items = items
-    def GetName(self): return 'Isolated timeline'
-    def GetUniqueId(self): return 'timeline'
-    def GetTrackCount(self, kind): return 1
-    def GetItemListInTrack(self, kind, track): return self.items
-    def GetIsTrackEnabled(self, kind, track): return True
-    def GetIsTrackLocked(self, kind, track): return False
-    def GetSetting(self, key): return 30
-    def GetStartFrame(self): return 100
-    def GetNodeGraph(self): return None
 
-class Project:
-    def __init__(self, media): self.pool = Pool(media)
-    def GetUniqueId(self): return 'project'
-    def GetName(self): return 'Isolated fixture'
-    def GetMediaPool(self): return self.pool
-    def GetTimelineCount(self): return 0
-    def IsRenderingInProgress(self): return False
-    def GetSettings(self): return {'perfProxyMediaMode': '0', 'perfOptimisedMediaOn': '0', 'perfRenderCacheMode': 'none'}
-
-class Resolve:
-    def __init__(self, project): self.project = project; self.version = [21, 1, 0, 14, '']
-    def GetProjectManager(self): return self
-    def GetCurrentProject(self): return self.project
-    def GetCurrentDatabase(self): return {'DbName': 'fixture'}
-    def GetVersion(self): return self.version
-    def GetVersionString(self): return '.'.join(map(str, self.version[:4]))
-    def GetProductName(self): return 'DaVinci Resolve Studio'
+Project = lambda media: FakeProject(pool=Pool(media))
 
 class HostDiagnosticsTests(unittest.TestCase):
     def test_diagnostics_report_versions_without_a_compatibility_gate(self):
@@ -115,7 +52,7 @@ class HostDiagnosticsTests(unittest.TestCase):
              patch.object(resolve, 'GetProjectManager', side_effect=RuntimeError('Native scripting call failed')), \
              patch.object(rpc, 'connect', return_value=resolve):
             for operation in ('selection', 'ofx_source_target', 'target', 'timeline', 'entry_target',
-                              'bind', 'replace', 'insert', 'preview', 'create_render', 'cancel_render',
+                              'bind', 'replace', 'insert',
                               'legacy_preview', 'legacy_convert', 'duplicate_instance'):
                 request = {'operation': operation, 'params': {'scope': {'databaseId': 'database', 'projectId': 'project'},
                            'mediaPoolItemId': 'media', 'path': '/bridge/render.mov'}}
@@ -129,11 +66,7 @@ class HostDiagnosticsTests(unittest.TestCase):
 
 class AdapterTests(unittest.TestCase):
     def setUp(self):
-        root = Path(__file__).resolve().parents[4] / '.tmp/bridge-python-tests'
-        root.mkdir(parents=True, exist_ok=True)
-        self.temporary = tempfile.TemporaryDirectory(dir=root)
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = temp_root(self, 'bridge-python-tests')
         for version in ('v1', 'v2'):
             (self.root / version).mkdir()
             (self.root / version / 'render.mov').write_bytes(b'not-real-media; native-boundary-fixture')
@@ -352,15 +285,14 @@ class AdapterTests(unittest.TestCase):
         self.project.GetTimelineCount = lambda: self.fail('must not enumerate timelines')
         self.project.GetSettings = lambda: self.fail('unrelated project policy is not an update gate')
         before = rpc.media_identity(self.project, self.scope, self.media)
-        with patch.object(rpc, 'media_snapshot', side_effect=AssertionError('full usages')) as scan, \
-             patch.object(rpc.intrinsic, 'refresh_media', side_effect=AssertionError('timeline edit')) as refresh:
+        with patch.object(rpc, 'media_snapshot', side_effect=AssertionError('full usages')) as scan:
             bound = rpc.dispatch(self.resolve, 'bind', {'scope': self.scope, 'mediaPoolItemId': 'media',
                 'expectedFingerprint': before['fingerprint'], 'metadata': {'motionharness.bridge': 'bound'}})
             after = rpc.dispatch(self.resolve, 'replace', {'scope': self.scope, 'mediaPoolItemId': 'media',
                 'filePath': str(self.root / 'v2/render.mov'), 'expectedFingerprint': bound['fingerprint'], 'metadata': {}})
         self.assertEqual(after['mediaPoolItemId'], 'media')
         self.assertEqual(after['metadata']['motionharness.bridge'], 'bound')
-        scan.assert_not_called(); refresh.assert_not_called()
+        scan.assert_not_called()
         self.assertEqual(self.media.properties['Clip Name'], 'User title')
         self.assertEqual(self.media.properties['Alpha mode'], 'Straight')
 

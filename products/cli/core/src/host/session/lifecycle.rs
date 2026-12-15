@@ -286,20 +286,30 @@ impl Manager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{attachment, tmp_dir};
+
+    async fn insert_ready_session(manager: &Arc<Manager>, root: PathBuf) -> Result<Arc<Session>> {
+        let session = Arc::new(Session::new(
+            root.clone(),
+            root.clone(),
+            "http://127.0.0.1:1",
+            Arc::downgrade(manager),
+        )?);
+        session.ready.send_replace(Some(Ok(())));
+        manager.sessions.lock().await.insert(root, session.clone());
+        Ok(session)
+    }
+
     #[tokio::test]
     async fn software_update_claim_is_all_or_nothing_and_preserves_failed_saves() -> Result<()> {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/software-update-tests");
-        fs::create_dir_all(&base)?;
-        let directory = tempfile::tempdir_in(base)?;
+        let directory = tmp_dir("software-update-tests")?;
         let manager = Arc::new(Manager::new(directory.path().to_owned(), "http://127.0.0.1:1".into()));
         assert!(manager.is_empty_for_update().await);
         let mut sessions = Vec::new();
         for name in ["first", "second"] {
             let root = directory.path().join(name); fs::create_dir(&root)?;
-            let session = Arc::new(Session::new(root.clone(), root.clone(), "http://127.0.0.1:1", Arc::downgrade(&manager))?);
-            session.ready.send_replace(Some(Ok(())));
+            let session = insert_ready_session(&manager, root).await?;
             session.maintenance.store(true, Ordering::SeqCst);
-            manager.sessions.lock().await.insert(root, session.clone());
             sessions.push(session);
         }
         assert!(!manager.is_empty_for_update().await);
@@ -347,10 +357,7 @@ mod tests {
         for _ in 0..3 {
             let directory = tempfile::tempdir()?;
             let root = fs::canonicalize(directory.path())?;
-            let session = Arc::new(Session::new(root.clone(), root.clone(), "http://127.0.0.1:1", Arc::downgrade(&manager))?);
-            session.ready.send_replace(Some(Ok(())));
-            manager.sessions.lock().await.insert(root, session.clone());
-            sessions.push(session);
+            sessions.push(insert_ready_session(&manager, root).await?);
             directories.push(directory);
         }
         let [unused, loading, viewed] = &sessions[..] else { unreachable!() };
@@ -399,8 +406,8 @@ mod tests {
         let manager=Arc::new(Manager::new(path.clone(),"http://127.0.0.1:1".into()));
         let preview=Arc::new(Session::new(path.clone(),path,"http://127.0.0.1:1",Arc::downgrade(&manager))?);
         preview.ready.send_replace(Some(Ok(())));
-        let attachment=json!({"clientId":"preview-tab","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
-        preview.studios.lock().await.attach(&attachment,super::super::super::studio::now())?;
+        let attached = attachment("preview-tab", 1);
+        preview.studios.lock().await.attach(&attached,super::super::super::studio::now())?;
         manager.home.verifications.lock().await.insert(preview.token.clone(),preview.clone());
         let budget=Duration::from_millis(1);
         let expire=|| Instant::now()-Duration::from_millis(10);
@@ -424,13 +431,11 @@ mod tests {
         let manager = Arc::new(Manager::new(root.clone(), "http://127.0.0.1:1".into()));
         let entry = manager.entries.lock().await.register(&root)?;
         manager.entries.lock().await.retain_page(entry.rsplit('/').next().unwrap(), "sleeping-tab")?;
-        let session = Arc::new(Session::new(root.clone(), root.clone(), "http://127.0.0.1:1", Arc::downgrade(&manager))?);
-        session.ready.send_replace(Some(Ok(())));
+        let session = insert_ready_session(&manager, root.clone()).await?;
         *session.chrome.lock().await = Some(Chrome::launch(session.scratch.path(), &session.cancel).await?);
-        let attachment = json!({"clientId":"sleeping-tab","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
-        session.studios.lock().await.attach(&attachment, super::super::super::studio::now())?;
+        let attached = attachment("sleeping-tab", 1);
+        session.studios.lock().await.attach(&attached, super::super::super::studio::now())?;
         session.activity.state.lock().unwrap().last = Instant::now() - SESSION_IDLE - Duration::from_secs(1);
-        manager.sessions.lock().await.insert(root.clone(), session.clone());
         assert!(!manager.reap_idle().await);
         assert!(session.chrome.lock().await.as_ref().unwrap().connected());
         assert!(Arc::ptr_eq(manager.sessions.lock().await.get(&root).unwrap(), &session));
@@ -438,18 +443,16 @@ mod tests {
         assert_eq!(browser::evaluate(&page, "1 + 1".into(), &session.cancel, Duration::from_secs(5)).await?, json!(2));
         page.close().await?;
         *session.studios.lock().await = super::super::super::studio::Studios::default();
-        session.studios.lock().await.attach(&attachment, 0)?;
+        session.studios.lock().await.attach(&attached, 0)?;
         assert!(!manager.reap_idle().await);
         assert!(manager.sessions.lock().await.is_empty());
         assert!(session.chrome.lock().await.is_none());
         assert!(session.cancel.is_cancelled());
         assert!(session.page(None).await.is_err());
 
-        let broken = Arc::new(Session::new(root.clone(), root.clone(), "http://127.0.0.1:1", Arc::downgrade(&manager))?);
+        let broken = insert_ready_session(&manager, root).await?;
         *broken.chrome.lock().await = Some(Chrome::launch(broken.scratch.path(), &broken.cancel).await?);
-        broken.ready.send_replace(Some(Ok(())));
-        broken.studios.lock().await.attach(&attachment, super::super::super::studio::now())?;
-        manager.sessions.lock().await.insert(root, broken.clone());
+        broken.studios.lock().await.attach(&attached, super::super::super::studio::now())?;
         let _ = broken.chrome.lock().await.as_mut().unwrap().browser.close().await;
         tokio::time::timeout(Duration::from_secs(5), async {
             while broken.chrome.lock().await.as_ref().unwrap().connected() {
@@ -480,19 +483,8 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let root = fs::canonicalize(directory.path())?;
         let manager = Arc::new(Manager::new(root.clone(), "http://127.0.0.1:1".into()));
-        let session = Arc::new(Session::new(
-            root.clone(),
-            root.clone(),
-            "http://127.0.0.1:1",
-            Arc::downgrade(&manager),
-        )?);
-        session.ready.send_replace(Some(Ok(())));
+        let session = insert_ready_session(&manager, root.clone()).await?;
         files::atomic_json(&root.join(".mh/session.json"), &session.descriptor())?;
-        manager
-            .sessions
-            .lock()
-            .await
-            .insert(root.clone(), session.clone());
         let expire = || {
             session.activity.state.lock().unwrap().last =
                 Instant::now() - SESSION_IDLE - Duration::from_secs(1);
@@ -508,16 +500,16 @@ mod tests {
             manager.list().await["sessions"].as_array().unwrap().len(),
             1
         );
-        let attachment = json!({"clientId":"sleeping-tab","attachmentId":uuid::Uuid::new_v4().to_string(),"attachmentEpoch":1});
+        let attached = attachment("sleeping-tab", 1);
         *session.studios.lock().await = super::super::super::studio::Studios::default();
-        session.studios.lock().await.attach(&attachment, super::super::super::studio::now() - 60_000)?;
+        session.studios.lock().await.attach(&attached, super::super::super::studio::now() - 60_000)?;
         session.studios.lock().await.release("tab");
         expire();
         assert!(!session.studios.lock().await.connected(super::super::super::studio::now()));
         assert!(!manager.reap_idle().await);
         assert!(Arc::ptr_eq(manager.sessions.lock().await.get(&root).unwrap(), &session));
         assert!(session.lifecycle_status().await["idleRemainingSeconds"].as_u64().unwrap() > 1700);
-        session.studios.lock().await.release_request(&attachment)?;
+        session.studios.lock().await.release_request(&attached)?;
         *session.studios.lock().await = super::super::super::studio::Studios::default();
         for kind in ["build", "export", "save", "request"] {
             expire();
@@ -560,15 +552,11 @@ mod tests {
     }
     #[tokio::test]
     async fn keep_alive_reaps_idle_sessions_without_stopping_daemon() -> Result<()> {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp/keep-alive-tests");
-        fs::create_dir_all(&base)?;
-        let directory = tempfile::tempdir_in(base)?;
+        let directory = tmp_dir("keep-alive-tests")?;
         let root = directory.path().join("project");
         fs::create_dir(&root)?;
         let manager = Arc::new(Manager::new(directory.path().to_owned(), "http://127.0.0.1:1".into()));
-        let session = Arc::new(Session::new(root.clone(), root.clone(), "http://127.0.0.1:1", Arc::downgrade(&manager))?);
-        session.ready.send_replace(Some(Ok(())));
-        manager.sessions.lock().await.insert(root.clone(), session);
+        let _session = insert_ready_session(&manager, root).await?;
         *manager.empty_since.lock().unwrap() = Instant::now() - DAEMON_IDLE - Duration::from_secs(1);
         assert!(!manager.reap_idle_with_options(Duration::ZERO, Duration::ZERO, true).await);
         assert!(manager.sessions.lock().await.is_empty());

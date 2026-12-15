@@ -1,12 +1,10 @@
-// @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PerformancePanel } from '../src/components/performance/PerformancePanel.js';
 import { StudioThemeProvider } from '../src/lib/theme.js';
 import { beginMetric, endMetric, recordPreviewMetric } from '@motionharness/core/performance';
 import { useRef, useState } from 'react';
 import { StudioScopeProvider } from '../src/studio/scope.js';
-afterEach(()=>{cleanup();vi.useRealTimers();});
 const context={buildId:'build',revision:1,width:1920,height:1080,fps:60,duration:12,instances:25};
 const developerShortcut={key:'P',code:'KeyP',ctrlKey:true,altKey:true,shiftKey:true};
 const enableDiagnostics=()=>fireEvent.keyDown(window,developerShortcut);

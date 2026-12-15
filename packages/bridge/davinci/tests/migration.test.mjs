@@ -5,10 +5,9 @@ import { join } from 'node:path';
 import lockfile from 'proper-lockfile';
 import { execute } from '../dist/runner.js';
 import { Store } from '../dist/core/store.js';
-import { fixture, spec, adoptFixture } from './helpers.mjs';
-const request=(f,apply=false,target=join(f.root,'new-workspace'))=>({operation:'migrate',workspace:target,input:{legacyWorkspace:f.bridge.store.root,apply},configRoot:join(f.root,'config'),componentRoot:join(f.root,'component'),cliPath:'/fixture/mh',workerMode:'manual'});
+import { fixture, spec, adoptFixture, runnerRequest, catalogBytes as bytes } from './helpers.mjs';
+const request=(f,apply=false,target=join(f.root,'new-workspace'))=>runnerRequest(f,'migrate',{legacyWorkspace:f.bridge.store.root,apply},target);
 const absent=path=>assert.rejects(access(path),{code:'ENOENT'});
-const bytes=store=>readFile(store.path('catalog.json'));
 
 test('migration refuses a genuinely locked legacy workspace with queued work without deleting history',async t=>{
   const f=await fixture(t); await adoptFixture(f);

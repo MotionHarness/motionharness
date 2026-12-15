@@ -104,16 +104,63 @@ pub fn inspect(state: &Value, options: &Value) -> Result<Value> {
         return Ok(state.clone());
     }
     if standard {
-        if view != "summary" { bail!("Standard has no editable layers or parameters; inspect its source instead"); }
-        let mut result = json!({"view":"summary","projectType":"standard","entry":state["schema"]["entry"],
-            "settings":state["document"]["settings"],"sourceCurrent":state["sourceCurrent"],
-            "error":state["error"],"displayed":state["displayed"],"saveError":state["lifecycle"]["saveError"]});
-        for key in ["preparing", "buildsInFlight", "buildPhase", "recovered", "documentConflict", "historyOperation"] {
-            if let Some(value) = state.get(key) { result[key] = value.clone(); }
+        if view == "summary" {
+            let mut result = json!({"view":"summary","projectType":"standard","entry":state["schema"]["entry"],
+                "settings":state["document"]["settings"],"sourceCurrent":state["sourceCurrent"],
+                "error":state["error"],"displayed":state["displayed"],"saveError":state["lifecycle"]["saveError"]});
+            if let Some(parameters) = state["schema"].get("parameters").and_then(Value::as_object).filter(|parameters| !parameters.is_empty()) {
+                result["parameterCount"] = json!(parameters.len());
+            }
+            for key in ["preparing", "buildsInFlight", "buildPhase", "recovered", "documentConflict", "historyOperation"] {
+                if let Some(value) = state.get(key) { result[key] = value.clone(); }
+            }
+            if let Some(export) = state.get("export").filter(|value| value.is_object()) {
+                result["export"] = json!({"id":export["id"],"phase":export["phase"],"locked":export["locked"],"progress":export["progress"],"saved":export["saved"],"error":export["error"]});
+            }
+            return Ok(version(state, result));
         }
-        if let Some(export) = state.get("export").filter(|value| value.is_object()) {
-            result["export"] = json!({"id":export["id"],"phase":export["phase"],"locked":export["locked"],"progress":export["progress"],"saved":export["saved"],"error":export["error"]});
+        if view != "parameters" {
+            bail!("Standard has no editable layers; inspect its source or use --view parameters for declared parameters");
         }
+        if option(options, "instance").is_some() {
+            bail!("Standard parameters have no instance; omit --instance");
+        }
+        let parameters = state["schema"].get("parameters").and_then(Value::as_object);
+        let values = state["document"].get("values").and_then(Value::as_object);
+        let follow_defaults = state["document"].get("followDefaults").and_then(Value::as_array);
+        if let Some(name) = option(options, "parameter") {
+            if !parameters.is_some_and(|fields| fields.contains_key(name)) {
+                bail!("Unknown parameter {name}; use inspect --view parameters");
+            }
+        }
+        let rows = parameters
+            .into_iter()
+            .flat_map(|fields| fields.iter())
+            .filter(|(name, _)| option(options, "parameter").is_none_or(|wanted| wanted == name.as_str()))
+            .map(|(name, field)| {
+                let mut contract = field.clone();
+                if contract.get("label").is_none_or(Value::is_null) {
+                    contract["label"] = json!(name);
+                }
+                let saved_value = values
+                    .and_then(|map| map.get(name))
+                    .cloned()
+                    .unwrap_or_else(|| field["default"].clone());
+                let follows_default = follow_defaults
+                    .is_some_and(|keys| keys.iter().any(|key| key == name.as_str()));
+                json!({
+                    "parameter": name,
+                    "contract": contract,
+                    "savedValue": saved_value,
+                    "sourceDefault": field["default"],
+                    "followsDefault": follows_default,
+                })
+            })
+            .collect();
+        let mut result = page("items", rows, options)?;
+        result["view"] = json!("parameters");
+        result["projectType"] = json!("standard");
+        result["valueSemantics"] = json!("savedValue is persisted data. Source defaults initialize/reset; keys with followsDefault follow mh.json default edits until changed.");
         return Ok(version(state, result));
     }
     let selected = target(state, options)?;
@@ -228,16 +275,21 @@ pub fn inspect(state: &Value, options: &Value) -> Result<Value> {
                     .or_default()
                     .push(key);
             }
+            let follow_defaults = instance.get("followDefaults").and_then(Value::as_array);
             let rows = domain::object(fields)?.iter().filter(|(name, _)| option(options, "parameter").is_none_or(|wanted| wanted == name.as_str())).map(|(name, field)| {
                 let field_keys = by_parameter.get(name.as_str()).map(Vec::as_slice).unwrap_or(&[]);
                 let driver = if domain::document::computed(instance, schema, name) { "computed" } else if instance["tracks"].get(name).is_some() { "keyframes" } else if !field_keys.is_empty() { "effect-keyframes" } else { "static" };
                 let mut contract = field.clone();
                 if option(options, "parameter").is_none() { contract.as_object_mut().unwrap().shift_remove("defaultAnimation"); }
-                json!({"instanceId":id,"parameter":name,"contract":contract,"savedValue":instance["values"][name],"sourceDefault":field["default"],"driver":driver,
-                    "track":{"keyframeCount":field_keys.len(),"timeRange":time_range(field_keys.iter().copied()),"loop":instance["tracks"][name]["loop"]}})
+                let mut row = json!({"instanceId":id,"parameter":name,"contract":contract,"savedValue":instance["values"][name],"sourceDefault":field["default"],"driver":driver,
+                    "track":{"keyframeCount":field_keys.len(),"timeRange":time_range(field_keys.iter().copied()),"loop":instance["tracks"][name]["loop"]}});
+                if let Some(keys) = follow_defaults {
+                    row["followsDefault"] = json!(keys.iter().any(|key| key == name.as_str()));
+                }
+                row
             }).collect();
             let mut result = page("items", rows, options)?;
-            result["valueSemantics"] = json!("savedValue is persisted data, not a sampled frame value. Source defaults initialize/reset; ordinary edits do not rewrite defaults.");
+            result["valueSemantics"] = json!("savedValue is persisted data, not a sampled frame value. Untouched static fields marked followsDefault track source changes. Ordinary edits keep their saved values.");
             result
         }
         _ => unreachable!(),
@@ -279,13 +331,17 @@ pub fn text(value: &Value) -> Option<String> {
             "/driver",
             "/savedValue",
             "/sourceDefault",
+            "/followsDefault",
             "/track",
             "/contract/min",
             "/contract/max",
             "/contract/step",
+            "/contract/unit",
             "/contract/options",
             "/contract/accept",
             "/contract/animatable",
+            "/contract/group",
+            "/contract/identity",
         ]
     };
     let mut lines = vec![header];
@@ -443,5 +499,86 @@ mod tests {
         assert!(keyframes(&state, &json!({"instance":"missing"})).is_err());
         assert!(inspect(&state, &json!({"view":"parameters"})).is_err());
         assert!(inspect(&state, &json!({"query":"no-view"})).is_err());
+        assert_eq!(details["items"][0]["followsDefault"], false);
+        let title = inspect(&state, &json!({"view":"parameters","instance":root,"parameter":"title"})).unwrap();
+        assert_eq!(title["items"][0]["followsDefault"], true);
+        let mut legacy = state.clone();
+        legacy["document"]["instances"][id].as_object_mut().unwrap().shift_remove("followDefaults");
+        let reported = inspect(&legacy, &json!({"view":"parameters","instance":id})).unwrap();
+        assert!(reported["items"][0].get("followsDefault").is_none());
+    }
+    #[test]
+    fn standard_parameters_view_reports_values_defaults_follow_links_and_pagination() {
+        let plain = json!({"projectType":"standard","schema":{"entry":"src/scene.js"},
+            "document":{"revision":0,"settings":{"width":640,"height":360,"duration":4,"fps":30}},
+            "buildId":"plain-build","sourceCurrent":true,"lifecycle":{"saveError":null}});
+        let plain_summary = inspect(&plain, &json!({})).unwrap();
+        assert!(plain_summary.get("parameterCount").is_none());
+        let plain_params = inspect(&plain, &json!({"view":"parameters"})).unwrap();
+        assert_eq!(plain_params["view"], "parameters");
+        assert_eq!(plain_params["projectType"], "standard");
+        assert_eq!(plain_params["items"], json!([]));
+        assert_eq!(plain_params["total"], 0);
+        assert!(inspect(&plain, &json!({"view":"parameters","parameter":"missing"})).is_err());
+        assert!(inspect(&plain, &json!({"view":"instances"})).is_err());
+
+        let state = json!({
+            "projectType": "standard",
+            "buildId": "param-build",
+            "sourceCurrent": true,
+            "lifecycle": {"saveError": null},
+            "schema": {
+                "entry": "src/scene.js",
+                "parameters": {
+                    "title": {"kind": "text", "default": "Hello", "group": "Copy"},
+                    "speed": {"kind": "number", "label": "Speed", "default": 1.0, "min": 0.1, "max": 4.0, "step": 0.1, "unit": "x"},
+                    "data": {
+                        "kind": "table",
+                        "label": "Rows",
+                        "identity": "id",
+                        "columns": {"id": {"kind": "text", "default": ""}, "score": {"kind": "number", "default": 0}},
+                        "default": [{"id": "a", "score": 1}]
+                    }
+                }
+            },
+            "document": {
+                "revision": 4,
+                "settings": {"width": 640, "height": 360, "duration": 4, "fps": 30},
+                "values": {
+                    "title": "Updated",
+                    "speed": 1.0,
+                    "data": [{"id": "a", "score": 2}]
+                },
+                "followDefaults": ["speed"]
+            }
+        });
+        let summary = inspect(&state, &json!({})).unwrap();
+        assert_eq!(summary["parameterCount"], 3);
+        let first_page = inspect(&state, &json!({"view":"parameters","limit":"2","offset":"0"})).unwrap();
+        assert_eq!(first_page["revision"], 4);
+        assert_eq!(first_page["buildId"], "param-build");
+        assert_eq!(first_page["total"], 3);
+        assert_eq!(first_page["truncated"], true);
+        assert_eq!(first_page["nextOffset"], 2);
+        assert_eq!(first_page["items"].as_array().unwrap().len(), 2);
+        assert_eq!(first_page["items"][0]["parameter"], "title");
+        assert_eq!(first_page["items"][0]["contract"]["label"], "title");
+        assert_eq!(first_page["items"][0]["savedValue"], "Updated");
+        assert_eq!(first_page["items"][0]["sourceDefault"], "Hello");
+        assert_eq!(first_page["items"][0]["followsDefault"], false);
+        assert!(first_page["items"][0].get("instanceId").is_none());
+        assert_eq!(first_page["items"][1]["parameter"], "speed");
+        assert_eq!(first_page["items"][1]["followsDefault"], true);
+        let second_page = inspect(&state, &json!({"view":"parameters","limit":"2","offset":"2"})).unwrap();
+        assert_eq!(second_page["items"].as_array().unwrap().len(), 1);
+        assert_eq!(second_page["items"][0]["parameter"], "data");
+        assert_eq!(second_page["items"][0]["savedValue"], json!([{"id":"a","score":2}]));
+        assert!(second_page["nextOffset"].is_null());
+        let single = inspect(&state, &json!({"view":"parameters","parameter":"speed"})).unwrap();
+        assert_eq!(single["total"], 1);
+        assert_eq!(single["items"][0]["contract"]["unit"], "x");
+        assert!(text(&single).unwrap().contains("followsDefault=true"));
+        assert!(inspect(&state, &json!({"view":"parameters","instance":"root"})).is_err());
+        assert!(inspect(&state, &json!({"view":"parameters","parameter":"unknown"})).is_err());
     }
 }

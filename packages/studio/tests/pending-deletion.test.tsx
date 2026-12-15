@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {cleanup,fireEvent,render,waitFor} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { fireEvent, render, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {defineComponent,defineComposition,discoverComposition,field,type InstanceReference} from '@motionharness/sdk';
 import {compositionInstanceOwners,createCompositionDocument,editCompositionVisibility} from '@motionharness/core/composition';
 import {deleteCompositionInstances} from '@motionharness/core/composition-commands';
@@ -10,11 +9,6 @@ import {pendingLayerDeletions} from '../src/studio/pending-deletion.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {MarkerDetails} from '../src/components/timeline/MarkerDetails.js';
 
-beforeEach(()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
- vi.stubGlobal('PointerEvent',class extends MouseEvent{pointerId=1;});
-});
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 function fixture(){
  const Leaf=defineComponent({id:'leaf',parameters:{},component:()=>null});
  const Group=defineComponent({id:'group',parameters:{leaf:field.component({label:'组内图层',component:Leaf})},component:()=>null});

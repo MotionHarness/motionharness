@@ -29,7 +29,8 @@ mod tests {
     use serde_json::json;
     #[test]
     fn only_completed_current_request_versions_activate_a_local_result() {
-        let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/pro-handoff/host-tests").join(uuid::Uuid::new_v4().to_string());
+        let dir = crate::test_support::tmp_dir("pro-handoff/host-tests").unwrap();
+        let root = dir.path();
         std::fs::create_dir_all(root.join(".mh")).unwrap();
         std::fs::create_dir_all(root.join("pro")).unwrap();
         std::fs::write(root.join("pro/mh.json"),"{}").unwrap();
@@ -53,6 +54,5 @@ mod tests {
         files::atomic_json(&root.join(".mh/pro-handoff.json"),&invalid).unwrap();
         document=json!({"timeMarkers":{"a":{"intent":{"kind":"pro-edit"}}}});
         assert!(read(&root,&document).unwrap().is_none());
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -2,7 +2,8 @@ import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {StudioChrome,StudioThemeProvider,type StudioTheme} from '../src/lib/theme.js';
 import {TimelineZoomControls} from '../src/components/timeline/TimelineZoomControls.js';
-import {TimeEditingToolbar} from '../src/components/timeline/TimeEditingToolbar.js';
+import {RetimeToolbar} from '../src/components/timeline/TimeEditingToolbar.js';
+import {Button} from '@motionharness/ui/button';
 import {TimelineTransport} from '../src/components/timeline/TimelineTransport.js';
 import {ToolbarOverflow} from '../src/components/common/ToolbarOverflow.js';
 import {ViewportControls} from '../src/components/canvas/ViewportControls.js';
@@ -22,11 +23,18 @@ import '../dist/studio.css';
 function Example({theme,compact=false}:{theme:StudioTheme;compact?:boolean}){
  const [timeline,setTimeline]=useState(()=>createTimelineState({width:400,duration:4,fps:30}));
  const [playback,setPlayback]=useState(()=>createPlaybackState({duration:4,time:2}));
- const [locked,setLocked]=useState(false),[point,setPoint]=useState(false),[scale,setScale]=useState(1),[hand,setHand]=useState(false);
+ const [locked,setLocked]=useState(false),[scale,setScale]=useState(1),[hand,setHand]=useState(false);
  const [curve,setCurve]=useState(false);
  const [value,setValue]=useState(.4),[preview,setPreview]=useState<number>(),[notice,setNotice]=useState('');
  const [panelWidth,setPanelWidth]=useState(320),[textValue,setTextValue]=useState('正在编辑的文本'),[rotation,setRotation]=useState(30);
- const editing=(presentation:'all'|'primary'|'secondary')=><TimeEditingToolbar presentation={presentation} locked={locked} addingMarker={false} creationColor="#ed6415" pointActive={point} onPointActiveChange={setPoint} retimeOpen hasRetimeTarget addMarker={()=>setNotice('添加标记')} openMarkerSettings={()=>setNotice('标记设置')} closeRetime={()=>setNotice('关闭变速')} addSpeedPoint={()=>setNotice('添加速度点')}/>;
+ const editing=(presentation:'all'|'primary'|'secondary')=><>
+  {presentation!=='secondary'&&<Button size="sm" variant="outline" disabled={locked} onClick={()=>setNotice('添加标记')}><MarkerFlag color="#ed6415"/><span>AI 标记</span></Button>}
+  {presentation!=='primary'&&<>
+   <Button size="sm" variant="outline" disabled={locked} onClick={()=>setNotice('点选标记')}>点选标记</Button>
+   <Button size="sm" variant="outline" onClick={()=>setNotice('标记设置')}>AI 标记设置</Button>
+   <RetimeToolbar presentation={presentation} locked={locked} hasRetimeTarget closeRetime={()=>setNotice('关闭变速')} addSpeedPoint={()=>setNotice('添加速度点')}/>
+  </>}
+ </>;
  return <section data-testid={`${theme}-${compact?'compact':'wide'}`}>
   <h2>{theme==='light'?'亮色':'暗色'} · {compact?'窄窗口与菜单':'完整工具栏'}</h2>
   <StudioThemeProvider initialTheme={theme} persist={false}><StudioChrome className="fixture-chrome">

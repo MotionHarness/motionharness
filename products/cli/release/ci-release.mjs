@@ -5,8 +5,7 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from '
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
-import { gunzip } from 'node:zlib';
+import { sha256, sha512Integrity } from './dependencies.mjs';
 import {
   checksumsAssetName,
   githubReleaseAssetNames,
@@ -25,8 +24,6 @@ import { compareVersions } from './software-update.mjs';
 import { assertNativeArchitecture, releasePlatforms, repositoryUrl } from './platform.mjs';
 import { command } from './process.mjs';
 import { assertPublishedPackageVersions, workspaceRoot } from '../../../scripts/published-package-versions.mjs';
-
-const gunzipAsync = promisify(gunzip);
 
 export const registry = 'https://registry.npmjs.org/';
 export { repositoryUrl } from './platform.mjs';
@@ -51,7 +48,6 @@ export const packageNames = [sdkPackageName, ...platformIds.map(id => platforms[
 export const bridgeNativeFiles = ['resources/MotionHarnessBridge.app/Contents/MacOS/MotionHarnessBridge',
   'resources/HotionHarness.ofx.bundle/Contents/MacOS/HotionHarness.ofx', 'resources/MotionHarnessInstall'];
 const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const digest = (bytes, algorithm = 'sha256') => createHash(algorithm).update(bytes).digest(algorithm === 'sha512' ? 'base64' : 'hex');
 const filename = (name, version) => `${name.replace('@', '').replace('/', '-')}-${version}.tgz`;
 const json = async path => JSON.parse(await readFile(path, 'utf8'));
 const head = () => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspaceRoot, encoding: 'utf8' }).trim();
@@ -154,30 +150,17 @@ async function verifyTaggedCandidate(tag) {
 }
 
 export async function inspectArchive(path) {
-  const bytes = await readFile(path), tar = await gunzipAsync(bytes, { maxOutputLength: 512 * 1024 * 1024 }), files = new Map();
-  const text = (header, offset, length) => header.subarray(offset, offset + length).toString().split('\0')[0];
-  let ended = false;
-  for (let offset = 0; offset + 512 <= tar.length;) {
-    const header = tar.subarray(offset, offset + 512);
-    if (header.every(byte => byte === 0)) { ended = true; break; }
-    const size = Number.parseInt(text(header, 124, 12).trim(), 8);
-    const checksum = Number.parseInt(text(header, 148, 8).trim(), 8);
-    assert.equal(header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0), checksum, 'Invalid tar header checksum');
-    const prefix = text(header, 345, 155), name = `${prefix ? prefix + '/' : ''}${text(header, 0, 100)}`;
-    if (!Number.isSafeInteger(size) || size < 0 || offset + 512 + size > tar.length) throw new Error('Truncated npm archive');
-    const directory = header[156] === 53, normalized = directory ? name.replace(/\/$/, '') : name;
-    if (normalized === 'package' && directory && size === 0) { offset += 512; continue; }
-    if (!normalized.startsWith('package/') || /[\\:\0]/.test(normalized) || normalized.slice(8).split('/').some(part => part === '..' || part === '.' || part === '')) throw new Error('Unsafe npm archive path');
-    if (directory) assert.equal(size, 0, 'Directory entries cannot contain payloads');
-    if (header[156] === 0 || header[156] === 48) {
-      const path = name.slice(8);
-      if (files.has(path)) throw new Error(`Duplicate archive file: ${path}`);
-      files.set(path, { bytes: tar.subarray(offset + 512, offset + 512 + size), mode: Number.parseInt(text(header, 100, 8).trim(), 8) });
-    } else if (header[156] !== 53) throw new Error('Only regular files and directories are allowed in npm artifacts');
-    offset += 512 + Math.ceil(size / 512) * 512;
+  const { entries, directories, sha256: archiveSha256, integrity } = await inspectTarGzArchive(path);
+  for (const dir of directories) {
+    if (dir !== 'package/' && !dir.startsWith('package/')) throw new Error('Unsafe npm archive path');
   }
-  if (!ended || !files.has('package.json')) throw new Error('Incomplete npm archive');
-  return { manifest: JSON.parse(files.get('package.json').bytes), files, sha256: digest(bytes), integrity: `sha512-${digest(bytes, 'sha512')}` };
+  const files = new Map();
+  for (const [name, entry] of entries) {
+    if (!name.startsWith('package/')) throw new Error('Unsafe npm archive path');
+    files.set(name.slice(8), entry);
+  }
+  if (!files.has('package.json')) throw new Error('Incomplete npm archive');
+  return { manifest: JSON.parse(files.get('package.json').bytes), files, sha256: archiveSha256, integrity };
 }
 
 async function describePackage(output, info) {
@@ -299,7 +282,7 @@ export function validateBridgePackage({ manifest, files }, version) {
   for (const file of record.files) {
     assert(!/(?:^|\/)(?:node_modules|\.tmp|tests|src|__pycache__)(?:\/|$)|\.(?:log|jsonl|map|pyc)$/.test(file.path), `Development artifact in bridge: ${file.path}`);
     const actual = files.get(file.path);
-    assert.equal(digest(actual.bytes), file.sha256, `Bridge resource digest differs: ${file.path}`);
+    assert.equal(sha256(actual.bytes), file.sha256, `Bridge resource digest differs: ${file.path}`);
     if (file.executable) assert(actual.mode & 0o111, `Bridge resource lost executable mode: ${file.path}`);
     assert(!actual.bytes.includes(Buffer.from(workspaceRoot)), `Bridge resource contains checkout path: ${file.path}`);
   }
@@ -360,7 +343,7 @@ function validatePackage(actual, item, build, platform) {
       assert.deepEqual(manifest.libc, platform.libc ? [platform.libc] : undefined);
       assert(files.has(binary), 'Native binary missing');
       const bytes = files.get(binary).bytes;
-      assert.equal(digest(bytes), build.sha256, 'Native payload differs from the audited binary');
+      assert.equal(sha256(bytes), build.sha256, 'Native payload differs from the audited binary');
       assert.equal(bytes.length, build.bytes, 'Native binary size differs');
       assertNativeArchitecture(bytes, platform);
       if (platform.os !== 'win32') assert(files.get(binary).mode & 0o111, 'Native binary lost executable mode');
@@ -403,18 +386,6 @@ export async function verifyArtifacts(directory, { tag, commit, platforms: selec
   return { format: 'mh-ci-publication', tag, version, commit, packages };
 }
 
-function compareRegistryLatestToRelease(a, b) {
-  const parsed = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/.exec(a);
-  const numeric = /^(0|[1-9]\d*)$/;
-  const identifiers = (value, prerelease) => !value || value.split('.').every(part =>
-    /^[0-9A-Za-z-]+$/.test(part) && (!prerelease || !/^\d+$/.test(part) || numeric.test(part)));
-  if (!stable.test(b) || !parsed || !parsed.slice(1, 4).every(part => numeric.test(part)) ||
-    !identifiers(parsed[4], true) || !identifiers(parsed[5], false)) throw new Error('Registry latest must be a valid SemVer');
-  const left = parsed.slice(1, 4).map(BigInt), right = b.split('.').map(BigInt);
-  for (let index = 0; index < 3; index++) if (left[index] !== right[index]) return left[index] > right[index] ? 1 : -1;
-  return parsed[4] ? -1 : 0;
-}
-
 async function registryVersion(name, version, { registryUrl, fetcher, timeoutMs = 30000 }) {
   let response;
   try {
@@ -450,7 +421,16 @@ export async function planPublication(artifacts, { registryUrl = registry, fetch
     if (published) {
       assert.equal(published.version, item.version);
       assert.equal(published.dist?.integrity, item.integrity, `Published content conflicts: ${item.name}`);
-    } else if (latest && compareRegistryLatestToRelease(latest.version, item.version) > 0) throw new Error(`Refusing to downgrade latest for ${item.name}`);
+    } else if (latest) {
+      let order;
+      try {
+        if (!stable.test(item.version)) throw new Error();
+        order = compareVersions(latest.version, item.version);
+      } catch {
+        throw new Error('Registry latest must be a valid SemVer');
+      }
+      if (order > 0) throw new Error(`Refusing to downgrade latest for ${item.name}`);
+    }
     return { ...item, status: published ? 'already-published' : 'pending' };
   }));
   return { ...artifacts, packages };
@@ -507,6 +487,43 @@ export function provenanceArgument(env = process.env) {
   return visibility === 'public' ? '--provenance' : '--provenance=false';
 }
 
+async function prepareOidcPublish({ env, npmCli, verifyPinnedNpm = true }) {
+  assert.equal(env.GITHUB_ACTIONS, 'true', 'Publication requires GitHub Actions OIDC');
+  assert(env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'GitHub OIDC is unavailable; grant id-token: write to the publication job');
+  assert(npmCli, 'MH_RELEASE_NPM_CLI must point to the pinned npm CLI');
+  const resolvedCli = resolve(npmCli);
+  if (verifyPinnedNpm) {
+    const installed = await json(resolve(dirname(resolvedCli), '../package.json'));
+    assert.equal(installed.name, 'npm');
+    assert.equal(installed.version, npmVersion, 'Publication requires the pinned npm OIDC CLI');
+    await readFile(resolvedCli);
+  }
+  return { npmCli: resolvedCli, provenance: provenanceArgument(env) };
+}
+
+function buildPublishEnv(env, { npmrc, globalconfig, cache }) {
+  const childEnv = { ...env };
+  for (const key of Object.keys(childEnv)) if (/^(?:NPM_TOKEN|NODE_AUTH_TOKEN|NPM_ID_TOKEN|NPM_CONFIG_)/i.test(key)) delete childEnv[key];
+  return Object.assign(childEnv, { CI: 'true', npm_config_userconfig: npmrc, npm_config_globalconfig: globalconfig, npm_config_cache: cache, npm_config_update_notifier: 'false' });
+}
+
+function publishTarballArgs(npmCli, tarballPath, provenance, registryUrl) {
+  return [npmCli, 'publish', tarballPath, '--access', 'public', '--tag', 'latest', '--ignore-scripts', provenance, '--fetch-retries=0', `--registry=${registryUrl}`];
+}
+
+function createGhRunner({ env, run, token, timeoutMs = 15 * 60 * 1000 }) {
+  const repoArgs = env.GITHUB_REPOSITORY ? ['--repo', env.GITHUB_REPOSITORY] : [];
+  const ghEnv = { ...env, GH_TOKEN: token };
+  const redact = value => String(value ?? '').replaceAll(token, '[REDACTED]');
+  return async args => {
+    try {
+      return await run('gh', [...args, ...repoArgs], { cwd: workspaceRoot, env: ghEnv, capture: true, timeoutMs });
+    } catch (error) {
+      throw new Error(redact(error.message));
+    }
+  };
+}
+
 export async function publishPackages(plan, output, { stage = 'all', env = process.env, npmCli = process.env.MH_RELEASE_NPM_CLI, registryUrl = registry,
   run = command, timeoutMs = 30 * 60 * 1000, fetcher = fetch, availabilityTimeoutMs = 45 * 60 * 1000, availabilityPollMs = 15000, log = console.log } = {}) {
   assert(publicationStages.includes(stage), 'Invalid publication stage');
@@ -527,20 +544,13 @@ export async function publishPackages(plan, output, { stage = 'all', env = proce
   const entry = plan.packages.find(item => item.name === entryPackageName);
   const prerequisites = plan.packages.filter(item => item !== entry);
   const publishable = stage === 'entry' ? [entry] : plan.packages;
-  if (publishable.some(item => item.status === 'pending')) {
-    assert.equal(env.GITHUB_ACTIONS, 'true', 'Publication requires GitHub Actions OIDC');
-    assert(env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'GitHub OIDC is unavailable; grant id-token: write to the publication job');
-    assert(npmCli, 'MH_RELEASE_NPM_CLI must point to the pinned npm CLI');
-    npmCli = resolve(npmCli);
-    const installed = await json(resolve(dirname(npmCli), '../package.json'));
-    assert.equal(installed.name, 'npm'); assert.equal(installed.version, npmVersion, 'Publication requires the pinned npm OIDC CLI');
-    await readFile(npmCli);
-  }
-  const provenance = publishable.some(item => item.status === 'pending') ? provenanceArgument(env) : undefined;
+  const oidc = publishable.some(item => item.status === 'pending')
+    ? await prepareOidcPublish({ env, npmCli })
+    : undefined;
   await Promise.all(plan.packages.map(async item => {
     const bytes = await readFile(item.path);
-    assert.equal(digest(bytes), item.sha256, `Artifact changed before publication: ${item.name}`);
-    assert.equal(`sha512-${digest(bytes, 'sha512')}`, item.integrity);
+    assert.equal(sha256(bytes), item.sha256, `Artifact changed before publication: ${item.name}`);
+    assert.equal(sha512Integrity(bytes), item.integrity);
   }));
   await mkdir(output, { recursive: true });
   const npmrc = join(output, 'npmrc'), globalconfig = join(output, 'global-npmrc');
@@ -554,12 +564,10 @@ export async function publishPackages(plan, output, { stage = 'all', env = proce
     if (item.status === 'already-published') return { name: item.name, status: item.status };
     assert.equal(item.status, 'pending');
     const cache = join(output, item.name.replace(/[@/]/g, '_'), 'cache'); await mkdir(cache, { recursive: true });
-    const childEnv = { ...env };
-    for (const key of Object.keys(childEnv)) if (/^(?:NPM_TOKEN|NODE_AUTH_TOKEN|NPM_ID_TOKEN|NPM_CONFIG_)/i.test(key)) delete childEnv[key];
-    Object.assign(childEnv, { CI: 'true', npm_config_userconfig: npmrc, npm_config_globalconfig: globalconfig, npm_config_cache: cache, npm_config_update_notifier: 'false' });
+    const childEnv = buildPublishEnv(env, { npmrc, globalconfig, cache });
     try {
       log(`[${item.name}] publishing`);
-      const result = await run(process.execPath, [resolve(npmCli), 'publish', item.path, '--access', 'public', '--tag', 'latest', '--ignore-scripts', provenance, '--fetch-retries=0', `--registry=${registryUrl}`], { cwd: output, env: childEnv, capture: true, timeoutMs });
+      const result = await run(process.execPath, publishTarballArgs(oidc.npmCli, item.path, oidc.provenance, registryUrl), { cwd: output, env: childEnv, capture: true, timeoutMs });
       const outputText = redact(`${result.stdout}\n${result.stderr}`);
       await writeFile(join(dirname(cache), 'publish.log'), outputText);
       log(`[${item.name}] published\n${outputText}`);
@@ -646,7 +654,7 @@ export async function prepareGithubReleaseAssets(artifactsDirectory, output, { t
     const expectedFiles = [spec.binary, ...notices].map(name => `${stem}/${name}`).sort();
     assert.deepEqual([...audited.entries.keys()].sort(), expectedFiles, `Unexpected archive inventory: ${assetFilename}`);
     const auditedBinary = audited.entries.get(`${stem}/${spec.binary}`);
-    assert.equal(digest(auditedBinary.bytes), report.build.sha256, `Standalone binary digest differs: ${assetFilename}`);
+    assert.equal(sha256(auditedBinary.bytes), report.build.sha256, `Standalone binary digest differs: ${assetFilename}`);
     assert.equal(auditedBinary.bytes.length, report.build.bytes, `Standalone binary size differs: ${assetFilename}`);
     assertNativeArchitecture(auditedBinary.bytes, spec);
     if (spec.os !== 'win32') assert.equal(auditedBinary.mode & 0o111, 0o111, `Standalone binary lost executable mode: ${assetFilename}`);
@@ -673,7 +681,7 @@ export async function prepareGithubReleaseAssets(artifactsDirectory, output, { t
   const bridgePath = join(assetsDirectory, bridgeFilename);
   await copyFile(bridgePackage.path, bridgePath);
   const bridgeBytes = await readFile(bridgePath);
-  assert.equal(digest(bridgeBytes), bridgePackage.sha256, 'Copied bridge archive checksum differs');
+  assert.equal(sha256(bridgeBytes), bridgePackage.sha256, 'Copied bridge archive checksum differs');
   validateBridgePackage(await getArchive(bridgePackage.path), version);
 
   const archives = [
@@ -708,7 +716,7 @@ export async function prepareGithubReleaseAssets(artifactsDirectory, output, { t
       filename: checksumsAssetName,
       kind: 'checksums',
       format: 'sha256sums',
-      sha256: digest(checksumsBytes),
+      sha256: sha256(checksumsBytes),
       bytes: checksumsBytes.length,
       path: checksumsPath,
     },
@@ -762,7 +770,7 @@ export async function verifyPreparedGithubReleaseAssets(bundleDirectory, artifac
     const assetPath = join(assetsDirectory, item.filename);
     const bytes = await readFile(assetPath);
     assert.equal(bytes.length, item.bytes, `Prepared asset size differs: ${item.filename}`);
-    assert.equal(digest(bytes), item.sha256, `Prepared asset checksum differs: ${item.filename}`);
+    assert.equal(sha256(bytes), item.sha256, `Prepared asset checksum differs: ${item.filename}`);
     return { ...item, path: assetPath };
   }));
   const checksumsItem = verifiedAssets.find(item => item.filename === checksumsAssetName);
@@ -785,23 +793,14 @@ export async function publishGithubRelease(prepared, { run = command, env = proc
   assert.deepEqual(prepared.assets.map(item => item.filename).sort(), githubReleaseAssetNames(prepared.version), 'Incomplete GitHub Release asset plan');
   const token = env.GH_TOKEN || env.GITHUB_TOKEN;
   assert(token, 'GitHub Release publication requires GH_TOKEN');
-  const redact = value => String(value ?? '').replaceAll(token, '[REDACTED]');
 
   await Promise.all(prepared.assets.map(async item => {
     const bytes = await readFile(item.path);
     assert.equal(bytes.length, item.bytes, `GitHub Release asset changed before upload: ${item.filename}`);
-    assert.equal(digest(bytes), item.sha256, `GitHub Release asset changed before upload: ${item.filename}`);
+    assert.equal(sha256(bytes), item.sha256, `GitHub Release asset changed before upload: ${item.filename}`);
   }));
 
-  const repoArgs = env.GITHUB_REPOSITORY ? ['--repo', env.GITHUB_REPOSITORY] : [];
-  const ghEnv = { ...env, GH_TOKEN: token };
-  const gh = async args => {
-    try {
-      return await run('gh', [...args, ...repoArgs], { cwd: workspaceRoot, env: ghEnv, capture: true, timeoutMs });
-    } catch (error) {
-      throw new Error(redact(error.message));
-    }
-  };
+  const gh = createGhRunner({ env, run, token, timeoutMs });
   const assetArgument = item => {
     const insideWorkspace = relative(workspaceRoot, item.path);
     const argument = insideWorkspace && !insideWorkspace.startsWith('..') && !isAbsolute(insideWorkspace)
@@ -916,9 +915,9 @@ export async function publishMediaRelease(mediaArtifactsDirectory, output, { env
     assert.equal(report.npmPackage.filename, mediaPackageFilename(platform, version));
     assert.equal(report.standaloneArchive.filename, mediaStandaloneFilename(platform, version));
     const [npmBytes, standaloneBytes] = await Promise.all([readFile(npmPath), readFile(standalonePath)]);
-    assert.equal(digest(npmBytes), report.npmPackage.sha256, `Media npm checksum differs: ${platform}`);
-    assert.equal(`sha512-${digest(npmBytes, 'sha512')}`, report.npmPackage.integrity, `Media npm integrity differs: ${platform}`);
-    assert.equal(digest(standaloneBytes), report.standaloneArchive.sha256, `Media standalone checksum differs: ${platform}`);
+    assert.equal(sha256(npmBytes), report.npmPackage.sha256, `Media npm checksum differs: ${platform}`);
+    assert.equal(sha512Integrity(npmBytes), report.npmPackage.integrity, `Media npm integrity differs: ${platform}`);
+    assert.equal(sha256(standaloneBytes), report.standaloneArchive.sha256, `Media standalone checksum differs: ${platform}`);
     return { platform, report, npmPath, standalonePath };
   }));
 
@@ -929,20 +928,15 @@ export async function publishMediaRelease(mediaArtifactsDirectory, output, { env
       assert.equal(published.dist?.integrity, pkg.integrity, `Published media content conflicts: ${pkg.name}@${pkg.version}`);
       return { name: pkg.name, version: pkg.version, status: 'already-published', integrity: pkg.integrity };
     }
-    assert.equal(env.GITHUB_ACTIONS, 'true', 'Media npm publication requires GitHub Actions OIDC');
-    assert(env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'GitHub OIDC is unavailable');
-    assert(npmCli, 'MH_RELEASE_NPM_CLI must point to the pinned npm CLI');
-    const provenance = provenanceArgument(env);
+    const oidc = await prepareOidcPublish({ env, npmCli, verifyPinnedNpm: false });
     const work = join(output, pkg.name.replace(/[@/]/g, '_'));
     const cache = join(work, 'cache');
     await mkdir(cache, { recursive: true });
     const npmrc = join(work, 'npmrc'), globalconfig = join(work, 'global-npmrc');
     await writeFile(npmrc, '', { mode: 0o600 }); await writeFile(globalconfig, '', { mode: 0o600 });
-    const childEnv = { ...env };
-    for (const key of Object.keys(childEnv)) if (/^(?:NPM_TOKEN|NODE_AUTH_TOKEN|NPM_ID_TOKEN|NPM_CONFIG_)/i.test(key)) delete childEnv[key];
-    Object.assign(childEnv, { CI: 'true', npm_config_userconfig: npmrc, npm_config_globalconfig: globalconfig, npm_config_cache: cache, npm_config_update_notifier: 'false' });
+    const childEnv = buildPublishEnv(env, { npmrc, globalconfig, cache });
     log(`[${pkg.name}] publishing ${pkg.version}`);
-    await run(process.execPath, [resolve(npmCli), 'publish', npmPath, '--access', 'public', '--tag', 'latest', '--ignore-scripts', provenance, '--fetch-retries=0', `--registry=${registryUrl}`], { cwd: work, env: childEnv, capture: true, timeoutMs: 30 * 60 * 1000 });
+    await run(process.execPath, publishTarballArgs(oidc.npmCli, npmPath, oidc.provenance, registryUrl), { cwd: work, env: childEnv, capture: true, timeoutMs: 30 * 60 * 1000 });
     return { name: pkg.name, version: pkg.version, status: 'published', integrity: pkg.integrity };
   }));
 
@@ -961,9 +955,7 @@ export async function publishMediaRelease(mediaArtifactsDirectory, output, { env
 
   const token = env.GH_TOKEN || env.GITHUB_TOKEN;
   if (token) {
-    const repoArgs = env.GITHUB_REPOSITORY ? ['--repo', env.GITHUB_REPOSITORY] : [];
-    const ghEnv = { ...env, GH_TOKEN: token };
-    const gh = args => run('gh', [...args, ...repoArgs], { cwd: workspaceRoot, env: ghEnv, capture: true, timeoutMs: 15 * 60 * 1000 });
+    const gh = createGhRunner({ env, run, token });
     let exists = false;
     try { await gh(['release', 'view', tag, '--json', 'tagName']); exists = true; } catch (error) { if (!/release not found/i.test(error.message)) throw error; }
     if (!exists) {

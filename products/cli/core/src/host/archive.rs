@@ -774,16 +774,14 @@ pub fn collect(root: &Path) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{init_project, tmp_dir, write_zip};
 
     #[cfg(feature = "auth")]
     #[test]
     fn publication_keeps_legacy_documents_without_time_markers() -> Result<()> {
-        let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/archive-tests");
-        fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(temporary)?;
+        let root = tmp_dir("archive-tests")?;
         let project = root.path().join("legacy");
-        super::super::workspace::initialize(&project, root.path(), Some("0.0.23"))?;
-        fs::write(project.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n")?;
+        init_project(&project, "pro")?;
         files::atomic_json(&project.join("document.json"), &json!({"version":1,"revision":7}))?;
 
         let bytes = ProjectFiles::publication(&project)?.write_archive(Cursor::new(Vec::new()))?.into_inner();
@@ -796,9 +794,9 @@ mod tests {
 
     #[test]
     fn standard_audio_rows_roundtrip_as_optional_metadata_without_source_changes() -> Result<()> {
-        let temporary=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/archive-tests");
-        fs::create_dir_all(&temporary)?;let root=tempfile::tempdir_in(temporary)?;
-        let project=root.path().join("project");super::super::workspace::initialize_standard(&project)?;
+        let root = tmp_dir("archive-tests")?;
+        let project = root.path().join("project");
+        init_project(&project, "standard")?;
         let mut config=files::json(&project.join("mh.json"))?;
         config["audio"]=json!([{"src":"same.wav","start":0},{"src":"same.wav","start":1}]);
         files::atomic_json(&project.join("mh.json"),&config)?;
@@ -820,13 +818,11 @@ mod tests {
             ("wrong-audio",json!({"version":1,"audioFingerprint":"0".repeat(64),"rows":[1,0]}))] {
             if layout.is_null(){package.manifest.as_object_mut().unwrap().remove("editor");}
             else{package.manifest["editor"]=json!({"standardAudioLayout":layout});}
-            let mut archive=ZipWriter::new(Cursor::new(Vec::new()));
-            for (path,bytes) in &package.files {
-                archive.start_file(path,SimpleFileOptions::default().compression_method(CompressionMethod::Stored))?;
-                archive.write_all(if path=="manifest.json" { &[] }else{bytes})?;
-                if path=="manifest.json"{archive.write_all(&serde_json::to_vec(&package.manifest)?)?;}
-            }
-            let file=root.path().join(format!("{name}.vmg"));fs::write(&file,archive.finish()?.into_inner())?;
+            let manifest_bytes = serde_json::to_vec(&package.manifest)?;
+            let bytes = write_zip(package.files.iter().map(|(path, bytes)| {
+                (path.as_str(), if path == "manifest.json" { manifest_bytes.as_slice() } else { bytes.as_slice() })
+            }))?;
+            let file=root.path().join(format!("{name}.vmg"));fs::write(&file,bytes)?;
             let target=root.path().join(name);open(&file,&target)?;
             assert!(super::super::audio_layout::read(&target).is_none());
             assert_eq!(files::json(&target.join("mh.json"))?,config);
@@ -838,9 +834,9 @@ mod tests {
 
     #[test]
     fn per_clip_audio_rows_roundtrip_and_supersede_legacy_rows() -> Result<()> {
-        let temporary=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/archive-tests");
-        fs::create_dir_all(&temporary)?;let root=tempfile::tempdir_in(temporary)?;
-        let project=root.path().join("project");super::super::workspace::initialize_standard(&project)?;
+        let root = tmp_dir("archive-tests")?;
+        let project = root.path().join("project");
+        init_project(&project, "standard")?;
         let mut config=files::json(&project.join("mh.json"))?;
         config["audio"]=json!([{"src":"same.wav","start":0},{"src":"same.wav","start":1}]);
         files::atomic_json(&project.join("mh.json"),&config)?;
@@ -868,11 +864,9 @@ mod tests {
 
     #[test]
     fn originals_stream_through_pack_and_open_and_tampering_is_rejected() -> Result<()> {
-        let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/archive-tests");
-        fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(temporary)?;
+        let root = tmp_dir("archive-tests")?;
         let project = root.path().join("project");
-        super::super::workspace::initialize_standard(&project)?;
+        init_project(&project, "standard")?;
         let original = (0..3 * 1024 * 1024 + 7).map(|index| (index * 31 % 251) as u8).collect::<Vec<_>>();
         let reference = Assets::open(&project)?.import_attachment(&original, "data.bin")?;
         let hash = reference["$asset"].as_str().unwrap().to_owned();
@@ -894,13 +888,8 @@ mod tests {
         assert_eq!(assets.info(&hash)?["bytes"], original.len());
         let mut tampered = package.files.clone();
         tampered.get_mut(&format!("originals/{hash}")).unwrap()[0] ^= 1;
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        for (path, bytes) in &tampered {
-            archive.start_file(path, SimpleFileOptions::default().compression_method(CompressionMethod::Stored))?;
-            archive.write_all(bytes)?;
-        }
         let file = root.path().join("tampered.vmg");
-        fs::write(&file, archive.finish()?.into_inner())?;
+        fs::write(&file, write_zip(tampered.iter().map(|(path, bytes)| (path.as_str(), bytes.as_slice())))?)?;
         let target = root.path().join("tampered");
         let error = open(&file, &target).unwrap_err();
         assert!(format!("{error:#}").contains("Original asset identity differs"), "{error:#}");
@@ -911,17 +900,11 @@ mod tests {
 
     #[test]
     fn unfinished_dependency_fields_are_preserved_and_never_reported_as_empty() -> Result<()> {
-        let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/archive-tests");
-        fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(temporary)?;
+        let root = tmp_dir("archive-tests")?;
         for kind in ["standard", "pro"] {
             for (index, manifest) in [br#"{"dependencies":[]}"#.as_slice(), b"[]".as_slice()].into_iter().enumerate() {
                 let project = root.path().join(format!("{kind}-{index}"));
-                if kind == "standard" { super::super::workspace::initialize_standard(&project)?; }
-                else {
-                    super::super::workspace::initialize(&project, root.path(), Some("0.0.23"))?;
-                    fs::write(project.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n")?;
-                }
+                init_project(&project, kind)?;
                 fs::write(project.join("package.json"), manifest)?;
                 let snapshot = Snapshot::read(&project)?;
                 let error = super::super::workspace::needs_dependencies(&snapshot).unwrap_err();
@@ -941,16 +924,10 @@ mod tests {
 
     #[test]
     fn packages_include_delivery_notes_and_report_integrity_separately_from_rendering() -> Result<()> {
-        let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/archive-tests");
-        fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(temporary)?;
+        let root = tmp_dir("archive-tests")?;
         for kind in ["standard", "pro"] {
             let project = root.path().join(kind);
-            if kind == "standard" { super::super::workspace::initialize_standard(&project)?; }
-            else {
-                super::super::workspace::initialize(&project, root.path(), Some("0.0.23"))?;
-                fs::write(project.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n")?;
-            }
+            init_project(&project, kind)?;
             let before = Snapshot::read(&project)?.hash;
             let output = root.path().join(format!("{kind}.vmg"));
             let receipt = save(&project, &output)?;
@@ -990,13 +967,10 @@ mod tests {
 
     #[test]
     fn unfinished_pro_packages_preserve_missing_or_non_string_entries() -> Result<()> {
-        let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.tmp/archive-tests");
-        fs::create_dir_all(&temporary)?;
-        let root = tempfile::tempdir_in(temporary)?;
+        let root = tmp_dir("archive-tests")?;
         for (index, entry) in [None, Some(json!(42)), Some(Value::Null)].into_iter().enumerate() {
             let project = root.path().join(format!("unfinished-{index}"));
-            super::super::workspace::initialize(&project, root.path(), Some("0.0.23"))?;
-            fs::write(project.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n")?;
+            init_project(&project, "pro")?;
             let mut config: Value = serde_json::from_slice(&fs::read(project.join("mh.json"))?)?;
             config.as_object_mut().unwrap().remove("entry");
             if let Some(value) = entry { config["entry"] = value; }

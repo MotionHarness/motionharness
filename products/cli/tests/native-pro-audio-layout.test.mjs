@@ -2,21 +2,15 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
 import {inspectCompositionPackage} from '../../../packages/project-format/dist/index.js';
-import {nativeFixture} from './native-harness.mjs';
-
-function tone(seconds){
- const rate=48000,length=rate*seconds,buffer=Buffer.alloc(44+length*2);buffer.write('RIFF');buffer.writeUInt32LE(buffer.length-8,4);buffer.write('WAVEfmt ',8);buffer.writeUInt32LE(16,16);buffer.writeUInt16LE(1,20);buffer.writeUInt16LE(1,22);buffer.writeUInt32LE(rate,24);buffer.writeUInt32LE(rate*2,28);buffer.writeUInt16LE(2,32);buffer.writeUInt16LE(16,34);buffer.write('data',36);buffer.writeUInt32LE(length*2,40);
- for(let i=0;i<length;i++)buffer.writeInt16LE(Math.round(Math.sin(i*440*2*Math.PI/rate)*6000),44+i*2);return buffer;
-}
+import {nativeFixture,openBrowserPage,sessionApi} from './native-harness.mjs';
+import {testTone} from './synthetic-media.mjs';
 
 test('Pro audio rows survive deleting a sound, row drags, reopening and packing',{timeout:180000},async t=>{
  const f=await nativeFixture(t,'pro-audio-layout');
  const project=await f.project('project',`import {defineComponent,defineComposition} from '@motionharness/sdk';
   const Scene=defineComponent({id:'scene',parameters:{},component:()=> <div style={{width:'100%',height:'100%',background:'#123'}}/>});
-  export default defineComposition({id:'rows',component:Scene,width:320,height:180,duration:8,fps:30});`,{'tone.wav':tone(4)});
+  export default defineComposition({id:'rows',component:Scene,width:320,height:180,duration:8,fps:30});`,{'tone.wav':testTone({seconds:4,amplitude:6000})});
  const path=project.directory,run=(...args)=>f.run(...args,'--project',path);
  const root=(await run('inspect','--view','full')).document.rootInstanceId,asset=(await run('asset','import',join(path,'tone.wav'))).reference.$asset;
  const placements={bed:[0,3],voice:[.5,1],hit:[1,1],second:[3,3],tail:[3.5,1]},ids={};
@@ -25,9 +19,8 @@ test('Pro audio rows survive deleting a sound, row drags, reopening and packing'
   await run('audio','edit','--json',JSON.stringify({operation:'add',ownerId:root,asset,start,duration,name}));
   ids[name]=(await run('inspect','--view','full')).document.instances[root].sounds.map(ref=>ref.$instance).find(id=>!before.has(id));
  }
- const state=async()=>{const response=await fetch(`${project.sessionUrl}/api/state`);assert(response.ok);return response.json();};
- const browser=await chromium.launch({executablePath:findBrowserExecutable(),headless:true});t.after(()=>browser.close());
- const errors=[];
+ const {state}=sessionApi(project);
+ const {browser,errors}=await openBrowserPage(t,{viewport:{width:1440,height:1000},locale:'zh-CN'});
  const open=async url=>{
   const page=await browser.newPage({viewport:{width:1440,height:1000},locale:'zh-CN'});page.on('pageerror',error=>errors.push(String(error)));
   await page.goto(url);await page.waitForSelector('[data-preview-current="true"]');

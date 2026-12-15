@@ -1,49 +1,30 @@
-// @vitest-environment jsdom
 import { createRef, type ComponentProps } from 'react';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { defineComponent, defineComposition, discoverComposition, field } from '@motionharness/sdk';
-import { createCompositionDocument } from '@motionharness/core/composition';
 import { Studio, type StudioHandle, type StudioProps } from '../src/studio/CompositionStudio.js';
-import { createProjectSession, type ProjectSession, type ProjectState } from '../src/studio/project-session.js';
-import { createOperationTransport } from '../src/studio/transport.js';
 import { studioFeatures } from '../src/studio/studio-features.js';
 import { framePlaybackPreference } from '../src/studio/preview-playback.js';
 import { directRuntime } from './fixtures/work-runtime.js';
+import { createEmbeddedProjectFixture } from './helpers/composition.js';
 
-const projects: ProjectSession[] = [];
 const features = { export: false, checkpoints: false, assets: false, agent: false, projectFiles: false };
 const notice = '修改保存在本浏览器，仅用于预览';
 function fixture(onViewportProps?: (props: ComponentProps<ReturnType<typeof directRuntime>['Viewport']>) => void) {
   const component = defineComponent({ id: 'poster', parameters: { caption: field.text({ label: 'Caption', default: 'Poster' }) }, component: ({ caption }) => <div>{caption}</div> });
   const composition = defineComposition({ id: 'poster', component, width: 320, height: 180, duration: 2, fps: 30 });
-  const schema = discoverComposition(composition);
-  const state: ProjectState = { document: createCompositionDocument(schema), schema, buildId: 'poster', generation: '1', styles: [], sourceAssets: [], assets: [],
-    history: { revision: 0, cursor: null, entries: [{ id: 'cp-1', label: 'Saved look', created: '2026-11-14T00:00:00.000Z' }] }, sourceCurrent: true };
   const calls: string[] = [];
-  const baseRuntime = directRuntime(composition);
-  const BaseViewport = baseRuntime.Viewport;
-  const runtime = onViewportProps ? {
-    ...baseRuntime,
-    Viewport: (viewportProps: ComponentProps<typeof BaseViewport>) => {
-      onViewportProps(viewportProps);
-      return <BaseViewport {...viewportProps} />;
-    },
-  } : baseRuntime;
-  const project = createProjectSession({ id: 'poster', pollInterval: 50, content: {
-    loadBuild: async () => ({ runtime, activate() {}, dispose() {} }),
-    assetUrl: reference => `https://assets.invalid/${reference.$asset}`,
-    downloadProject: async () => new Blob(['archive']), exportArtifactUrl: id => `https://exports.invalid/${id}`,
-  }, transport: createOperationTransport(async <T,>(path: string) => {
-    calls.push(path);
-    if (path.startsWith('state')) return state as T;
-    if (path === 'studio/report') return { command: null } as T;
-    if (path === 'agent-sync') return { enabled: false, agents: [] } as T;
-    return {} as T;
-  }) });
-  projects.push(project);
-  return { project, calls };
+  const built = createEmbeddedProjectFixture({
+    id: 'poster', buildId: 'poster', composition, schema: discoverComposition(composition),
+    stateOverrides: { history: { revision: 0, cursor: null, entries: [{ id: 'cp-1', label: 'Saved look', created: '2026-11-14T00:00:00.000Z' }] } },
+    wrapRuntime: onViewportProps ? base => {
+      const BaseViewport = base.Viewport;
+      return { ...base, Viewport: viewportProps => { onViewportProps(viewportProps); return <BaseViewport {...viewportProps} />; } };
+    } : undefined,
+    request: path => { calls.push(path); return undefined; },
+  });
+  return { project: built.project, calls };
 }
 async function mount(props: Partial<StudioProps>, onViewportProps?: (props: ComponentProps<ReturnType<typeof directRuntime>['Viewport']>) => void) {
   const { project, calls } = fixture(onViewportProps), ref = createRef<StudioHandle>();
@@ -51,18 +32,8 @@ async function mount(props: Partial<StudioProps>, onViewportProps?: (props: Comp
   await waitFor(() => expect(ref.current).not.toBeNull());
   return { view, calls, root: view.container };
 }
-beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: Promise.resolve(), load: async () => [], check: () => true, add() {}, delete() {} } });
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-});
-afterEach(async () => {
-  cleanup(); await Promise.resolve();
-  history.replaceState(null, '', '/');
-  localStorage.clear();
-  projects.splice(0).forEach(project => project.dispose());
-  vi.restoreAllMocks(); vi.unstubAllGlobals();
-});
+beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
+afterEach(() => { history.replaceState(null, '', '/'); });
 
 const has = (root: HTMLElement, id: string) => root.querySelector(`[data-telemetry-id="${id}"]`) !== null;
 

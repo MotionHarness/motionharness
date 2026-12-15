@@ -3,7 +3,7 @@ import { defineComponent, defineComposition, discoverComposition, field } from '
 import { createCompositionDocument, editCompositionKeyframe, editCompositionTiming, editCompositionTimeRemap } from '@motionharness/core/composition';
 import { listCompositionKeyframes } from '@motionharness/core/composition-keyframes';
 import * as keyframeApi from '@motionharness/core/composition-keyframes';
-import { studioKeyframes,studioKeyframeIndex,localKeyframes } from '../src/studio/keyframe-index.js';
+import { studioKeyframes,studioKeyframeIndex } from '../src/studio/keyframe-index.js';
 import { valueCurves } from '../src/studio/value-graph.js';
 import { editCompositionMarkers } from '@motionharness/core/composition-markers';
 import { instanceTree } from '../src/studio/instance-tree.js';
@@ -28,7 +28,6 @@ it('shares one validated response between source keys, projected keys and curves
  try{
   const index=studioKeyframeIndex(doc,schema),id=index.sourceKeys[0].instanceId;
   expect(studioKeyframes(doc,schema)).toBe(index.keys);
-  expect(localKeyframes(doc,schema,id).map(key=>key.time)).toEqual([0,1]);
   expect(valueCurves(doc,schema)[0].keys.map(key=>key.time)).toEqual([2,3]);
   expect(read).toHaveBeenCalledOnce();
   const draft=structuredClone(doc);draft.instances[id].tracks.x.keyframes[1].value=25;

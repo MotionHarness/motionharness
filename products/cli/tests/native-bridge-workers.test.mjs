@@ -3,24 +3,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { nativeBinary, tempTestDir, waitUntil } from './native-harness.mjs';
 
-const repository = fileURLToPath(new URL('../../..', import.meta.url));
-const binary = join(repository, 'products/cli/target/debug/MotionHarness');
-const pause = ms => new Promise(done => setTimeout(done, ms));
-async function until(check, label, timeout = 12000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) { const value = await check(); if (value) return value; await pause(50); }
-  throw new Error('Timed out: ' + label);
-}
+const binary = nativeBinary;
+const until = (check, label, timeout = 12000) => waitUntil(check, label, timeout);
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { if (error.code === 'ESRCH') return false; throw error; } };
 const spec = { width: 64, height: 48, fps: { num: 30, den: 1 }, startFrame: 0, frameCount: 3, quality: 'high', alpha: 'none', color: 'sdr-rec709', format: 'mp4', codec: 'h264' };
 
 async function fixture(t, bootstrap = '') {
-  const temporary = join(repository, '.tmp/bridge-cli-tests'); await mkdir(temporary, { recursive: true });
-  const root = await mkdtemp(join(temporary, 'workers-'));
+  const root = await tempTestDir(null, 'workers-', 'bridge-cli-tests');
   const packageRoot = join(root, 'package'), configured = join(root, 'default-workspace');
   const manifest = await completePackageFixture(packageRoot, 'worker-fixture');
   const prelude = `if(process.argv[2]==='--worker') {\nconst mode=process.env.MH_TEST_BRIDGE_BOOTSTRAP;\nif(mode==='fail') throw new Error('fixture bootstrap failure');\nif(mode==='timeout') await new Promise(()=>{setInterval(()=>{},1000)});\nif(mode==='pause'){const fs=await import('node:fs');fs.writeFileSync(process.env.MH_TEST_BOOT_MARKER,JSON.stringify({workerPid:process.pid,supervisorPid:process.ppid}));while(!fs.existsSync(process.env.MH_TEST_BOOT_MARKER+'.release')) await new Promise(done=>setTimeout(done,25));}\n}\n`;

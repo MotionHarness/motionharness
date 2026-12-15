@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { PreviewSettingsMenu } from '../src/components/canvas/PreviewSettingsMenu.js';
 import { ViewportControls } from '../src/components/canvas/ViewportControls.js';
 import { PlaybackNotice } from '../src/components/workspace/PlaybackNotice.js';
@@ -9,8 +8,6 @@ import { StudioThemeProvider } from '../src/lib/theme.js';
 import { defaultPreviewSettings, type PreviewSettings } from '../src/studio/preview-settings.js';
 
 const project = { width: 1920, height: 1080, fps: 60 };
-beforeEach(() => vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const open = () => fireEvent.keyDown(screen.getByRole('button', { name: '预览设置' }), { key: 'Enter' });
 it('keeps quality and sequential playback together in the monitor settings, even when zoom controls collapse', async () => {
   function Controls() {

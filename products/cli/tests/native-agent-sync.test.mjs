@@ -4,11 +4,9 @@ import {spawn} from 'node:child_process';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {delimiter,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture,execute} from './native-harness.mjs';
+import {nativeBinary,nativeFixture,execute,openBrowserPage} from './native-harness.mjs';
 
-const binary=process.env.MH_NATIVE_TEST_BINARY||fileURLToPath(new URL(process.platform==='win32'?'../target/debug/MotionHarness.exe':'../target/debug/MotionHarness',import.meta.url));
+const binary=nativeBinary;
 const source=`import {defineComponent,defineComposition} from '@motionharness/sdk';
 const Root=defineComponent({id:'sync-root',parameters:{},component:()=> <div style={{width:'100%',height:'100%',background:'#173044'}}>Sync test</div>});
 export default defineComposition({id:'sync-test',component:Root,width:240,height:135,fps:10,duration:1});`;
@@ -63,9 +61,8 @@ test('Studio repairs an unavailable Hook, reports its first run and preserves op
  const before=(await run('inspect','--view','full')).document;
  const context=(agent)=>execute(binary,['hook','context','--project',project.directory,...(agent?['--agent',agent]:[])],f.env,f.root);
  assert.match(await context(),/User request/);
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});
+ const {browser,page,errors}=await openBrowserPage(null,{viewport:{width:1440,height:1050},formatError:error=>error.message});
  try{
-  const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
   const trigger=page.locator('[data-telemetry-id="topbar.agent-hooks"]');
   const manager=page.getByRole('dialog',{name:'Automatic marker sync',exact:true});
   const openManager=async()=>{
@@ -145,8 +142,7 @@ test('Studio repairs an unavailable Hook, reports its first run and preserves op
   const kimi=await readFile(join(f.env.KIMI_CODE_HOME,'config.toml'),'utf8');
   assert.match(kimi,/# retain this comment/);assert.match(kimi,/hook context --agent kimi-code/);
   assert.equal((await f.run('hook','install','--agent','kimi-code')).changed,false);
-  const standardDirectory=join(f.root,'standard');await f.run('new',standardDirectory);
-  const standard=await f.run('open',standardDirectory);
+  const standard=await f.standardProject('standard');
   await page.goto(standard.url+'/?lang=zh-CN');
   await page.locator('[data-studio-shell][data-mode="standard"]').waitFor();
   await page.getByRole('button',{name:'标记自动同步',exact:true}).waitFor();

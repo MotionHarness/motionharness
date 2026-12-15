@@ -1,8 +1,6 @@
-// @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { ProjectSettingsPanel } from '../src/components/history/ProjectSettingsPanel.js';
-afterEach(cleanup);
 const settings = {width:800,height:450,fps:30,duration:3};
 it('holds partial input locally, rejects invalid dimensions and commits all settings once',async()=>{
  const commit=vi.fn(async()=>{});render(<ProjectSettingsPanel settings={settings} contextKey="a:1" locked={false} commit={commit}/>);

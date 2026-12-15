@@ -154,7 +154,10 @@ impl Hub {
         self.call("GET", path, None, None)
     }
     pub(crate) fn post(&self, path: &str) -> Result<Value> {
-        self.call("POST", path, Some(&json!({})), None)
+        self.post_idempotent(path, None)
+    }
+    pub(crate) fn post_idempotent(&self, path: &str, key: Option<&str>) -> Result<Value> {
+        self.call("POST", path, Some(&json!({})), key)
     }
 }
 
@@ -170,6 +173,16 @@ pub(crate) fn submission_path(id: &str) -> Result<String> {
     Ok(format!("submissions/{id}"))
 }
 
+fn hash_regular_file(path: &Path, not_file_err: &str, empty_err: &str) -> Result<(u64, String)> {
+    let file = File::open(path).with_context(|| format!("Cannot read {}", path.display()))?;
+    ensure!(file.metadata()?.is_file(), "{not_file_err}");
+    let mut reader = mh_project_store::files::HashingReader::new(BufReader::new(file));
+    std::io::copy(&mut reader, &mut std::io::sink())?;
+    let (bytes, digest) = reader.finish();
+    ensure!(bytes > 0, "{empty_err}");
+    Ok((bytes, digest))
+}
+
 pub(crate) fn source(path: &Path) -> Result<(u64, String)> {
     ensure!(
         path.extension()
@@ -177,41 +190,11 @@ pub(crate) fn source(path: &Path) -> Result<(u64, String)> {
             .is_some_and(|e| e.eq_ignore_ascii_case("vmg")),
         "Input must be a .vmg file. Create one with mh pack <output.vmg>."
     );
-    let file = File::open(path).with_context(|| format!("Cannot read {}", path.display()))?;
-    let metadata = file.metadata()?;
-    ensure!(metadata.is_file(), "Input must be a .vmg file");
-    let mut reader = BufReader::new(file);
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 256 * 1024];
-    let mut bytes = 0u64;
-    loop {
-        let n = reader.read(&mut buffer)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buffer[..n]);
-        bytes += n as u64;
-    }
-    ensure!(bytes > 0, "The .vmg file is empty");
-    Ok((bytes, hasher.finalize().iter().map(|v| format!("{v:02x}")).collect()))
+    hash_regular_file(path, "Input must be a .vmg file", "The .vmg file is empty")
 }
 
 pub(crate) fn file_digest(path: &Path) -> Result<(u64, String)> {
-    let file = File::open(path).with_context(|| format!("Cannot read {}", path.display()))?;
-    let metadata = file.metadata()?;
-    ensure!(metadata.is_file(), "Input must be a regular file");
-    let mut reader = BufReader::new(file);
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 256 * 1024];
-    let mut bytes = 0u64;
-    loop {
-        let count = reader.read(&mut buffer)?;
-        if count == 0 { break; }
-        hasher.update(&buffer[..count]);
-        bytes += count as u64;
-    }
-    ensure!(bytes > 0, "The upload archive is empty");
-    Ok((bytes, hasher.finalize().iter().map(|v| format!("{v:02x}")).collect()))
+    hash_regular_file(path, "Input must be a regular file", "The upload archive is empty")
 }
 
 fn archive_path(path: &Path) -> Result<String> {
@@ -249,15 +232,21 @@ fn add_artifact_file(writer: &mut ZipWriter<&mut File>, path: &Path, name: &str)
     Ok(())
 }
 
+pub(crate) fn atomic_copy(source: &Path, target: &Path) -> Result<()> {
+    let parent = target.parent().context("Missing target directory")?;
+    let staged = tempfile::NamedTempFile::new_in(parent)?;
+    fs::copy(source, staged.path())?;
+    staged.as_file().sync_all()?;
+    staged.persist(target).map_err(|error| error.error)?;
+    Ok(())
+}
+
 pub(crate) fn apply_cover_to_runtime(artifacts: &Path, cover_path: &Path) -> Result<()> {
     let manifest_path = artifacts.join("manifest.json");
     let target_cover = artifacts.join("cover.png");
     ensure!(manifest_path.is_file(), "Artifacts must contain manifest.json");
     ensure!(cover_path.is_file(), "Cover image does not exist: {}", cover_path.display());
-    let staged = tempfile::NamedTempFile::new_in(artifacts)?;
-    fs::copy(cover_path, staged.path())?;
-    staged.as_file().sync_all()?;
-    staged.persist(&target_cover).map_err(|error| error.error)?;
+    atomic_copy(cover_path, &target_cover)?;
     let (bytes, sha256) = file_digest(&target_cover)?;
     let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path)?)?;
     let files = manifest
@@ -348,13 +337,11 @@ pub(crate) fn package_local(
 }
 
 fn upload_url(value: &str) -> Result<Url> {
-    let url = Url::parse(value).map_err(|_| failure("invalid_response", "MotionHarness returned an invalid upload address.", 0))?;
-    let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    let err = || failure("invalid_response", "MotionHarness returned an invalid upload address.", 0);
+    let url = Url::parse(value).map_err(|_| err())?;
     ensure!(
-        url.username().is_empty()
-            && url.password().is_none()
-            && (url.scheme() == "https" || (url.scheme() == "http" && loopback)),
-        failure("invalid_response", "MotionHarness returned an invalid upload address.", 0)
+        crate::platform::is_https_or_http_hosts(&url, &["localhost", "127.0.0.1", "[::1]"]),
+        err()
     );
     Ok(url)
 }
@@ -426,33 +413,50 @@ fn report(hub: &Hub, item: Value) -> Result<()> {
     crate::cli::output(&result)
 }
 
-fn wait(hub: &Hub, mut item: Value) -> Result<()> {
-    let path = submission_path(item["id"].as_str().unwrap_or_default())?;
-    let deadline = Instant::now() + WAIT_LIMIT;
+pub(crate) fn poll_active(
+    mut item: Value,
+    limit: Duration,
+    interval: Duration,
+    progress: impl Fn(&Value) -> Value,
+    mut fetch: impl FnMut() -> Result<Value>,
+) -> Result<Value> {
+    let deadline = Instant::now() + limit;
     let mut last = Value::Null;
     let mut failures = 0;
     loop {
-        let progress = json!({"status": item["state"], "phase": item["job"]["phase"], "attempt": item["job"]["attempt"]});
-        if progress != last {
-            eprintln!("{progress}");
-            last = progress;
+        let current = progress(&item);
+        if current != last {
+            eprintln!("{current}");
+            last = current;
         }
         if terminal(item["state"].as_str().unwrap_or_default()) || Instant::now() >= deadline {
-            return report(hub, item);
+            return Ok(item);
         }
-        std::thread::sleep(POLL_INTERVAL);
-        match hub.get(&path) {
+        std::thread::sleep(interval);
+        match fetch() {
             Ok(next) => {
                 item = next;
                 failures = 0;
             }
             Err(error) if transient(&error) && failures < MAX_POLL_FAILURES => {
                 failures += 1;
-                std::thread::sleep(POLL_INTERVAL * failures);
+                std::thread::sleep(interval * failures);
             }
             Err(error) => return Err(error),
         }
     }
+}
+
+fn wait(hub: &Hub, item: Value) -> Result<()> {
+    let path = submission_path(item["id"].as_str().unwrap_or_default())?;
+    let item = poll_active(
+        item,
+        WAIT_LIMIT,
+        POLL_INTERVAL,
+        |item| json!({"status": item["state"], "phase": item["job"]["phase"], "attempt": item["job"]["attempt"]}),
+        || hub.get(&path),
+    )?;
+    report(hub, item)
 }
 
 fn text(matches: &ArgMatches, name: &str) -> String {
@@ -514,10 +518,13 @@ fn request_key(hub: &Hub, owner: &str, request: &Value, new_attempt: bool) -> Re
     fs2::FileExt::lock_exclusive(&lock)?;
     let identity = crate::host::files::hash(&serde_json::to_vec(&json!([hub.server.as_str(), request]))?);
     let path = directory.join(format!("{identity}.json"));
-    if new_attempt {
+    let create = || -> Result<String> {
         let key = uuid::Uuid::new_v4().to_string();
         crate::host::files::atomic_json(&path, &json!({"key":key,"owner":owner}))?;
-        return Ok(key);
+        Ok(key)
+    };
+    if new_attempt {
+        return create();
     }
     match fs::read(&path) {
         Ok(bytes) => {
@@ -525,11 +532,7 @@ fn request_key(hub: &Hub, owner: &str, request: &Value, new_attempt: bool) -> Re
             ensure!(value["owner"] == owner, "This submission attempt is bound to a different account");
             Ok(value["key"].as_str().context("Missing submission request key")?.into())
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let key = uuid::Uuid::new_v4().to_string();
-            crate::host::files::atomic_json(&path, &json!({"key":key,"owner":owner}))?;
-            Ok(key)
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => create(),
         Err(error) => Err(error.into()),
     }
 }
@@ -557,11 +560,7 @@ pub(crate) fn submit_package(hub: &Hub, path: &Path, request: &Value, key: &str)
     let grant: UploadGrant = serde_json::from_value(hub.post(&format!("{base}/upload"))?)
         .map_err(|_| failure("invalid_response", "MotionHarness returned an invalid upload grant.", 0))?;
     ensure!(
-        grant.expires_at
-            > std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs() as i64,
+        grant.expires_at > crate::platform::unix_seconds() as i64,
         failure("upload_expired", "The upload grant expired. Run the command again.", 0)
     );
     upload(path, bytes, &grant)?;
@@ -740,29 +739,15 @@ pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result
             }
             result
         }
-        "hub/submission-cancel" => {
-            let path = format!("{}/cancel", submission_path(string("id")?)?);
-            hub.call("POST", &path, Some(&json!({})), input["idempotencyKey"].as_str())?
+        "hub/submission-cancel" | "hub/submission-retry" | "hub/submission-delete" => {
+            let suffix = action.strip_prefix("hub/submission-").unwrap();
+            let path = format!("{}/{suffix}", submission_path(string("id")?)?);
+            hub.post_idempotent(&path, input["idempotencyKey"].as_str())?
         }
-        "hub/submission-retry" => {
-            let path = format!("{}/retry", submission_path(string("id")?)?);
-            hub.call("POST", &path, Some(&json!({})), input["idempotencyKey"].as_str())?
-        }
-        "hub/template-withdraw" => {
-            let path = format!("{}/withdraw", template_path(string("templateId")?, None)?);
-            hub.call("POST", &path, Some(&json!({})), input["idempotencyKey"].as_str())?
-        }
-        "hub/template-republish" => {
-            let path = format!("{}/republish", template_path(string("templateId")?, None)?);
-            hub.call("POST", &path, Some(&json!({})), input["idempotencyKey"].as_str())?
-        }
-        "hub/template-delete" => {
-            let path = format!("{}/delete", template_path(string("templateId")?, None)?);
-            hub.call("POST", &path, Some(&json!({})), input["idempotencyKey"].as_str())?
-        }
-        "hub/submission-delete" => {
-            let path = format!("{}/delete", submission_path(string("id")?)?);
-            hub.call("POST", &path, Some(&json!({})), input["idempotencyKey"].as_str())?
+        "hub/template-withdraw" | "hub/template-republish" | "hub/template-delete" => {
+            let suffix = action.strip_prefix("hub/template-").unwrap();
+            let path = format!("{}/{suffix}", template_path(string("templateId")?, None)?);
+            hub.post_idempotent(&path, input["idempotencyKey"].as_str())?
         }
         "hub/review-read" => {
             let account = account.as_deref().context("Sign in to MotionHarness first")?;
@@ -791,41 +776,10 @@ pub(crate) fn studio(action: &str, input: &Value, studio_origin: &str) -> Result
 }
 
 fn hub_mime(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("html") => "text/html",
-        Some("js" | "mjs") => "text/javascript",
-        Some("css") => "text/css",
-        Some("json" | "map") => "application/json",
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("svg") => "image/svg+xml",
-        Some("webp") => "image/webp",
-        Some("avif") => "image/avif",
-        Some("gif") => "image/gif",
-        Some("ico") => "image/x-icon",
-        Some("woff") => "font/woff",
-        Some("woff2") => "font/woff2",
-        Some("ttf") => "font/ttf",
-        Some("otf") => "font/otf",
-        Some("mp4") => "video/mp4",
-        Some("webm") => "video/webm",
-        Some("mp3") => "audio/mpeg",
-        Some("m4a") => "audio/mp4",
-        Some("wav") => "audio/wav",
-        Some("aac") => "audio/aac",
-        Some("ogg") => "audio/ogg",
-        Some("wasm") => "application/wasm",
-        Some("txt") => "text/plain",
-        Some("csv") => "text/csv",
-        Some("glb") => "model/gltf-binary",
-        Some("gltf") => "model/gltf+json",
-        _ => "application/octet-stream",
-    }
+    mh_frame_runtime::server::mime_type_for(path, &[])
+        .split(';')
+        .next()
+        .unwrap()
 }
 
 fn hub_html_document(styles: &[String], script: &str, body: &str, extra_css: &str) -> String {
@@ -1119,7 +1073,7 @@ pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Opti
                         r#"<!doctype html><html><head><meta charset="utf-8">{studio_links}<style>html,body{{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}}</style></head><body><div id="root"></div><script type="module" src="runtime.js"></script></body></html>"#
                     ),
                 )?;
-                json!({
+                let mut fields = json!({
                     "projectType": project_type,
                     "config": config,
                     "settings": {
@@ -1128,13 +1082,24 @@ pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Opti
                         "duration": config["duration"],
                         "fps": config["fps"],
                     },
-                })
+                });
+                if config["parameters"].as_object().is_some_and(|p| !p.is_empty()) {
+                    let path = project_root.join("document.json");
+                    let doc = if path.is_file() {
+                        let saved = crate::host::files::json(&path)?;
+                        crate::host::domain::migration::open_saved(saved, &config)?
+                    } else {
+                        crate::host::domain::standard::create(&config)?
+                    };
+                    fields["document"] = json!({"values":doc["values"],"followDefaults":doc.get("followDefaults").cloned().unwrap_or(json!([]))});
+                }
+                fields
             }
             "pro" => {
                 let schema = discover_hub_pro_schema(&compiled_root, &browser_scratch, &cancel).await?;
                 let doc_path = project_root.join("document.json");
                 let document = if doc_path.is_file() {
-                    crate::host::files::json(&doc_path)?
+                    crate::host::domain::migration::open_saved(crate::host::files::json(&doc_path)?, &schema)?
                 } else {
                     crate::host::domain::document::create(&schema, &json!({}))?
                 };

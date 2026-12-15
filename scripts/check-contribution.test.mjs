@@ -389,7 +389,7 @@ function checkRelativeLinks(source, markdown) {
 test('repository markdown documents link only to existing relative targets', () => {
   const tracked = execFileSync('git', ['ls-files', '-z', '--', '*.md'], { cwd: root, encoding: 'utf8' })
     .split('\0')
-    .filter(Boolean);
+    .filter(path => Boolean(path) && existsSync(join(root, path)));
   assert(tracked.includes('README.md') && tracked.includes('SECURITY.md') && tracked.length >= 10);
   for (const path of tracked) checkRelativeLinks(path, readFileSync(join(root, path), 'utf8'));
   assert.throws(() => checkRelativeLinks('README.md', '[missing](does-not-exist.md)'), /missing link/);

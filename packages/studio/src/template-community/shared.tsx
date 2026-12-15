@@ -2,7 +2,19 @@ import {ArrowRight, ChevronRight, Heart, LayoutGrid, RefreshCw, Sparkles} from '
 import {Button} from '@motionharness/ui/button';
 import {ButtonGroup} from '@motionharness/ui/button-group';
 import {CornerFrame} from '@motionharness/ui/decoration';
-import {useCallback, useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode} from 'react';
+import {Dialog, DialogContent, DialogDescription, DialogTitle} from '@motionharness/ui/dialog';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type AnchorHTMLAttributes,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import {useCommunity, type CommunityMessage} from './context.js';
 import {HubError, type ProjectType, type SubmissionState, type TemplateCard} from './model.js';
 import {shouldHandleClientNavigation} from './navigation.js';
@@ -44,6 +56,65 @@ export function hubErrorMessage(error: unknown): CommunityMessage {
 export function saveDownload(url: string, versionId: string) {
   const anchor = document.createElement('a'); anchor.href = url; anchor.rel = 'noreferrer'; anchor.referrerPolicy = 'no-referrer'; anchor.download = `MotionHarness-${versionId}.vmg`;
   document.body.append(anchor); anchor.click(); anchor.remove();
+}
+
+export function teardownVideoElement(video: HTMLVideoElement | null) {
+  if (!video) return;
+  try {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  } catch {
+  }
+}
+
+export function CommunityLink({
+  to,
+  rawHref,
+  onClick,
+  'data-telemetry-id': telemetryId,
+  ...props
+}: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & {to?: string; rawHref?: string; 'data-telemetry-id'?: string}) {
+  const {href, navigate} = useCommunity();
+  const target = rawHref ?? to ?? '/templates/';
+  const resolved = rawHref ?? href(target);
+  return (
+    <a
+      data-telemetry-id={telemetryId}
+      {...props}
+      href={resolved}
+      onClick={navigate ? event => {
+        onClick?.(event);
+        if (!shouldHandleClientNavigation(event)) return;
+        event.preventDefault();
+        navigate(target);
+      } : onClick}
+    />
+  );
+}
+
+export function CommunityLoginDialog({
+  open,
+  returnTo,
+  onClose,
+}: {
+  open: boolean;
+  returnTo: string | null;
+  onClose: () => void;
+}) {
+  const {t, renderLogin} = useCommunity();
+  if (!renderLogin) return null;
+  return (
+    <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
+      <CornerFrame asChild tone="neutral" surface>
+        <DialogContent className="hub-login-dialog" closeLabel={t('关闭')}>
+          <DialogTitle className="sr-only">{t('登录后继续')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('登录你的 MotionHarness 账户以继续操作。')}</DialogDescription>
+          {returnTo && renderLogin(returnTo)}
+        </DialogContent>
+      </CornerFrame>
+    </Dialog>
+  );
 }
 
 export function ErrorNotice({error, retry}: {error: unknown; retry?: () => void}) {
@@ -92,20 +163,17 @@ export const hoverPreviewCoordinator = (() => {
   const onVisibilityChange = () => {
     if (typeof document !== 'undefined' && document.hidden) stopActive();
   };
-  const onBlur = () => {
-    stopActive();
-  };
   const bindGlobal = () => {
     if (globalBound || typeof window === 'undefined' || typeof document === 'undefined') return;
     globalBound = true;
     document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('blur', onBlur);
+    window.addEventListener('blur', stopActive);
   };
   const unbindGlobal = () => {
     if (!globalBound || typeof window === 'undefined' || typeof document === 'undefined') return;
     globalBound = false;
     document.removeEventListener('visibilitychange', onVisibilityChange);
-    window.removeEventListener('blur', onBlur);
+    window.removeEventListener('blur', stopActive);
   };
 
   return {
@@ -126,14 +194,10 @@ export const hoverPreviewCoordinator = (() => {
         notify();
       }
     },
-    isBusy() {
-      return active !== null;
-    },
+    isBusy: () => active !== null,
     subscribe(listener: (busy: boolean) => void) {
       listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return () => { listeners.delete(listener); };
     },
   };
 })();
@@ -166,17 +230,6 @@ export function useTemplateHoverPreview(previewVideoUrl?: string) {
     }
   }, []);
 
-  const teardownVideo = useCallback(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    try {
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
-    } catch {
-    }
-  }, []);
-
   const stopPreview = useCallback((releaseHover = true) => {
     clearTimer();
     if (releaseHover) hoveringRef.current = false;
@@ -184,20 +237,17 @@ export function useTemplateHoverPreview(previewVideoUrl?: string) {
     frameReadyRef.current = false;
     playStartedRef.current = false;
     hoverPreviewCoordinator.release(instanceId);
-    teardownVideo();
+    teardownVideoElement(videoRef.current);
     setDwelling(false);
     setPlaying(false);
     setVideoReady(false);
-  }, [clearTimer, instanceId, teardownVideo]);
+  }, [clearTimer, instanceId]);
 
-  const stopFromCoordinator = useCallback(() => {
-    stopPreview(true);
-  }, [stopPreview]);
+  const stopFromCoordinator = useCallback(() => stopPreview(true), [stopPreview]);
 
   const schedulePreview = useCallback(() => {
-    if (!previewVideoUrl || failedUrl === previewVideoUrl) return;
+    if (!previewVideoUrl || failedUrl === previewVideoUrl || hoveringRef.current) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (hoveringRef.current) return;
     hoveringRef.current = true;
     clearTimer();
     setDwellRun(run => run + 1);
@@ -238,31 +288,21 @@ export function useTemplateHoverPreview(previewVideoUrl?: string) {
       stopPreview(true);
       return;
     }
-    if (event.pointerType === 'mouse' || event.pointerType === 'pen') {
-      touchRef.current = false;
-    } else if (touchRef.current) {
-      return;
-    }
+    if (event.pointerType === 'mouse' || event.pointerType === 'pen') touchRef.current = false;
+    else if (touchRef.current) return;
     schedulePreview();
   }, [schedulePreview, stopPreview]);
 
   const onCoverMouseEnter = useCallback(() => {
-    if (touchRef.current) return;
-    schedulePreview();
+    if (!touchRef.current) schedulePreview();
   }, [schedulePreview]);
 
-  const onCoverLeave = useCallback(() => {
-    stopPreview(true);
-  }, [stopPreview]);
+  const onCoverLeave = useCallback(() => stopPreview(true), [stopPreview]);
 
   useEffect(() => {
     if (!dwelling || typeof window === 'undefined' || typeof document === 'undefined') return;
-    const onVisibilityChange = () => {
-      if (document.hidden) stopPreview(true);
-    };
-    const onBlur = () => {
-      stopPreview(true);
-    };
+    const onVisibilityChange = () => { if (document.hidden) stopPreview(true); };
+    const onBlur = () => stopPreview(true);
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('blur', onBlur);
     return () => {
@@ -278,39 +318,30 @@ export function useTemplateHoverPreview(previewVideoUrl?: string) {
     const session = sessionRef.current;
     video.muted = true;
     video.defaultMuted = true;
-    try {
-      video.currentTime = 0;
-    } catch {
-    }
-    const maybeShow = () => {
-      if (sessionRef.current !== session || !hoveringRef.current) return;
-      if (frameReadyRef.current && playStartedRef.current) setVideoReady(true);
+    try { video.currentTime = 0; } catch {}
+    const markStarted = () => {
+      playStartedRef.current = true;
+      if (video.readyState >= 2) frameReadyRef.current = true;
+      if (sessionRef.current === session && hoveringRef.current && frameReadyRef.current) setVideoReady(true);
     };
     const promise = video.play?.();
     if (promise && typeof promise.then === 'function') {
       promise.then(() => {
         if (sessionRef.current !== session || !hoveringRef.current) {
-          teardownVideo();
+          teardownVideoElement(videoRef.current);
           return;
         }
-        playStartedRef.current = true;
-        if (video.readyState >= 2) frameReadyRef.current = true;
-        maybeShow();
+        markStarted();
       }).catch((cause: unknown) => {
         if (sessionRef.current !== session) return;
-        const name = cause instanceof Error ? cause.name : '';
-        if (name !== 'AbortError') stopPreview(false);
+        if ((cause instanceof Error ? cause.name : '') !== 'AbortError') stopPreview(false);
       });
     } else {
-      playStartedRef.current = true;
-      if (video.readyState >= 2) frameReadyRef.current = true;
-      maybeShow();
+      markStarted();
     }
-  }, [playing, previewVideoUrl, stopPreview, teardownVideo]);
+  }, [playing, previewVideoUrl, stopPreview]);
 
-  useEffect(() => () => {
-    stopPreview(true);
-  }, [previewVideoUrl, stopPreview]);
+  useEffect(() => () => stopPreview(true), [previewVideoUrl, stopPreview]);
 
   const activeSession = sessionRef.current;
   const markFrameReady = () => {
@@ -321,8 +352,7 @@ export function useTemplateHoverPreview(previewVideoUrl?: string) {
   const markPlaying = () => {
     if (sessionRef.current !== activeSession || !hoveringRef.current) return;
     playStartedRef.current = true;
-    const video = videoRef.current;
-    if (video && video.readyState >= 2) frameReadyRef.current = true;
+    if (videoRef.current && videoRef.current.readyState >= 2) frameReadyRef.current = true;
     if (frameReadyRef.current) setVideoReady(true);
   };
   const handleVideoError = () => {
@@ -331,16 +361,13 @@ export function useTemplateHoverPreview(previewVideoUrl?: string) {
     stopPreview(false);
   };
 
-  const hoverState = videoReady ? 'playing' : playing ? 'loading' : dwelling ? 'dwelling' : undefined;
-  const showDwellBar = Boolean(previewVideoUrl) && (dwelling || playing);
-
   return {
     videoRef,
     playing,
     videoReady,
     dwellRun,
-    hoverState,
-    showDwellBar,
+    hoverState: videoReady ? 'playing' : playing ? 'loading' : dwelling ? 'dwelling' : undefined,
+    showDwellBar: Boolean(previewVideoUrl) && (dwelling || playing),
     onTouchStart,
     onPointerDown,
     onCoverPointerEnter,
@@ -352,68 +379,128 @@ export function useTemplateHoverPreview(previewVideoUrl?: string) {
   };
 }
 
+export function CoverPreviewVideo({
+  videoRef,
+  src,
+  ready,
+  onFrameReady,
+  onPlaying,
+  onError,
+}: {
+  videoRef: Ref<HTMLVideoElement>;
+  src: string;
+  ready: boolean;
+  onFrameReady: () => void;
+  onPlaying: () => void;
+  onError: () => void;
+}) {
+  return (
+    <video
+      ref={videoRef}
+      className={ready ? 'hub-cover-video hub-cover-video--ready' : 'hub-cover-video'}
+      src={src}
+      muted
+      loop
+      playsInline
+      autoPlay
+      preload="auto"
+      aria-hidden="true"
+      tabIndex={-1}
+      disablePictureInPicture
+      controlsList="nodownload noplaybackrate noremoteplayback"
+      onLoadedData={onFrameReady}
+      onCanPlay={onFrameReady}
+      onPlaying={onPlaying}
+      onError={onError}
+    />
+  );
+}
+
+export function TemplateCoverMedia({
+  coverUrl,
+  previewVideoUrl,
+  preview,
+  priority = false,
+  backdrop = true,
+  className = '',
+  onImageError,
+  children,
+}: {
+  coverUrl: string;
+  previewVideoUrl?: string;
+  preview?: ReturnType<typeof useTemplateHoverPreview>;
+  priority?: boolean;
+  backdrop?: boolean;
+  className?: string;
+  onImageError?: () => void;
+  children?: ReactNode;
+}) {
+  const baseClass = backdrop ? 'hub-cover hub-web-cover' : 'hub-cover';
+  const loading = priority ? 'eager' : 'lazy';
+  return (
+    <div
+      className={className ? `${baseClass} ${className}` : baseClass}
+      data-hover-preview={preview?.hoverState}
+      onPointerEnter={preview?.onCoverPointerEnter}
+      onPointerLeave={preview?.onCoverLeave}
+      onMouseEnter={preview?.onCoverMouseEnter}
+      onMouseLeave={preview?.onCoverLeave}
+    >
+      {backdrop && (
+        <img className="hub-cover-backdrop" src={coverUrl} alt="" loading={loading} decoding="async" referrerPolicy="no-referrer" aria-hidden="true"/>
+      )}
+      <img
+        className={backdrop ? 'hub-cover-image' : undefined}
+        src={coverUrl}
+        alt=""
+        loading={loading}
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={onImageError}
+      />
+      {preview?.playing && previewVideoUrl && (
+        <CoverPreviewVideo
+          videoRef={preview.videoRef}
+          src={previewVideoUrl}
+          ready={preview.videoReady}
+          onFrameReady={preview.markFrameReady}
+          onPlaying={preview.markPlaying}
+          onError={preview.handleVideoError}
+        />
+      )}
+      {preview?.showDwellBar && (
+        <span
+          key={preview.dwellRun}
+          className={preview.videoReady ? 'hub-cover-dwell hub-cover-dwell--done' : 'hub-cover-dwell'}
+          data-state={preview.videoReady ? 'done' : preview.playing ? 'waiting' : 'dwelling'}
+          style={{'--hub-dwell-duration': `${HOVER_PREVIEW_DELAY_MS}ms`} as CSSProperties}
+          aria-hidden="true"
+        >
+          <span className="hub-cover-dwell-fill"/>
+        </span>
+      )}
+      {children}
+    </div>
+  );
+}
+
 export function TemplateTile({template, action}: {template: TemplateCard; action?: ReactNode}) {
-  const {t, href, navigate} = useCommunity();
+  const {t} = useCommunity();
   const detailPath = templateLink(template.id, template.versionNumber);
-  const previewVideoUrl = template.previewVideoUrl;
-  const preview = useTemplateHoverPreview(previewVideoUrl);
+  const preview = useTemplateHoverPreview(template.previewVideoUrl);
 
   return <CornerFrame asChild tone="neutral">
     <article className="hub-template-tile">
-      <a
+      <CommunityLink
         className="hub-template-card"
         data-telemetry-id="hub.card.open"
-        href={href(detailPath)}
-        onClick={navigate ? event => {
-          if (!shouldHandleClientNavigation(event)) return;
-          event.preventDefault();
-          navigate(detailPath);
-        } : undefined}
+        to={detailPath}
         onTouchStart={preview.onTouchStart}
         onPointerDown={preview.onPointerDown}
       >
-        <div
-          className="hub-cover"
-          data-hover-preview={preview.hoverState}
-          onPointerEnter={preview.onCoverPointerEnter}
-          onPointerLeave={preview.onCoverLeave}
-          onMouseEnter={preview.onCoverMouseEnter}
-          onMouseLeave={preview.onCoverLeave}
-        >
-          <img src={template.coverUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"/>
-          {preview.playing && previewVideoUrl && (
-            <video
-              ref={preview.videoRef}
-              className={preview.videoReady ? 'hub-cover-video hub-cover-video--ready' : 'hub-cover-video'}
-              src={previewVideoUrl}
-              muted
-              loop
-              playsInline
-              autoPlay
-              preload="auto"
-              aria-hidden="true"
-              tabIndex={-1}
-              disablePictureInPicture
-              controlsList="nodownload noplaybackrate noremoteplayback"
-              onLoadedData={preview.markFrameReady}
-              onCanPlay={preview.markFrameReady}
-              onPlaying={preview.markPlaying}
-              onError={preview.handleVideoError}
-            />
-          )}
-          {preview.showDwellBar && (
-            <span
-              key={preview.dwellRun}
-              className={preview.videoReady ? 'hub-cover-dwell hub-cover-dwell--done' : 'hub-cover-dwell'}
-              data-state={preview.videoReady ? 'done' : preview.playing ? 'waiting' : 'dwelling'}
-              style={{'--hub-dwell-duration': `${HOVER_PREVIEW_DELAY_MS}ms`} as CSSProperties}
-              aria-hidden="true"
-            >
-              <span className="hub-cover-dwell-fill"/>
-            </span>
-          )}
+        <TemplateCoverMedia coverUrl={template.coverUrl} previewVideoUrl={template.previewVideoUrl} preview={preview} backdrop={false}>
           {template.featured && <span className="hub-featured-badge"><Sparkles size={11} aria-hidden="true"/>{t('精选')}</span>}
-        </div>
+        </TemplateCoverMedia>
         <div className="hub-card-body">
           <div className="hub-card-title"><h3 title={template.title}>{template.title}</h3><ChevronRight size={16} aria-hidden="true"/></div>
           <div className="hub-card-meta">
@@ -423,11 +510,12 @@ export function TemplateTile({template, action}: {template: TemplateCard; action
             {template.author && <span className="hub-card-author" title={template.author}>{template.author}</span>}
           </div>
         </div>
-      </a>
+      </CommunityLink>
       {action&&<div className="hub-card-actions">{action}</div>}
     </article>
   </CornerFrame>;
 }
+
 export function CommunityHeading({action}: {action?: ReactNode} = {}) {
   const {t, headingAction} = useCommunity();
   return <PageHeading title={<span className="hub-wordmark">Motion Hub</span>} description={t('在线查看动效，挑一个模板交给 Agent，在本地继续创作。')} action={action ?? headingAction}/>;
@@ -435,17 +523,13 @@ export function CommunityHeading({action}: {action?: ReactNode} = {}) {
 
 type ViewTarget = {href: string; select?: never} | {href?: never; select(): void};
 export function CommunityViews({current, catalog, favorites}: {current: 'catalog' | 'favorites'; catalog: ViewTarget; favorites: ViewTarget}) {
-  const {t, navigate} = useCommunity();
+  const {t} = useCommunity();
   const item = (id: 'catalog' | 'favorites', target: ViewTarget, content: ReactNode) => {
     const telemetry = `studio.community.view-${id}`;
     return target.href === undefined
       ? <Button size="sm" variant="ghost" data-telemetry-id={telemetry} aria-pressed={current === id} onClick={target.select}>{content}</Button>
       : <Button size="sm" variant="ghost" data-telemetry-id={telemetry} aria-pressed={current === id} asChild>
-        <a data-telemetry-id={telemetry} href={target.href} aria-current={current === id ? 'page' : undefined} onClick={navigate ? event => {
-          if (!shouldHandleClientNavigation(event)) return;
-          event.preventDefault();
-          navigate(target.href);
-        } : undefined}>{content}</a>
+        <CommunityLink data-telemetry-id={telemetry} rawHref={target.href} aria-current={current === id ? 'page' : undefined}>{content}</CommunityLink>
       </Button>;
   };
   return <ButtonGroup className="hub-filters hub-community-views" variant="segmented" aria-label={t('模板社区视图')}>
@@ -455,12 +539,8 @@ export function CommunityViews({current, catalog, favorites}: {current: 'catalog
 }
 
 export function CatalogLink() {
-  const {t, href, navigate} = useCommunity();
-  return <a href={href('/templates/')} className="hub-text-link" data-telemetry-id="hub.catalog-link" onClick={navigate ? event => {
-    if (!shouldHandleClientNavigation(event)) return;
-    event.preventDefault();
-    navigate('/templates/');
-  } : undefined}>{t('浏览模板')}<ArrowRight size={14}/></a>;
+  const {t} = useCommunity();
+  return <CommunityLink to="/templates/" className="hub-text-link" data-telemetry-id="hub.catalog-link">{t('浏览模板')}<ArrowRight size={14}/></CommunityLink>;
 }
 export function formatTime(time: number): string {
   return `${Math.floor(time / 60).toString().padStart(2, '0')}:${Math.floor(time % 60).toString().padStart(2, '0')}.${Math.floor(time % 1 * 10)}`;

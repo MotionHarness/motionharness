@@ -11,10 +11,11 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@motio
 import { MarkerCard } from '@motionharness/studio/local';
 import { SubmissionFields, SubmissionPreparation, SubmissionTarget, hubErrorMessage, useCommunity, submissionMetadataReady, submissionTargets, type SubmissionMetadata, type SubmissionState, type SubmissionTargetOption } from '@motionharness/studio/template-community';
 import type {StudioCommunityClient} from './studio-community-client.js';
-import { localizedError, localUrl, readStored, writeStored, type AccountScope, type Copy, type HomeRequest } from './studio-home-client.js';
+import { formatBytes, localizedError, localUrl, readStored, writeStored, type AccountScope, type Copy, type HomeRequest } from './studio-home-client.js';
+import { ProjectPathBar, useCopyWithFeedback } from './studio-home-shared.js';
 import { PublicationPreview } from './studio-home-publication-preview.js';
 
-export type Metadata = SubmissionMetadata & {templateId?:string|null};
+type Metadata = SubmissionMetadata & {templateId?:string|null};
 type TemplateChoices = {generation:number; items?:SubmissionTargetOption[]; withdrawn?:string[]; error?:string};
 type Submission = {id:string;templateId:string;version?:number;state:SubmissionState;license?:string;authorName?:string|null;reviewReason?:string|null;job?:{state?:string;phase?:string;errorCode?:string|null;retryable?:boolean}|null;diagnostics?:{attempt:number;phase:string;code:string;message?:string|null}[]};
 type Preparation = {
@@ -32,9 +33,6 @@ export type Draft = {
   submission?:Submission;accountId?:string;submissionOwner?:string;submissionAttempt?:{state:string;owner?:string;license?:string|null};
 };
 const draftMetadata = (id:string) => 'mh-studio-publish-metadata:'+id;
-function bytes(value:number) {
-  return value < 1024 ? value+' B' : value < 2**20 ? (value/1024).toFixed(1)+' KiB' : (value/2**20).toFixed(2)+' MiB';
-}
 
 const submissionProgress: Record<SubmissionState, {step:number; message:[string,string]; failed?:boolean}> = {
   uploading: {step:3, message:['投稿包上传尚未完成，可以继续上传。','The upload is incomplete. You can resume it.']},
@@ -100,14 +98,14 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
   const [templateChoices,setTemplateChoices] = useState<TemplateChoices>();
   const [author,setAuthor] = useState<{generation:number; name?:string|null}>();
   const publicName = author?.generation === scope.generation ? author.name : undefined;
-  const [handoffCopied,setHandoffCopied] = useState(false);
+  const { copied: handoffCopied, copyText: copyHandoff, reset: resetHandoffCopy } = useCopyWithFeedback(0);
   const active = useRef(true), busy = useRef(false), currentId = useRef(draftId), latestMetadata = useRef(metadata);
   currentId.current = draftId;
   latestMetadata.current = metadata;
   useEffect(() => {active.current = true;return () => {active.current = false;};},[]);
   useEffect(() => {
     const controller = new AbortController();
-    setDraft(undefined);setDrafts(undefined);setMetadata(undefined);setError('');setSavingMetadata(false);setHandoffCopied(false);setCompileError('');setCompilingBusy(false);
+    setDraft(undefined);setDrafts(undefined);setMetadata(undefined);setError('');setSavingMetadata(false);resetHandoffCopy();setCompileError('');setCompilingBusy(false);
     if (draftId) {
       void request<Draft>('publish/get',{id:draftId},controller.signal).then(item => {
         if (!controller.signal.aborted) {
@@ -403,18 +401,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
       </div>
       <div className="home-heading publish-title-heading">
         <h1>{draft.metadata.title||copy('准备投稿','Prepare a submission')}</h1>
-        {draft.directory && <div className="home-project-path-bar" title={draft.directory}>
-          <FolderOpen size={13} aria-hidden="true"/>
-          <code>{draft.directory}</code>
-          <button
-            type="button"
-            data-telemetry-id="studio.home.publish.copy-path"
-            className="home-path-copy"
-            aria-label={copy('复制工程路径','Copy project path')}
-            title={copy('复制工程路径','Copy project path')}
-            onClick={() => void navigator.clipboard?.writeText(draft.directory).catch(() => {})}
-          ><CopyIcon size={12}/></button>
-        </div>}
+        {draft.directory && <ProjectPathBar directory={draft.directory} copy={copy} telemetryId="studio.home.publish.copy-path"/>}
       </div>
     </header>
     {pending && <p className="home-band" role="status">{pending}</p>}
@@ -438,13 +425,13 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
           </label>
           <div className="home-actions">
             <Button data-telemetry-id="studio.home.publish.copy-instructions" disabled={locked} variant="outline" onClick={() => {
-              setHandoffCopied(false);
-              void navigator.clipboard?.writeText(handoff).then(() => setHandoffCopied(true)).catch(() => {});
+              resetHandoffCopy();
+              void copyHandoff(handoff);
             }}><CopyIcon size={15}/>{copy('复制读取指令','Copy reading instructions')}</Button>
             <Button data-telemetry-id="studio.home.publish.abandon-preparation" disabled={locked} variant="outline"
               title={copy('已写入工程的改动会保留','Edits already saved to the project are kept')}
               onClick={() => {
-                setHandoffCopied(false);
+                resetHandoffCopy();
                 changeDraft('abandon-preparation',copy('正在放弃整理…','Abandoning preparation…'),{
                   markerId:preparation?.markerId,
                   requestVersion:preparation?.requestVersion,
@@ -459,7 +446,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
             <TooltipProvider delayDuration={200}><Tooltip>
               <TooltipTrigger asChild>
                 <Button data-telemetry-id="studio.home.publish.start-preparation" disabled={locked} onClick={() => {
-                  setHandoffCopied(false);
+                  resetHandoffCopy();
                   changeDraft('start-preparation',copy('正在创建整理标记…','Creating the preparation marker…'),{prompt,label:copy('投稿前整理','Prepare your template')});
                 }}><Play size={15}/>{copy('开始整理','Start preparation')}</Button>
               </TooltipTrigger>
@@ -498,10 +485,10 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
     <div className="publish-grid"><div className="publish-edit">
     {candidate && <CornerFrame className="home-panel home-stack" tone="neutral" surface>
       <div className="publish-quota" data-over-limit={overLimit||undefined}>
-        <div><p>{copy('投稿包体积','Package size')}</p><strong>{bytes(candidate.packageBytes)}</strong></div>
+        <div><p>{copy('投稿包体积','Package size')}</p><strong>{formatBytes(candidate.packageBytes)}</strong></div>
         {candidate.limitBytes>0&&<meter aria-label={copy('投稿包体积占上传上限的比例','Package size as a share of the upload limit')}
           min={0} max={candidate.limitBytes} value={Math.min(candidate.packageBytes,candidate.limitBytes)}/>}
-        <p>{candidate.limitConfirmed ? copy('服务端上传上限','Server upload limit') : copy('离线上限估算，上传时确认','Estimated limit offline, confirmed on upload')} {bytes(candidate.limitBytes)}
+        <p>{candidate.limitConfirmed ? copy('服务端上传上限','Server upload limit') : copy('离线上限估算，上传时确认','Estimated limit offline, confirmed on upload')} {formatBytes(candidate.limitBytes)}
           {overLimit && <> · {copy('超出上传配额','Over the upload limit')}</>}
         </p>
       </div>
@@ -541,7 +528,7 @@ export function Publishing({draftId, openDraft, request, client, copy, scope, sc
         freezeAllowed={Boolean(verification && !modified && required && !blockedTarget && !overLimit)}
         update={updateDraft} copy={copy} locale={locale} request={request} run={run}/>
     <section className="home-stack publish-review">
-      {frozen && <p role="status">{copy('已锁定经验证的投稿包。','Validated upload package is locked.')} {bytes(frozen.packageBytes)}</p>}
+      {frozen && <p role="status">{copy('已锁定经验证的投稿包。','Validated upload package is locked.')} {formatBytes(frozen.packageBytes)}</p>}
       {!scope.accountId && <Button data-telemetry-id="studio.home.publish.sign-in" variant="outline" onClick={requireAccount}>{copy('登录投稿','Sign in to submit')}</Button>}
       {blockedByOwner && <p>{copy('此投稿属于另一账户。切回原账户后可以继续。','This submission belongs to a different account. Switch back to continue.')}</p>}
       {submission ? <>

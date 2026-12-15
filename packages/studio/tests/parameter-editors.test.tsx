@@ -1,13 +1,5 @@
-// @vitest-environment jsdom
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import {
   NumericEditor,
   stepNumericValue,
@@ -15,7 +7,6 @@ import {
 import { TextEditor } from "../src/components/parameters/TextEditor.js";
 import { ParameterField } from "../src/components/parameters/ParameterField.js";
 import { ParameterGroup } from "../src/components/parameters/ParameterGroup.js";
-afterEach(cleanup);
 it('discards an active range gesture when its editing context changes',()=>{
  const commit=vi.fn(async()=>{}),props={label:'透明度',value:.2,contextKey:'a',min:0,max:1,showRange:true,onCommit:commit};
  const view=render(<NumericEditor {...props}/>),slider=screen.getByRole('slider');

@@ -1,5 +1,5 @@
 import { randomUuid } from '@motionharness/core/browser-crypto';
-import {MarkerKeepSwitch} from '../markers/MarkerKeepSwitch.js';
+import {MarkerKeepSwitch} from '../markers/marker-fields.js';
 import {forwardRef,useEffect,useLayoutEffect,useImperativeHandle,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {createAudioSourceClock} from '@motionharness/core/composition-audio';
 import type {ListedTimeMarker,MarkerUpdate} from '@motionharness/core/composition-markers';

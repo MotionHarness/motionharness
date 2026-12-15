@@ -228,6 +228,49 @@ mod tests {
         Ok(())
     }
 
+    fn tool_spec(entry_name: &str, url: &str, sha: String, size: usize) -> AssetSpec {
+        AssetSpec {
+            category: "tools".to_owned(),
+            entry_name: entry_name.to_owned(),
+            sources: vec![DownloadSource {
+                url: url.to_owned(),
+                checksum: Checksum::Sha256(sha),
+            }],
+            format: ArchiveFormat::TarGz,
+            strip_prefix: String::new(),
+            expected_size: Some(size as u64),
+            max_bytes: 1024 * 1024,
+            timeout: Duration::from_secs(10),
+            allowed_files: None,
+            expected_file_sha256s: None,
+            user_agent: "Test/0.1".to_owned(),
+        }
+    }
+
+    fn provision_tool(
+        policy: &StoragePolicy,
+        spec: &AssetSpec,
+        cancel: &AtomicBool,
+        on_status: &mut dyn FnMut(AssetStatus),
+    ) -> Result<PathBuf, AssetError> {
+        provision_asset(
+            policy,
+            spec,
+            true,
+            None,
+            cancel,
+            |d| d.join("tool").is_file(),
+            |d| {
+                anyhow::ensure!(d.join("tool").is_file(), "missing tool");
+                Ok(())
+            },
+            |_| Ok(()),
+            |_, mode| mode.is_some_and(|m| m & 0o111 != 0),
+            || Ok(()),
+            on_status,
+        )
+    }
+
     #[test]
     fn resumes_interrupted_download_with_http_range() -> anyhow::Result<()> {
         let (archive, sha) = make_tar_gz(&[("tool", 0o755, b"hello-resumable-payload-0123456789")]);
@@ -235,59 +278,13 @@ mod tests {
         let server = spawn_range_server(archive.clone(), Some(cut), Duration::ZERO);
         let root = tempfile::tempdir()?;
         let policy = StoragePolicy::app_managed(root.path().to_path_buf(), Vec::new(), Vec::new());
-        let spec = AssetSpec {
-            category: "tools".to_owned(),
-            entry_name: "demo-1.0".to_owned(),
-            sources: vec![DownloadSource {
-                url: server.url.clone(),
-                checksum: Checksum::Sha256(sha),
-            }],
-            format: ArchiveFormat::TarGz,
-            strip_prefix: String::new(),
-            expected_size: Some(archive.len() as u64),
-            max_bytes: 1024 * 1024,
-            timeout: Duration::from_secs(10),
-            allowed_files: None,
-            expected_file_sha256s: None,
-            user_agent: "Test/0.1".to_owned(),
-        };
+        let spec = tool_spec("demo-1.0", &server.url, sha, archive.len());
         let cancel = AtomicBool::new(false);
-        let first = provision_asset(
-            &policy,
-            &spec,
-            true,
-            None,
-            &cancel,
-            |d| d.join("tool").is_file(),
-            |d| {
-                anyhow::ensure!(d.join("tool").is_file(), "missing tool");
-                Ok(())
-            },
-            |_| Ok(()),
-            |_, mode| mode.is_some_and(|m| m & 0o111 != 0),
-            || Ok(()),
-            &mut |_| {},
-        );
-        assert!(first.is_err());
+        assert!(provision_tool(&policy, &spec, &cancel, &mut |_| {}).is_err());
         let part = spec.part_file_path(&root.path().join("tools"));
         assert_eq!(fs::metadata(&part)?.len() as usize, cut);
 
-        let dir = provision_asset(
-            &policy,
-            &spec,
-            true,
-            None,
-            &cancel,
-            |d| d.join("tool").is_file(),
-            |d| {
-                anyhow::ensure!(d.join("tool").is_file(), "missing tool");
-                Ok(())
-            },
-            |_| Ok(()),
-            |_, mode| mode.is_some_and(|m| m & 0o111 != 0),
-            || Ok(()),
-            &mut |_| {},
-        )?;
+        let dir = provision_tool(&policy, &spec, &cancel, &mut |_| {})?;
         assert_eq!(fs::read(dir.join("tool"))?, b"hello-resumable-payload-0123456789");
         assert_eq!(server.requests.load(Ordering::SeqCst), 2);
         assert!(!part.exists());
@@ -314,44 +311,14 @@ mod tests {
                 cancel: &AtomicBool,
                 on_status: &mut dyn FnMut(AssetStatus),
             ) -> Result<PathBuf, AssetError> {
-                provision_asset(
-                    &self.policy,
-                    &self.spec,
-                    true,
-                    None,
-                    cancel,
-                    |d| d.join("tool").is_file(),
-                    |d| {
-                        anyhow::ensure!(d.join("tool").is_file(), "missing tool");
-                        Ok(())
-                    },
-                    |_| Ok(()),
-                    |_, mode| mode.is_some_and(|m| m & 0o111 != 0),
-                    || Ok(()),
-                    on_status,
-                )
+                provision_tool(&self.policy, &self.spec, cancel, on_status)
             }
         }
 
         let (archive, sha) = make_tar_gz(&[("tool", 0o755, b"singleflight-payload-0123456789")]);
         let server = spawn_range_server(archive.clone(), None, Duration::from_millis(2));
         let root = tempfile::tempdir()?;
-        let spec = AssetSpec {
-            category: "tools".to_owned(),
-            entry_name: "sf-1.0".to_owned(),
-            sources: vec![DownloadSource {
-                url: server.url.clone(),
-                checksum: Checksum::Sha256(sha),
-            }],
-            format: ArchiveFormat::TarGz,
-            strip_prefix: String::new(),
-            expected_size: Some(archive.len() as u64),
-            max_bytes: 1024 * 1024,
-            timeout: Duration::from_secs(10),
-            allowed_files: None,
-            expected_file_sha256s: None,
-            user_agent: "Test/0.1".to_owned(),
-        };
+        let spec = tool_spec("sf-1.0", &server.url, sha, archive.len());
         let manager = Arc::new(AssetManager::new(Arc::new(DemoProvider {
             policy: StoragePolicy::app_managed(root.path().to_path_buf(), Vec::new(), Vec::new()),
             spec,
@@ -387,58 +354,13 @@ mod tests {
         let server = spawn_range_server(archive.clone(), None, Duration::ZERO);
         let root = tempfile::tempdir()?;
         let policy = StoragePolicy::app_managed(root.path().to_path_buf(), Vec::new(), Vec::new());
-        let spec = AssetSpec {
-            category: "tools".to_owned(),
-            entry_name: "heal-1.0".to_owned(),
-            sources: vec![DownloadSource {
-                url: server.url.clone(),
-                checksum: Checksum::Sha256(sha),
-            }],
-            format: ArchiveFormat::TarGz,
-            strip_prefix: String::new(),
-            expected_size: Some(archive.len() as u64),
-            max_bytes: 1024 * 1024,
-            timeout: Duration::from_secs(10),
-            allowed_files: None,
-            expected_file_sha256s: None,
-            user_agent: "Test/0.1".to_owned(),
-        };
+        let spec = tool_spec("heal-1.0", &server.url, sha, archive.len());
         let cancel = AtomicBool::new(false);
-        let dir = provision_asset(
-            &policy,
-            &spec,
-            true,
-            None,
-            &cancel,
-            |d| d.join("tool").is_file(),
-            |d| {
-                anyhow::ensure!(d.join("tool").is_file(), "missing tool");
-                Ok(())
-            },
-            |_| Ok(()),
-            |_, mode| mode.is_some_and(|m| m & 0o111 != 0),
-            || Ok(()),
-            &mut |_| {},
-        )?;
+        let dir = provision_tool(&policy, &spec, &cancel, &mut |_| {})?;
         assert_eq!(fs::read(dir.join("tool"))?, b"good");
 
         fs::write(dir.join("tool"), b"evil")?;
-        let healed = provision_asset(
-            &policy,
-            &spec,
-            true,
-            None,
-            &cancel,
-            |d| d.join("tool").is_file(),
-            |d| {
-                anyhow::ensure!(d.join("tool").is_file(), "missing tool");
-                Ok(())
-            },
-            |_| Ok(()),
-            |_, mode| mode.is_some_and(|m| m & 0o111 != 0),
-            || Ok(()),
-            &mut |_| {},
-        )?;
+        let healed = provision_tool(&policy, &spec, &cancel, &mut |_| {})?;
         assert_eq!(healed, dir);
         assert_eq!(fs::read(healed.join("tool"))?, b"good");
         assert_eq!(server.requests.load(Ordering::SeqCst), 2);
@@ -461,37 +383,9 @@ mod tests {
         let server = spawn_range_server(archive.clone(), None, Duration::ZERO);
         let root = tempfile::tempdir()?;
         let policy = StoragePolicy::app_managed(root.path().to_path_buf(), Vec::new(), Vec::new());
-        let spec = AssetSpec {
-            category: "tools".to_owned(),
-            entry_name: "bad-hash-1.0".to_owned(),
-            sources: vec![DownloadSource {
-                url: server.url.clone(),
-                checksum: Checksum::Sha256("0".repeat(64)),
-            }],
-            format: ArchiveFormat::TarGz,
-            strip_prefix: String::new(),
-            expected_size: Some(archive.len() as u64),
-            max_bytes: 1024 * 1024,
-            timeout: Duration::from_secs(10),
-            allowed_files: None,
-            expected_file_sha256s: None,
-            user_agent: "Test/0.1".to_owned(),
-        };
+        let spec = tool_spec("bad-hash-1.0", &server.url, "0".repeat(64), archive.len());
         let cancel = AtomicBool::new(false);
-        let err = provision_asset(
-            &policy,
-            &spec,
-            true,
-            None,
-            &cancel,
-            |d| d.join("tool").is_file(),
-            |_| Ok(()),
-            |_| Ok(()),
-            |_, _| false,
-            || Ok(()),
-            &mut |_| {},
-        )
-        .unwrap_err();
+        let err = provision_tool(&policy, &spec, &cancel, &mut |_| {}).unwrap_err();
         assert!(err.to_string().contains("digest mismatch"));
         assert!(!spec.part_file_path(&root.path().join("tools")).exists());
         assert!(!root.path().join("tools").join("bad-hash-1.0").exists());

@@ -31,9 +31,11 @@ Inspect the pending contract first. Do not use reset/drop just to silence errors
 when values or animation should migrate. Conflicts require inspecting latest work
 and applying the intended change again, not blindly overwriting it.
 Ordinary edits to the current work do not require rewriting source defaults or
-`defaultAnimation`. Defaults govern initialization and explicit reset, not the
-last saved edit. Change them only when the task includes new template/reset
-behavior; use Checkpoints for historical restoration.
+`defaultAnimation`. New static scalar fields marked `followsDefault` by `mh inspect --view parameters`
+track source defaults until edited. Explicit edits pin the value even if equal to
+the default. Reset eligible fields to resume following. Existing unmarked legacy
+values, instance initializers and animation tracks stay independent. Use Checkpoints
+for historical restoration.
 
 One source writer operates alongside user parameter edits. Exports run against a
 frozen project snapshot so ordinary edits can continue; cancel an active export

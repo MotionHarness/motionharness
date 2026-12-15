@@ -24,7 +24,6 @@ export function InstanceContextMenu({target,close,document,schema,locked,select,
  const node=target&&tree?findInstanceNode(tree,target.id):undefined,instance=node?document.instances[node.id]:undefined;
  const sound=instance?schema.components[instance.componentId].audio:undefined;
  const owners=useMemo(()=>open?compositionInstanceOwners(document,schema):new Map<string,string>(),[open,document,schema]);
- const parent=node?owners.get(node.id):undefined;
  const deletion=node?pendingLayerDeletions(document,owners).get(node.id):undefined;
  const destinations=useMemo(()=>node&&sound?audioOwnerChoices(document,schema,node.id):[],[node?.id,sound,document,schema]);
  const moveReason=node&&sound?audioReparentReason(document,schema,node.id):undefined;

@@ -1,19 +1,17 @@
-// @vitest-environment jsdom
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import {useState} from 'react';
 import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {setLocale} from '@motionharness/core/i18n';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {PreviewSettingsMenu} from '../src/components/canvas/PreviewSettingsMenu.js';
-import {TimeEditingToolbar} from '../src/components/timeline/TimeEditingToolbar.js';
 import {TimelineTransport} from '../src/components/timeline/TimelineTransport.js';
 import {WorkspaceShell} from '../src/components/workspace/WorkspaceShell.js';
 import {createPlaybackState} from '../src/studio/playback.js';
 import {defaultPreviewSettings} from '../src/studio/preview-settings.js';
 import {createTimelineState} from '../src/studio/timeline.js';
 beforeEach(()=>{vi.stubGlobal('ResizeObserver',class{constructor(private callback:(entries:unknown[])=>void){}observe(){this.callback([]);}unobserve(){}disconnect(){}});vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(1200);vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(800);});
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();localStorage.clear();});
 const props={title:'Actual project',saveStatus:'Saved',actions:<button>Export</button>,canvas:()=> <div data-testid="author-frame">Authored frame</div>,inspector:<p>Live parameters</p>,settings:<p>Project settings</p>,history:<p>Checkpoint history</p>,transport:<button>Play</button>,timeline:<p>Keyframe tracks</p>,onThemeChange:()=>{},locked:false};
-const annotationToolbar=(active:boolean,change:(active:boolean)=>void)=><TimeEditingToolbar pointActive={active} onPointActiveChange={change} locked={false} addingMarker={false} creationColor="#169cff" retimeOpen={false} hasRetimeTarget={false} addMarker={()=>{}} openMarkerSettings={()=>{}} closeRetime={()=>{}} addSpeedPoint={()=>{}}/>;
+const annotationToolbar=(active:boolean,change:(active:boolean)=>void,addMarker?:()=>void)=><><button type="button" aria-keyshortcuts="M" onClick={()=>{change(false);addMarker?.();}}>AI 标记</button><button type="button" aria-pressed={active} onClick={()=>change(!active)}>点选标记</button></>;
 it('returns to selection when one annotation consumes the tool and can be armed again',()=>{
  function App(){
   const [active,setActive]=useState(false);
@@ -45,7 +43,7 @@ it('keeps marker actions available when the timeline collapses, and Escape exits
  const add=vi.fn();
  function App(){const [active,setActive]=useState(false);return <WorkspaceShell {...props} quickControls={<p>Quick controls</p>}
   markerToolActive={active} onToolChange={tool=>setActive(tool==='markers')}
-  transport={<TimeEditingToolbar pointActive={active} onPointActiveChange={setActive} locked={false} addingMarker={false} creationColor="#169cff" retimeOpen={false} hasRetimeTarget={false} addMarker={add} openMarkerSettings={()=>{}} closeRetime={()=>{}} addSpeedPoint={()=>{}}/>}/>;}
+  transport={annotationToolbar(active,setActive,add)}/>;}
  render(<StudioThemeProvider><App/></StudioThemeProvider>);
  const point=screen.getByRole('button',{name:'点选标记'}),time=screen.getByRole('button',{name:'AI 标记'});
  fireEvent.click(point);expect(point.getAttribute('aria-pressed')).toBe('true');
@@ -272,4 +270,28 @@ it('places Global before Controls and Properties in Pro and opens Global first w
  expect(templateOrder).toEqual(['dock.global','dock.controls','dock.properties','dock.camera','dock.history']);
  expect(template.container.querySelector('.studio-right-dock')?.getAttribute('data-tab')).toBe('global');
  expect(screen.getByText('Project settings')).toBeTruthy();
+});
+
+it('shows the Standard Parameters tab only when declared, localizes it, and falls back when removed',()=>{
+ const baseline=render(<StudioThemeProvider><WorkspaceShell {...props} projectType="standard" notes={<p>Standard notes</p>}/></StudioThemeProvider>);
+ const baselineOrder=[...baseline.container.querySelectorAll<HTMLElement>('.studio-dock-tabs > button')].map(button=>button.dataset.telemetryId);
+ expect(baselineOrder).toEqual(['dock.notes','dock.history']);
+ cleanup();
+
+ const view=render(<StudioThemeProvider><WorkspaceShell {...props} projectType="standard" notes={<p>Standard notes</p>} parameters={<p>Declared parameters</p>}/></StudioThemeProvider>);
+ const order=[...view.container.querySelectorAll<HTMLElement>('.studio-dock-tabs > button')].map(button=>button.dataset.telemetryId);
+ expect(order).toEqual(['dock.notes','dock.parameters','dock.history']);
+ const tab=screen.getByRole('button',{name:'参数 PARAMS'});
+ fireEvent.click(tab);
+ expect(screen.getByText('Declared parameters')).toBeTruthy();
+ expect(view.container.querySelector('.studio-right-dock')?.getAttribute('data-tab')).toBe('properties');
+
+ act(()=>setLocale('en'));
+ expect(screen.getByRole('button',{name:'Parameters 参数'}).getAttribute('title')).toBe('Parameters');
+
+ view.rerender(<StudioThemeProvider><WorkspaceShell {...props} projectType="standard" notes={<p>Standard notes</p>} parameters={undefined}/></StudioThemeProvider>);
+ const afterOrder=[...view.container.querySelectorAll<HTMLElement>('.studio-dock-tabs > button')].map(button=>button.dataset.telemetryId);
+ expect(afterOrder).toEqual(['dock.notes','dock.history']);
+ expect(screen.getByText('Standard notes')).toBeTruthy();
+ expect(screen.queryByText('Declared parameters')).toBeNull();
 });

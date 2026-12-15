@@ -1,15 +1,14 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import {createStandardViewport} from '@motionharness/core/standard-viewport';
 import type {StandardExportPreviewProps} from './runtime.js';
-import {useStudioI18n} from '../lib/i18n.js';
+import {ExportLivePreviewFrame} from '../studio/ExportCompositionPreview.js';
 
 export function StandardExportPreview({state,base,time,maxHeight=270,playing=false,onReady,onFailed}:StandardExportPreviewProps&{base:string}){
- const {text}=useStudioI18n(),host=useRef<HTMLDivElement>(null),scene=useRef<HTMLDivElement>(null);
- const [width,setWidth]=useState(0),[displayed,setDisplayed]=useState<{key:string;time:number}>(),[failure,setFailure]=useState<{key:string;time:number;message:string}>();
+ const scene=useRef<HTMLDivElement>(null);
+ const [displayed,setDisplayed]=useState<{key:string;time:number}>(),[failure,setFailure]=useState<{key:string;time:number;message:string}>();
  const callbacks=useRef({onReady,onFailed});callbacks.current={onReady,onFailed};
  const key=JSON.stringify([state.buildId,state.generation,state.document.revision]);
  const request=useRef({time,version:0}),prepare=useRef<(()=>void)|undefined>(undefined);
- useLayoutEffect(()=>{const node=host.current!;const measure=()=>setWidth(node.clientWidth);measure();const observer=new ResizeObserver(measure);observer.observe(node);return()=>observer.disconnect();},[]);
  useLayoutEffect(()=>{
   const viewport=createStandardViewport(scene.current!,base,state);
   let disposed=false,busy=false,pending=true;
@@ -24,12 +23,6 @@ export function StandardExportPreview({state,base,time,maxHeight=270,playing=fal
   return()=>{disposed=true;prepare.current=undefined;void viewport.dispose();};
  },[base,key]);
  useLayoutEffect(()=>{request.current={time,version:request.current.version+1};prepare.current?.();},[time,key]);
- const settings=state.document.settings,scale=Math.min(width/settings.width,maxHeight/settings.height);
  const ready=displayed?.key===key&&displayed.time===time,error=failure?.key===key&&failure.time===time?failure.message:undefined;
- return <div className="studio-export-live-preview">
-  <div ref={host} className="studio-export-preview-viewport" style={{height:width?settings.height*scale:undefined,aspectRatio:width?undefined:`${settings.width} / ${settings.height}`}} aria-busy={!ready&&!error}>
-   <div ref={scene} className="studio-export-preview-scene" inert style={{left:(width-settings.width*scale)/2,width:settings.width,height:settings.height,transform:`scale(${scale})`}}/>
-  </div>
-  <small className={!error&&(ready||playing&&displayed)?'sr-only':'studio-export-preview-state'} role="status" aria-live={playing?'off':'polite'}>{error?text(error):!ready?text('正在准备预览…'):text('画面时间：{0} 秒',[Number(displayed.time.toFixed(6))])}</small>
- </div>;
+ return <ExportLivePreviewFrame settings={state.document.settings} maxHeight={maxHeight} ready={ready} error={error} playing={playing} displayedTime={displayed?.time} sceneRef={scene}/>;
 }

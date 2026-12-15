@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {act,cleanup,fireEvent,render,renderHook,screen} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import {defineAudioComponent,defineComponent,defineComposition,discoverComposition,field} from '@motionharness/sdk';
 import {createCompositionDocument} from '@motionharness/core/composition';
 import type {CompositionResources} from '@motionharness/core/composition-resources';
@@ -13,9 +12,6 @@ import {useAudioMonitor} from '../src/studio/useAudioMonitor.js';
 import {exportDismissalKey,sessionExportDismissal} from '../src/studio/export-dismissal.js';
 import {StudioThemeProvider} from '../src/lib/theme.js';
 import {directRuntime} from './fixtures/work-runtime.js';
-
-beforeEach(()=>{localStorage.clear();sessionStorage.clear();});
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();localStorage.clear();sessionStorage.clear();});
 
 it('remembers each variant\'s panel layout and dock tab, clamping what it reads back',()=>{
  writeWorkspaceLayout('pro',{...defaultWorkspaceLayout,dockWidth:410,timelineHeight:300,dockCollapsed:true,dockTab:'camera'});

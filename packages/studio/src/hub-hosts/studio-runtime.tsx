@@ -7,6 +7,7 @@ import type {CompositionDocument} from '@motionharness/core/composition';
 import type {Composition, CompositionSchema} from '@motionharness/sdk';
 import {createSceneMirror, finite, integer, matchesIdentity, record, relaySceneEvents, text} from '../work-runtime-sandbox.js';
 import {connectStudioPage} from './studio-wire.js';
+import {createPageDisposer} from './wire.js';
 
 export async function mountCompositionHost(options: {composition: Composition; schema: CompositionSchema; buildId: string}) {
   const page = await connectStudioPage(options.buildId, options.schema);
@@ -48,16 +49,13 @@ export async function mountCompositionHost(options: {composition: Composition; s
     }
     return audio;
   };
-  let disposed = false;
-  const dispose = async () => {
-    if (disposed) return;
-    disposed = true;
+  const {dispose, isDisposed} = createPageDisposer(async () => {
     stopRelay?.();
     port.close();
     audios.clear();
     audioResources.dispose();
     await renderer?.dispose();
-  };
+  });
   const call = async (data: Record<string, unknown>): Promise<{value?: unknown; transfer?: Transferable[]}> => {
     switch (data.type) {
       case 'decoded':
@@ -95,7 +93,7 @@ export async function mountCompositionHost(options: {composition: Composition; s
     }
   };
   port.onmessage = event => {
-    if (disposed || !matchesIdentity(event.data, identity)) return;
+    if (isDisposed() || !matchesIdentity(event.data, identity)) return;
     const data = event.data as Record<string, unknown>;
     if (data.type === 'ping') {
       send({type: 'pong', id: data.id});
@@ -131,7 +129,4 @@ export async function mountCompositionHost(options: {composition: Composition; s
       error => send({type: 'reply', id, ok: false, error: error instanceof Error ? error.message : String(error)}),
     );
   };
-  addEventListener('pagehide', () => {
-    void dispose();
-  }, {once: true});
 }

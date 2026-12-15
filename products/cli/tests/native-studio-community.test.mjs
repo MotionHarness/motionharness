@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile, realpath} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {chromium} from 'playwright-core';
-import {findBrowserExecutable} from '../../../scripts/browser-executable.mjs';
-import {nativeFixture} from './native-harness.mjs';
+import {nativeFixture,openBrowserPage} from './native-harness.mjs';
 
 test('Recent project cards show the full path on hover and reuse a saved preview',{timeout:120000},async t=>{
  const fixture=await nativeFixture(t,'studio-recent-thumbnail');
@@ -13,9 +11,7 @@ test('Recent project cards show the full path on hover and reuse a saved preview
  const editor=await fixture.run('open',directory);
  await fixture.run('close',directory);
  const home=await fixture.run('studio','home','--no-browser');
- const browser=await chromium.launch({headless:true,executablePath:findBrowserExecutable()});t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:320,height:780}});
- await page.goto(home.url+'?lang=en');
+ const {page}=await openBrowserPage(t,{viewport:{width:320,height:780},url:home.url+'?lang=en'});
  const tile=page.locator('.home-project-grid > li');
  await tile.locator('.home-project-thumbnail svg').waitFor();
  assert.equal(await tile.getAttribute('data-mh-ui-corners'),'neutral');

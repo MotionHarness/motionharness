@@ -1,6 +1,5 @@
-import {afterEach,expect,it,vi} from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {createWaveformTaskQueue} from '../src/studio/waveform-task-queue.js';
-afterEach(()=>vi.useRealTimers());
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 it('bounds concurrency and lets visible and edited work overtake queued background work',async()=>{
  const queue=createWaveformTaskQueue({concurrency:1}),controller=new AbortController(),order:string[]=[],complete:(()=>void)[]=[];

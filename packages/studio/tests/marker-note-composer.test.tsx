@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import {cleanup,fireEvent,render as renderUI,waitFor} from '@testing-library/react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import { fireEvent, render as renderUI, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import {useState,type ReactNode} from 'react';
 import userEvent from '@testing-library/user-event';
 import {defineComponent,defineComposition,discoverComposition} from '@motionharness/sdk';
@@ -24,12 +23,7 @@ const source=editCompositionMarkers(createCompositionDocument(schema),schema,{op
 const marker=listCompositionMarkers(source,schema)[0];
 if(marker.timeSpace!=='project')throw new Error('Expected a project-time marker in this fixture');
 const pending={time:1,number:marker.number!,color:'#169cff',x:20,y:30};
-beforeEach(()=>{
- vi.stubGlobal('ResizeObserver',class {observe(){}disconnect(){}});
- vi.stubGlobal('matchMedia',()=>({matches:true}));
- vi.stubGlobal('CSS',{escape:(value:string)=>value});
-});
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+beforeEach(() => { vi.stubGlobal('matchMedia',()=>({matches:true})); vi.stubGlobal('CSS',{escape:(value:string)=>value}); });
 
 function renderInputRow(submit:(note:AgentNote)=>Promise<void>){
  const activate=vi.fn();
