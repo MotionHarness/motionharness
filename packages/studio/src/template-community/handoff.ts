@@ -30,6 +30,14 @@ export function templateAgentPrompt(link: string, t: CommunityTranslation): stri
   ].join('\n');
 }
 
+export function componentAgentPrompt(link: string, t: CommunityTranslation): string {
+  return [
+    t('请用 MotionHarness 从此模板提取可复用的组件或动效模块并集成到我当前工程：{0}', [link]),
+    t('按 mh-style 的局部组件复用流程，先用 mh hub import --no-open 解包到 .tmp/ 参考目录，只提取我需要的模块融入当前工程，保留原模板许可与署名。具体要复用哪部分我接下来告诉你。'),
+    `mh hub import "${link}" --directory ".tmp/hub-ref-component" --no-open`,
+  ].join('\n');
+}
+
 export function installAgentPrompt(t: CommunityTranslation): string {
   return t('请安装 MotionHarness（帧驭）的 CLI：{0}。运行 mh doctor，并阅读 mh skill。如果 Studio 没有自动打开，请运行 mh studio home。后续我会提供相关的需求，用于创建可编辑的动画工程。', [CLI_INSTALL_COMMAND]);
 }

@@ -39,3 +39,13 @@ it('shows named presets and sends their identity separately from the target list
  fireEvent.click(screen.getByRole('button',{name:'向Featured card添加组件'}));
  await waitFor(()=>expect(create).toHaveBeenCalledExactlyOnceWith(document.rootInstanceId,'cards','featured'));
 });
+it('renders an external template library jump link only when configured',()=>{
+ const {schema,document}=fixture();
+ const view=render(<ComponentCatalog schema={schema} document={document} locked={false} create={async()=>{}}/>);
+ expect(screen.queryByRole('link',{name:/前往 Motion Hub 模板库/})).toBeNull();
+ view.rerender(<ComponentCatalog schema={schema} document={document} locked={false} create={async()=>{}} browseTemplatesUrl="https://motionharness.top/templates/"/>);
+ const link=screen.getByRole('link',{name:/前往 Motion Hub 模板库/});
+ expect(link.getAttribute('href')).toBe('https://motionharness.top/templates/');
+ expect(link.getAttribute('target')).toBe('_blank');
+ expect(link.getAttribute('rel')).toContain('noopener');
+});

@@ -7,6 +7,41 @@ export type SubmissionState = 'uploading' | 'processing' | 'pending_review' | 'p
 export type RequestOptions = {signal?: AbortSignal};
 export type MutationOptions = RequestOptions & {idempotencyKey: string};
 
+export interface TemplateReusableSummary {
+  width?: number;
+  height?: number;
+  duration?: number;
+  fps?: number;
+  editableParams?: string[];
+  components?: string[];
+}
+
+export function parseReusableSummary(value: unknown): TemplateReusableSummary | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const row = value as Record<string, unknown>;
+  const out: TemplateReusableSummary = {};
+  if (typeof row.width === 'number' && Number.isSafeInteger(row.width) && row.width > 0) out.width = row.width;
+  if (typeof row.height === 'number' && Number.isSafeInteger(row.height) && row.height > 0) out.height = row.height;
+  if (typeof row.duration === 'number' && Number.isFinite(row.duration) && row.duration > 0) out.duration = row.duration;
+  if (typeof row.fps === 'number' && Number.isFinite(row.fps) && row.fps > 0) out.fps = row.fps;
+  const readTags = (raw: unknown): string[] | undefined => {
+    if (!Array.isArray(raw)) return undefined;
+    const tags: string[] = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      const cleaned = item.trim().slice(0, 80);
+      if (cleaned) tags.push(cleaned);
+      if (tags.length >= 24) break;
+    }
+    return tags.length > 0 ? tags : undefined;
+  };
+  const editableParams = readTags(row.editableParams);
+  if (editableParams) out.editableParams = editableParams;
+  const components = readTags(row.components);
+  if (components) out.components = components;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export interface TemplateCard {
   id: string;
   versionId: string;
@@ -20,6 +55,7 @@ export interface TemplateCard {
   styles?: TemplateStyle[];
   featured?: boolean;
   favoriteCount?: number;
+  reusable?: TemplateReusableSummary;
 }
 
 export interface HomeCatalog {

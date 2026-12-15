@@ -173,7 +173,9 @@ pub fn main_with_build_info(info: build_info::BuildInfo) {
         telemetry::start_uploader();
         #[cfg(feature = "auth")]
         if let Some(failure) = error.downcast_ref::<auth::Failure>() {
-            eprintln!("{}", serde_json::json!({"error":failure.code,"message":failure.message}));
+            let mut report = serde_json::json!({"error":failure.code,"message":failure.message});
+            if let Some(next) = failure.next { report["next"] = serde_json::json!(next); }
+            eprintln!("{report}");
             std::process::exit(1);
         }
         #[cfg(feature = "auth")]

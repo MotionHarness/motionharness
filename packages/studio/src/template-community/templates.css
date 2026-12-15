@@ -96,6 +96,22 @@
 .hub-detail-meta > * + *::before { content: "·"; margin-inline-end: 10px; opacity: .45; }
 .hub-detail-meta code { font: 11px/1.5 var(--hub-mono); color: var(--hub-quiet); }
 .hub-detail-credits { display: grid; gap: 4px; }
+.hub-detail-reusable {
+  display: grid; gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--hub-line); border-radius: var(--mh-ui-frame-radius); background: var(--hub-well);
+}
+.hub-detail-reusable-group { display: grid; gap: 6px; min-width: 0; }
+.hub-detail-reusable-label { color: var(--hub-quiet); font-size: 11px; font-weight: 550; }
+.hub-detail-reusable-tags {
+  display: flex; flex-wrap: wrap; gap: 5px;
+  list-style: none; margin: 0; padding: 0;
+}
+.hub-detail-reusable-tag {
+  padding: 2px 8px;
+  border: 1px solid var(--hub-edge); border-radius: 999px; background: var(--hub-panel);
+  color: var(--hub-ink); font-size: 11px; line-height: 1.5; max-width: 100%; overflow-wrap: anywhere;
+}
 .hub-detail-actions { display: grid; gap: 8px; padding-top: 4px; }
 .hub-detail-actions .hub-button { width: 100%; min-height: 39px; }
 .hub-detail-secondary-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
