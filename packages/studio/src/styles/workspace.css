@@ -330,6 +330,7 @@ button.studio-project-title:hover { background: rgb(var(--studio-neutral) / .05)
 .studio-divider:hover, .studio-divider:focus-visible { background: rgba(255,106,26,.5); }
 .studio-divider-x { width: 5px; cursor: col-resize; }
 .studio-right-dock > .studio-divider-x { left: -3px; right: auto; top: 0; bottom: 0; }
+.studio-divider-y { left: 0; right: 0; top: -3px; height: 5px; cursor: row-resize; }
 .studio-workspace-shell[data-timeline-collapsed="true"] .studio-timeline-body { display: none; }
 
 .studio-workspace-shell[data-dock-collapsed="true"] .studio-workspace-grid { grid-template-columns: var(--studio-rail-width) minmax(0, 1fr) 0; }

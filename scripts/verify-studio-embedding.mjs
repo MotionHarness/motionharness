@@ -38,6 +38,19 @@ try {
   assert.equal(await chat.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(238, 238, 238)');
   report.checks.push('Studio embeds next to Agent UI without page metadata or viewport layout ownership');
 
+  const timeline = page.locator('.studio-timeline-panel');
+  const bounds = await timeline.boundingBox();
+  const x = bounds.x + bounds.width / 2;
+  for (const offset of [60, 0]) {
+    const current = await timeline.boundingBox();
+    await page.mouse.move(x, current.y);
+    await page.mouse.down();
+    await page.mouse.move(x, bounds.y - offset, { steps: 5 });
+    await page.mouse.up();
+    assert(Math.abs((await timeline.boundingBox()).height - (bounds.height + offset)) < 1, 'dragging the timeline top edge resizes the panel');
+  }
+  report.checks.push('dragging the timeline top edge expands and shrinks the panel');
+
   await page.evaluate(() => window.embeddingProof.seek(0.8));
   await page.waitForFunction(() => window.embeddingProof.read().context.preview.displayed.time === 0.8);
   const scene = page.locator('[data-mh-preview-buffer="visible"] [data-proof-scene]');
