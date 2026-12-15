@@ -1,5 +1,6 @@
 use super::*;
-use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, CaptureScreenshotParams};
+use base64::Engine as _;
+use mh_frame_runtime::CaptureFormat;
 use std::time::Instant;
 
 pub(super) struct CapturePage {
@@ -181,11 +182,11 @@ impl Session {
         if sheet && (!multiple || !(1..=8).contains(&columns)) { bail!("A contact sheet requires a preview sequence and 1–8 columns"); }
         let columns = columns.min(times.len() as u64).max(1);
         let format = match input["format"].as_str() {
-            Some("jpg" | "jpeg") => CaptureScreenshotFormat::Jpeg,
-            Some("png") | None => CaptureScreenshotFormat::Png,
+            Some("jpg" | "jpeg") => CaptureFormat::Jpeg { quality: 90 },
+            Some("png") | None => CaptureFormat::Png,
             _ => bail!("Preview output must be PNG or JPEG"),
         };
-        let mime = if format == CaptureScreenshotFormat::Jpeg { "image/jpeg" } else { "image/png" };
+        let mime = if matches!(format, CaptureFormat::Jpeg { .. }) { "image/jpeg" } else { "image/png" };
         if input
             .get("expectedBuildId")
             .is_some_and(|id| *id != initial.state["buildId"])
@@ -244,12 +245,11 @@ impl Session {
                     bail!(self.preview_version_changed(&initial, "Preview returned a frame from a different version"));
                 }
                 if (domain::number(&receipt["time"])? - time).abs() >= 1e-9 { bail!(super::super::preview::error("preview_version_changed", "Displayed time changed during preview; request a new preview")); }
-                let shot = page.execute(CaptureScreenshotParams::builder().format(format.clone())
-                    .capture_beyond_viewport(false).from_surface(true).build()).await?;
-                let mut encoded = String::from(shot.result.data);
+                let shot = page.capture_screenshot_bytes(width as u32, height as u32, format, false, None).await?;
+                let mut encoded = base64::engine::general_purpose::STANDARD.encode(shot);
                 if let Some(overlay) = input.get("markerOverlay").filter(|value| value.is_object()) {
                     let helper = include_str!("marker_overlay.js");
-                    let out_format = if format == CaptureScreenshotFormat::Jpeg { "jpg" } else { "png" };
+                    let out_format = if matches!(format, CaptureFormat::Jpeg { .. }) { "jpg" } else { "png" };
                     let expr = format!(
                         "({helper})({}, {}, {}, {}, {})",
                         serde_json::to_string(&encoded)?,

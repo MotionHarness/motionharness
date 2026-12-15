@@ -1,5 +1,5 @@
 pub mod archive;
-pub mod browser;
+pub mod cef;
 pub mod engine;
 pub mod fs_util;
 pub mod manager;

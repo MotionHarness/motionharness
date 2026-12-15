@@ -2,9 +2,7 @@ use crate::host::{browser, domain, files};
 use anyhow::{ensure, Context, Result};
 use axum::{response::Html, routing::get, Router};
 use base64::Engine;
-use chromiumoxide::cdp::browser_protocol::page::{
-    CaptureScreenshotFormat, CaptureScreenshotParams, Viewport,
-};
+use chromiumoxide::cdp::browser_protocol::page::Viewport;
 use mh_frame_runtime::server::bind_browser_listener;
 use serde_json::{json, Value};
 use std::{
@@ -114,7 +112,9 @@ pub(crate) fn build_frame_identity_and_url(
 
 pub(crate) struct PreviewHost {
     chrome: browser::Chrome,
-    pub(crate) page: chromiumoxide::Page,
+    pub(crate) page: browser::Page,
+    width: u32,
+    height: u32,
     shutdown_tx: tokio::sync::oneshot::Sender<()>,
     server_task: tokio::task::JoinHandle<()>,
 }
@@ -147,7 +147,7 @@ impl PreviewHost {
                 return Err(error);
             }
         };
-        let setup: Result<chromiumoxide::Page> = async {
+        let setup: Result<browser::Page> = async {
             let page = chrome.new_render_window().await?;
             browser::viewport(&page, width, height).await?;
             tokio::time::timeout(Duration::from_secs(30), page.goto(origin))
@@ -167,6 +167,8 @@ impl PreviewHost {
             Ok(page) => Ok(Self {
                 chrome,
                 page,
+                width: width.max(1) as u32,
+                height: height.max(1) as u32,
                 shutdown_tx,
                 server_task,
             }),
@@ -192,20 +194,26 @@ impl PreviewHost {
             Duration::from_secs(30),
         )
         .await?;
-        let mut params = CaptureScreenshotParams::builder()
-            .format(CaptureScreenshotFormat::Png)
-            .capture_beyond_viewport(false)
-            .from_surface(true);
-        if let Some(clip) = clip {
-            params = params.clip(clip);
-        }
-        let shot = tokio::time::timeout(Duration::from_secs(30), self.page.execute(params.build()))
-            .await
-            .context("Timed out capturing template frame screenshot")??;
-        let encoded = String::from(shot.result.data);
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(&encoded)
-            .context("Decode captured frame PNG")?;
+        let clip = clip.map(|c| mh_frame_runtime::cef::CaptureClip {
+            x: c.x,
+            y: c.y,
+            width: c.width,
+            height: c.height,
+            scale: c.scale,
+        });
+        let bytes = tokio::time::timeout(
+            Duration::from_secs(30),
+            self.page.capture_screenshot_bytes(
+                self.width,
+                self.height,
+                mh_frame_runtime::CaptureFormat::Png,
+                true,
+                clip,
+            ),
+        )
+        .await
+        .context("Timed out capturing template frame screenshot")??;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
         Ok((encoded, bytes))
     }
 

@@ -1087,9 +1087,16 @@ fn render(session: &Value, args: &[String]) -> Result<()> {
     if owner.trim().is_empty() || owner.len() > 200 || owner.chars().any(char::is_control) { bail!("Render owner must be a nonempty task identifier of at most 200 bytes"); }
     let agent = crate::telemetry::detect_agent();
     let initiator = if agent == "unknown" { json!({"kind":"cli"}) } else { json!({"kind":"agent","name":agent}) };
+    let engine = args.iter().position(|value| value == "--engine").map(|index| argument(args, index + 1).map(str::to_owned)).transpose()?;
+    if let Some(value) = &engine {
+        super::browser::Engine::parse(value)?;
+    }
     let temporary_output = destination.components().any(|part| part.as_os_str() == ".tmp");
     let performance = args.iter().any(|value| value == "--performance");
     let mut request = json!({"temporaryOutput":temporary_output,"initiator":initiator,"owner":owner,"parentOperationId":crate::telemetry::operation_id().to_string(),"request":options,"recordPerformance":performance});
+    if let Some(value) = engine {
+        request["renderEngine"] = json!(value);
+    }
     let reports = session["directory"].as_str().map(|directory| Path::new(directory).join(".mh/exports"));
     let progress = std::io::IsTerminal::is_terminal(&std::io::stderr());
     let render_started = std::time::Instant::now();

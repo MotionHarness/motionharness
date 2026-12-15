@@ -88,7 +88,7 @@ async fn run_batch(project: PathBuf, spec_path: PathBuf) -> Result<()> {
         .map(PathBuf::from)
         .unwrap_or_else(|| scratch.join("cache"));
     let browser = PathBuf::from(
-        env::var("MH_BROWSER_PATH").context("Set MH_BROWSER_PATH to Chrome Headless Shell")?,
+        env::var("MH_BROWSER_PATH").context("Set MH_BROWSER_PATH to a Chromium browser executable")?,
     );
     let subproject_id = SubprojectId::new(
         env::var("MH_SUBPROJECT_ID")
@@ -229,7 +229,7 @@ async fn main() -> Result<()> {
         .map(PathBuf::from)
         .unwrap_or_else(|| scratch.join("cache"));
     let browser = PathBuf::from(
-        env::var("MH_BROWSER_PATH").context("Set MH_BROWSER_PATH to Chrome Headless Shell")?,
+        env::var("MH_BROWSER_PATH").context("Set MH_BROWSER_PATH to a Chromium browser executable")?,
     );
 
     let subproject_id = SubprojectId::new(

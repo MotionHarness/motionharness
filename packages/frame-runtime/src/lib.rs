@@ -1,5 +1,6 @@
 pub mod browser;
-pub mod managed_browser;
+pub mod cef;
+pub mod managed_cef;
 pub mod pool;
 pub mod server;
 pub mod session;
@@ -111,10 +112,17 @@ pub enum CaptureFormat {
     Jpeg {
         quality: u8,
     },
+    Rgba,
 }
 
 pub struct CapturedFrame {
     pub png: Vec<u8>,
+    pub metrics: Value,
+    pub capture_ms: f64,
+}
+
+pub struct CapturedBgraFrame {
+    pub bgra: Vec<u8>,
     pub metrics: Value,
     pub capture_ms: f64,
 }
@@ -163,6 +171,11 @@ pub async fn screenshot_encoded(
     match format {
         CaptureFormat::Png => screenshot_png(page, width, height).await,
         CaptureFormat::Jpeg { quality } => screenshot_jpeg(page, quality).await,
+        CaptureFormat::Rgba => {
+            let (png, capture_ms) = screenshot_png(page, width, height).await?;
+            let (rgba, _, _) = cef::decode_png_to_rgba(&png)?;
+            Ok((rgba, capture_ms))
+        }
     }
 }
 
@@ -185,6 +198,32 @@ pub async fn capture_png(page: &Page, time: f64, width: u64, height: u64) -> Res
             png,
             metrics,
             capture_ms,
+        })
+    })
+    .await
+    .context("Frame preparation or capture timed out")?
+}
+
+pub async fn capture_cef_bgra(
+    page: &cef::CefPage,
+    time: f64,
+    width: u32,
+    height: u32,
+) -> Result<CapturedBgraFrame> {
+    if !time.is_finite() || time < 0.0 {
+        bail!("Invalid frame time");
+    }
+    tokio::time::timeout(Duration::from_secs(20), async {
+        let metrics: Value = page
+            .evaluate(&format!(
+                "(async () => {{ while (!window.__mhExportFrame) await new Promise(resolve => setTimeout(resolve, 10)); return window.__mhExportFrame({time}); }})()"
+            ))
+            .await?;
+        let raw = page.capture_bgra(width, height).await?;
+        Ok(CapturedBgraFrame {
+            bgra: raw.bgra,
+            metrics,
+            capture_ms: raw.capture_ms,
         })
     })
     .await

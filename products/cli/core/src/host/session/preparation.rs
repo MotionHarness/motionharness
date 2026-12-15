@@ -115,7 +115,7 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
         let session = Arc::new(Session::new(root.clone(), root, &origin, std::sync::Weak::new())?);
         *session.chrome.lock().await = Some(Chrome::launch(session.scratch.path(), &session.cancel).await?);
-        let initial_pages = session.chrome.lock().await.as_ref().unwrap().browser.pages().await?.len();
+        let initial_pages = session.chrome.lock().await.as_ref().unwrap().page_count().await?;
         let result: Result<()> = async {
             for cancelled in [false, true] {
                 let worker = session.clone();
@@ -137,7 +137,7 @@ mod tests {
                 assert!(session.candidates.read().await.is_empty());
                 tokio::time::timeout(Duration::from_secs(5), async {
                     loop {
-                        if session.chrome.lock().await.as_ref().unwrap().browser.pages().await?.len() == initial_pages { break; }
+                        if session.chrome.lock().await.as_ref().unwrap().page_count().await? == initial_pages { break; }
                         tokio::task::yield_now().await;
                     }
                     Ok::<(), anyhow::Error>(())

@@ -1,8 +1,4 @@
 use super::*;
-use chromiumoxide::cdp::browser_protocol::{
-    emulation::{SetPageScaleFactorParams, SetDefaultBackgroundColorOverrideParams},
-    dom::Rgba,
-};
 use futures::StreamExt;
 use std::time::Instant;
 use tokio::io::AsyncWriteExt;
@@ -206,6 +202,10 @@ impl Session {
             if active.state["recovered"] == true { bail!("Export requires the current runnable workspace"); }
             recovery::verified_document_stamp(&self.root, &active.document_hash, None)?
                 .context("Export requires the current runnable workspace")?;
+            let render_engine = match input.get("renderEngine").and_then(Value::as_str) {
+                Some(value) => browser::Engine::parse(value)?,
+                None => browser::Engine::from_env()?,
+            };
             let mut snapshot = active.state;
             let (export_request, preview) = preview_request(&snapshot["document"]["settings"], &input["request"], &input["preview"])?;
             let state_directory = self.root.join(".mh");
@@ -250,7 +250,7 @@ impl Session {
                 if let Some(perf)=self.exports.lock().await.performance_mut(id) {
                     perf.started=request_started;
                     perf.report["stages"]["hostValidationMs"]=json!(metadata_started.duration_since(request_started).as_secs_f64()*1000.0);
-                    perf.report["environment"]=json!({"os":std::env::consts::OS,"architecture":std::env::consts::ARCH,"machine":machine,"cpuCount":std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1),"cli":crate::build_info::cli_version(),"cliBuild":binary_hash,"exportBuild":export_build,"sdk":sdk["version"],"browserPath":browser::executable().ok(),"debug":cfg!(debug_assertions)});
+                    perf.report["environment"]=json!({"os":std::env::consts::OS,"architecture":std::env::consts::ARCH,"machine":machine,"cpuCount":std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1),"cli":crate::build_info::cli_version(),"cliBuild":binary_hash,"exportBuild":export_build,"sdk":sdk["version"],"browserPath":browser::discover_for(render_engine, false).ok().map(|found| found.path),"debug":cfg!(debug_assertions)});
                     perf.report["context"]["lockfileHash"]=json!(fs::read(self.root.join("pnpm-lock.yaml")).ok().map(|b|files::hash(&b)));
                     perf.stage("hostMetadataMs",metadata_started);
                 }
@@ -264,7 +264,7 @@ impl Session {
             let session = self.clone();
             self.jobs.spawn(async move {
                 let started = Instant::now();
-                if let Err(error) = session.run_export(&id, &mut telemetry).await {
+                if let Err(error) = session.run_export(&id, render_engine, &mut telemetry).await {
                     telemetry["error_code"] = json!(crate::telemetry::error_code(&error));
                     if telemetry.get("error_stage").is_none() { telemetry["error_stage"] = json!("cleanup"); }
                     eprintln!("Export {id}: {error:#}");
@@ -385,17 +385,19 @@ impl Session {
         self.exports.lock().await.end_upload(id, Some(path))
     }
 
-    async fn export_frame_pacing(&self) -> Result<FramePacing> {
+    async fn export_frame_pacing(&self, engine: browser::Engine) -> Result<FramePacing> {
         if let Some(unlimited) = configured_frame_pacing(std::env::var("MH_EXPORT_FRAME_RATE_LIMIT").ok().as_deref())? {
             return Ok(FramePacing::Configured(unlimited));
         }
-        let executable = browser::executable().context("Cannot launch export browser")?;
+        let executable = tokio::task::spawn_blocking(move || browser::discover_for(engine, true))
+            .await??
+            .path;
         if let Some(unlimited) = FRAME_PACING.lock().unwrap_or_else(|error| error.into_inner()).get(&executable).copied() {
             return Ok(FramePacing::Learned(executable, unlimited));
         }
         let report = match self.chrome.try_lock() {
             Ok(session) => match session.as_ref() {
-                Some(chrome) => browser::gpu_report(&chrome.browser, Duration::from_secs(3)).await.ok(),
+                Some(chrome) => browser::gpu_report(chrome, Duration::from_secs(3)).await.ok(),
                 None => None,
             },
             Err(_) => None,
@@ -409,12 +411,13 @@ impl Session {
         })
     }
 
-    async fn run_export(self: &Arc<Self>, id: &str, telemetry: &mut Value) -> Result<()> {
+    async fn run_export(self: &Arc<Self>, id: &str, engine: browser::Engine, telemetry: &mut Value) -> Result<()> {
         let started = Instant::now();
         let mut chromes: Vec<Chrome> = Vec::new();
         let mut error_stage = "initialization";
         let mut pacing = FramePacing::Configured(false);
         let mut workers_used = 0;
+        let mut engine_used = "chromium";
         let mut capture_slots: Option<tokio::sync::OwnedSemaphorePermit> = None;
         let outcome: Result<Value> = async {
             let request = self.exports.lock().await.read(id)?["request"].clone();
@@ -430,7 +433,7 @@ impl Session {
             );
             let count = self.exports.lock().await.read(id)?["plan"]["frameCount"].as_u64().unwrap_or(1);
             let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-            pacing = self.export_frame_pacing().await?;
+            pacing = self.export_frame_pacing(engine).await?;
             let unlimited = pacing.unlimited();
             let concurrency = capture_workers(request["format"].as_str(), count, width, height, cores,
                 std::env::var("MH_EXPORT_WORKERS").ok().and_then(|v| v.parse().ok()), unlimited);
@@ -444,15 +447,17 @@ impl Session {
                 .context("Export capture admission was cancelled")?);
             let launch_started = Instant::now();
             let launched = futures::future::join_all((0..concurrency)
-                .map(|_| Chrome::launch_export(self.scratch.path(), &self.cancel, unlimited))).await;
+                .map(|_| Chrome::launch_export_with_engine(self.scratch.path(), &self.cancel, unlimited, engine))).await;
             let mut launch_error = None;
             for chrome in launched {
                 match chrome { Ok(chrome) => chromes.push(chrome), Err(error) => { launch_error.get_or_insert(error); } }
             }
             if let Some(error) = launch_error { return Err(error.context("Cannot launch export browser")); }
+            let raw_bgra = chromes.first().is_some_and(|chrome| chrome.kind() == browser::BrowserKind::Cef);
+            engine_used = chromes.first().map(|chrome| browser::kind_name(chrome.kind())).unwrap_or("chromium");
             self.exports.lock().await.performance_stage(id,"hostBrowserMs",launch_started);
             if let FramePacing::Unknown(executable) = &pacing {
-                if let Some(hardware) = browser::gpu_report(&chromes[0].browser, Duration::from_secs(3)).await.ok()
+                if let Some(hardware) = browser::gpu_report(&chromes[0], Duration::from_secs(3)).await.ok()
                     .as_ref().and_then(browser::hardware_compositing) {
                     remember_frame_pacing(executable.clone(), hardware);
                 }
@@ -467,6 +472,7 @@ impl Session {
                 exports.configure_capture(id, concurrency)?;
                 exports.claim(id, &uuid::Uuid::new_v4().to_string())?;
                 if let Some(perf) = exports.performance_mut(id) {
+                    perf.report["environment"]["renderEngine"] = json!(engine_used);
                     perf.report["environment"]["renderWorkers"] = json!(concurrency);
                     perf.report["environment"]["browserProcesses"] = json!(concurrency);
                     perf.report["environment"]["frameRateLimit"] = json!(!unlimited);
@@ -478,9 +484,9 @@ impl Session {
                 let page = chrome.new_render_window().await.with_context(|| format!("Cannot create export window {}", worker + 1))?;
                 if !audio_only { browser::viewport(&page, width as i64, height as i64).await.with_context(|| format!("Cannot size export window {}", worker + 1))?; }
                 page.goto(format!("{}/export/{id}/frame", self.url)).await.with_context(|| format!("Cannot load export scene in window {}", worker + 1))?;
-                if !audio_only { page.execute(SetPageScaleFactorParams::new(raster_scale)).await.context("Cannot configure export raster scale")?; }
+                if !audio_only { page.set_page_scale(raster_scale).await.context("Cannot configure export raster scale")?; }
                 if request["alpha"] == "straight" {
-                    page.execute(SetDefaultBackgroundColorOverrideParams { color: Some(Rgba { r: 0, g: 0, b: 0, a: Some(0.0) }) }).await.context("Cannot configure transparent export background")?;
+                    page.set_default_background(Some((0, 0, 0, 0.0))).await.context("Cannot configure transparent export background")?;
                 }
                 anyhow::Ok(page)
             })).await;
@@ -488,10 +494,10 @@ impl Session {
             for page in pages { workers.push(Arc::new(Mutex::new(page?))); }
             self.exports.lock().await.performance_stage(id, "hostPageMs", page_started);
             error_stage = "rendering";
-            let result = self.run_native_export(id, &workers).await.context("Native media rendering failed");
+            let result = self.run_native_export(id, &workers, raw_bgra).await.context("Native media rendering failed");
             let cleanup = futures::future::join_all(workers.iter().map(|page| async move {
                 tokio::time::timeout(Duration::from_secs(2), async {
-                    page.lock().await.evaluate("(async () => { await window.__mhExportDispose?.(); return true; })()").await
+                    page.lock().await.evaluate_value("(async () => { await window.__mhExportDispose?.(); return true; })()").await
                 }).await
             }));
             let cleaned = cleanup.await.into_iter().all(|result| matches!(result, Ok(Ok(_))));
@@ -532,7 +538,7 @@ impl Session {
             result["stats"] = json!({
                 "elapsedMs": (seconds * 1000.0).round(),
                 "framesPerSecond": if frames > 1 { json!((frames as f64 / seconds * 10.0).round() / 10.0) } else { Value::Null },
-                "workers": workers_used, "frameRateLimit": !pacing.unlimited(), "encoder": result["encoder"],
+                "workers": workers_used, "frameRateLimit": !pacing.unlimited(), "renderEngine": engine_used, "encoder": result["encoder"],
             });
         }
         let verification = if result["status"] == "completed" { self.verify_export(id).await } else { Ok(()) };
