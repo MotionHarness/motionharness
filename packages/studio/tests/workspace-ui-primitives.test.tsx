@@ -52,10 +52,73 @@ it('retains translated suggestions, copy success/failure and owner dismissal in 
 describe("panel-divider", () => {
 beforeEach(() => { for(const key of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])Object.defineProperty(HTMLElement.prototype,key,{configurable:true,value:vi.fn(()=>false)}); });
 afterEach(() => { for(const key of ['setPointerCapture','releasePointerCapture','hasPointerCapture'])delete (HTMLElement.prototype as any)[key]; });
-function fixture(){const commit=vi.fn();function Panel(){const [value,setValue]=useState(300);return <PanelDivider axis="x" value={value} min={260} max={400} resetValue={300} onChange={setValue} onCommit={commit} label="分隔条"/>;}render(<Panel/>);return {commit,element:screen.getByRole('separator')};}
-it('previews while dragging and only commits the clamped size at release',()=>{const {commit,element}=fixture();fireEvent.pointerDown(element,{button:0,pointerId:1,clientX:300});fireEvent.pointerMove(element,{pointerId:1,clientX:150});expect(element.getAttribute('aria-valuenow')).toBe('400');expect(commit).not.toHaveBeenCalled();fireEvent.pointerUp(element,{pointerId:1});expect(commit).toHaveBeenCalledExactlyOnceWith(400);});
-it('Escape, lost capture and blur restore initial size without committing',()=>{const {commit,element}=fixture();for(const cancel of [()=>fireEvent.keyDown(element,{key:'Escape'}),()=>fireEvent.lostPointerCapture(element),()=>fireEvent.blur(window)]){fireEvent.pointerDown(element,{button:0,pointerId:1,clientX:300});fireEvent.pointerMove(element,{pointerId:1,clientX:280});expect(element.getAttribute('aria-valuenow')).toBe('320');cancel();expect(element.getAttribute('aria-valuenow')).toBe('300');fireEvent.pointerUp(element,{pointerId:1});}expect(commit).not.toHaveBeenCalled();});
-it('supports keyboard sizing and double click reset',()=>{const {commit,element}=fixture();fireEvent.keyDown(element,{key:'ArrowLeft'});expect(element.getAttribute('aria-valuenow')).toBe('312');fireEvent.doubleClick(element);expect(element.getAttribute('aria-valuenow')).toBe('300');expect(commit.mock.calls).toEqual([[312],[300]]);});
+function fixture() {
+  const commit = vi.fn();
+  function Panel() {
+    const [value, setValue] = useState(300);
+    return <PanelDivider axis="x" value={value} min={260} max={400} resetValue={300}
+      collapseBelow={200} onChange={setValue} onCommit={commit} label="分隔条"/>;
+  }
+  render(<Panel/>);
+  const element = screen.getByRole('separator');
+  const press = (x: number) => fireEvent.pointerDown(element, {button: 0, pointerId: 1, clientX: x});
+  const move = (x: number) => fireEvent.pointerMove(element, {pointerId: 1, clientX: x});
+  const release = (x: number) => fireEvent.pointerUp(element, {pointerId: 1, clientX: x});
+  return {commit, element, press, move, release};
+}
+it('previews while dragging and commits the final pointer position at release', () => {
+  const {commit, element, press, move, release} = fixture();
+  press(300);
+  move(280);
+  expect(element.getAttribute('aria-valuenow')).toBe('320');
+  expect(commit).not.toHaveBeenCalled();
+  release(150);
+  expect(element.getAttribute('aria-valuenow')).toBe('400');
+  expect(commit).toHaveBeenCalledExactlyOnceWith(400);
+});
+it('clears the collapse preview and restores the initial size on cancellation', () => {
+  const {commit, element, press, move, release} = fixture();
+  for (const cancel of [() => fireEvent.keyDown(element, {key: 'Escape'}),
+    () => fireEvent.pointerCancel(element), () => fireEvent.blur(window)]) {
+    press(300);
+    move(450);
+    expect(element.hasAttribute('data-collapsing')).toBe(true);
+    cancel();
+    release(450);
+    expect(element.hasAttribute('data-collapsing')).toBe(false);
+    expect(element.hasAttribute('data-resizing')).toBe(false);
+    expect(element.getAttribute('aria-valuenow')).toBe('300');
+  }
+  expect(commit).not.toHaveBeenCalled();
+});
+it('continues resizing outside the divider after capture is lost while the pointer is still pressed', () => {
+  const {commit, element, press, move} = fixture();
+  press(300);
+  move(280);
+  fireEvent.lostPointerCapture(element, {pointerId: 1, buttons: 1});
+  expect(element.getAttribute('aria-valuenow')).toBe('320');
+  fireEvent.pointerMove(document.body, {pointerId: 1, buttons: 1, clientX: 245});
+  expect(element.getAttribute('aria-valuenow')).toBe('355');
+  fireEvent.pointerUp(document.body, {pointerId: 1, clientX: 230});
+  expect(commit).toHaveBeenCalledExactlyOnceWith(370);
+  expect(element.hasAttribute('data-resizing')).toBe(false);
+});
+it('keeps a quick drag even when the browser reports a double click, and resets on two clicks', () => {
+  const {commit, element, press, release} = fixture();
+  fireEvent.keyDown(element, {key: 'ArrowLeft'});
+  expect(element.getAttribute('aria-valuenow')).toBe('312');
+  press(300); release(300);
+  press(300); release(280);
+  fireEvent.doubleClick(element);
+  expect(element.getAttribute('aria-valuenow')).toBe('332');
+  press(280); release(280);
+  fireEvent.doubleClick(element);
+  expect(element.getAttribute('aria-valuenow')).toBe('332');
+  press(280); release(280);
+  fireEvent.doubleClick(element);
+  expect(element.getAttribute('aria-valuenow')).toBe('300');
+  expect(commit.mock.calls).toEqual([[312], [332], [300]]);
+});
 });
 
 describe("studio-i18n", () => {

@@ -5,6 +5,7 @@
 }
 
 @scope (:root[data-studio-keyboard-nav] [data-studio-chrome]) to ([data-mh-scene]) {
+  .studio-divider:focus-visible::before { animation: none; opacity: 1; }
   :focus-visible,
   :is([data-timeline-position], .studio-graph-plot):focus-visible {
     outline: 1px solid var(--studio-ink-2);

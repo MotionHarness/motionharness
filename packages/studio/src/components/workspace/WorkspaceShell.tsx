@@ -39,8 +39,8 @@ import { Annot } from "../common/Annot.js";
 import { useStudioFeatures } from "../../studio/studio-features.js";
 export type DockTab = "properties" | "controls" | "notes" | "global" | "camera" | "history";
 export interface WorkspaceLayout {
-  dockWidth: number;
-  timelineHeight: number;
+  dockWidth?: number;
+  timelineHeight?: number;
   standardTimelineHeight?: number;
   timelineCollapsed: boolean;
   dockCollapsed: boolean;
@@ -49,8 +49,6 @@ export interface WorkspaceLayout {
 }
 const dockWidth = (width: number) => width <= 1180 ? 300 : 320;
 export const defaultWorkspaceLayout: WorkspaceLayout = {
-  dockWidth: 320,
-  timelineHeight: 280,
   timelineCollapsed: false,
   dockCollapsed: false,
   railExpanded: false,
@@ -184,13 +182,8 @@ export function WorkspaceShell({
   const standard = projectType === "standard";
   const features = useStudioFeatures();
   const review = features.layout === "review";
-  const [layout, setLayout] = useState({
+  const [layout, setLayout] = useState<WorkspaceLayout>({
       ...defaultWorkspaceLayout,
-      dockWidth: typeof window !== "undefined" ? dockWidth(window.innerWidth) : 320,
-      timelineHeight:
-        typeof window !== "undefined"
-          ? Math.min(330, Math.max(196, window.innerHeight * 0.34))
-          : 280,
       ...initialLayout,
     }),
     [tab, setTab] = useState<DockTab>(initialLayout?.dockTab ?? "notes"),
@@ -239,15 +232,13 @@ export function WorkspaceShell({
   const activeTab = available.includes(tab) ? tab : available[0];
   useEffect(()=>{if(!available.includes(tab))setTab(available[0]);},[projectType,tab,Boolean(quickControls),hasParameters,notes!==undefined]);
   const [compactSettings, setCompactSettings] = useState(false);
+  const [dockPreview, setDockPreview] = useState<number>();
+  const [timelinePreview, setTimelinePreview] = useState<number>();
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
   const fullscreen = useMemo(() => ({
     active: previewFullscreen,
     toggle: () => setPreviewFullscreen(active => !active),
   }), [previewFullscreen]);
-  const manualSize = useRef({
-    dock: initialLayout?.dockWidth !== undefined,
-    timeline: initialLayout?.timelineHeight !== undefined,
-  });
   const measuredRoot = useRef({ width: 0, height: 0 });
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -272,11 +263,6 @@ export function WorkspaceShell({
         if (next.width !== measuredRoot.current.width || next.height !== measuredRoot.current.height) {
           measuredRoot.current = next;
           setBounds(next);
-          setLayout((current) => ({
-            ...current,
-            ...(!manualSize.current.dock ? { dockWidth: dockWidth(next.width) } : {}),
-            ...(!manualSize.current.timeline ? { timelineHeight: Math.min(330, Math.max(196, next.height * 0.34)) } : {}),
-          }));
         }
       }
     });
@@ -295,11 +281,7 @@ export function WorkspaceShell({
     const next = { ...layoutRef.current, ...patch };
     layoutRef.current = next;
     setLayout(next);
-    if (commit) {
-      if (patch.dockWidth !== undefined) manualSize.current.dock = true;
-      if (patch.timelineHeight !== undefined) manualSize.current.timeline = true;
-      onLayoutChange?.(next);
-    }
+    if (commit) onLayoutChange?.(next);
   };
   const compactDock = bounds.width <= 900;
   useLayoutEffect(() => { if (compactDock) setCompactSettings(false); }, [compactDock]);
@@ -334,12 +316,14 @@ export function WorkspaceShell({
   useLayoutEffect(() => { if (!splitting && dockRequest) openDock(dockRequest.tab); }, [dockRequest?.nonce]);
   const timelineOpen = !splitting && !previewFullscreen && !layout.timelineCollapsed && !review;
   const timelineHeightKey = standard ? "standardTimelineHeight" : "timelineHeight";
+  const dockMaxWidth = Math.min(560, Math.max(260, bounds.width * 0.5));
+  const visibleDockWidth = Math.min(dockPreview ?? layout.dockWidth ?? dockWidth(bounds.width), dockMaxWidth);
   const timelineMinHeight = standard ? 150 : 176;
   const timelineMaxHeight = Math.max(timelineMinHeight, compactDock
     ? Math.min(bounds.height * 0.5, bounds.height - 280)
     : bounds.height - 280);
-  const timelineHeight = Math.min(timelineMaxHeight, Math.max(timelineMinHeight, layout[timelineHeightKey] ?? 168));
   const timelineResetHeight = standard ? 168 : Math.min(330, Math.max(196, bounds.height * 0.34));
+  const timelineHeight = Math.min(timelineMaxHeight, Math.max(timelineMinHeight, timelinePreview ?? layout[timelineHeightKey] ?? timelineResetHeight));
   const toggleTimeline = () => {
     setPreviewFullscreen(false);
     change({ timelineCollapsed: timelineOpen });
@@ -395,7 +379,7 @@ export function WorkspaceShell({
       data-layout={review ? "review" : undefined}
       style={
         {
-          "--studio-dock-width": `${Math.min(layout.dockWidth, Math.max(260, bounds.width * 0.5), 560)}px`,
+          "--studio-dock-width": `${visibleDockWidth}px`,
           "--studio-timeline-height": `${timelineHeight}px`,
           "--studio-timeline-row": !timelineOpen ? "auto" : "var(--studio-timeline-height)",
         } as CSSProperties
@@ -492,14 +476,14 @@ export function WorkspaceShell({
             axis="x"
             collapseBelow={190}
             onCollapse={() => change({ dockCollapsed: true })}
-            onReset={() => { manualSize.current.dock = false; change({ dockWidth: dockWidth(bounds.width) }, false); }}
-            resetValue={dockWidth(bounds.width)}
+            onReset={() => change({ dockWidth: undefined })}
             label={text("调整设置面板宽度")}
-            value={Math.min(layout.dockWidth, Math.max(260, bounds.width * 0.5), 560)}
+            value={visibleDockWidth}
             min={260}
-            max={Math.min(560, bounds.width * 0.5)}
-            onChange={(width) => change({ dockWidth: width }, false)}
-            onCommit={(width) => change({ dockWidth: width })}
+            max={dockMaxWidth}
+            onChange={setDockPreview}
+            onCancel={() => setDockPreview(undefined)}
+            onCommit={(width) => { setDockPreview(undefined); change({ dockWidth: width }); }}
           />
         )}
         </StudioChrome>
@@ -514,14 +498,14 @@ export function WorkspaceShell({
           {timelineOpen && (
             <PanelDivider
               axis="y"
-              onReset={() => { manualSize.current.timeline = false; change({ [timelineHeightKey]: timelineResetHeight }, false); }}
-              resetValue={timelineResetHeight}
+              onReset={() => change({ [timelineHeightKey]: undefined })}
               label={text("调整时间线高度")}
               value={timelineHeight}
               min={timelineMinHeight}
               max={timelineMaxHeight}
-              onChange={(height) => change({ [timelineHeightKey]: height }, false)}
-              onCommit={(height) => change({ [timelineHeightKey]: height })}
+              onChange={setTimelinePreview}
+              onCancel={() => setTimelinePreview(undefined)}
+              onCommit={(height) => { setTimelinePreview(undefined); change({ [timelineHeightKey]: height }); }}
             />
           )}
           <div className="studio-transport">

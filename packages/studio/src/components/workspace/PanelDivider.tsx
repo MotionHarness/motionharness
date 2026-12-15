@@ -1,4 +1,5 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent } from "react";
+import { useTimelinePointerDrag } from "../../studio/timeline-drag.js";
 export function PanelDivider({
   axis,
   value,
@@ -7,6 +8,7 @@ export function PanelDivider({
   resetValue,
   onChange,
   onCommit,
+  onCancel,
   onReset,
   label,
   direction = -1,
@@ -23,34 +25,74 @@ export function PanelDivider({
   resetValue?: number;
   onChange(value: number): void;
   onCommit?(value: number): void;
+  onCancel?(): void;
   onReset?(): void;
   label: string;
 }) {
   const gesture = useRef<{
-    pointer: number;
+    element: HTMLDivElement;
     origin: number;
     initial: number;
-    latest: number;
-    collapsing: boolean;
+    dragged: boolean;
   } | null>(null);
-  const callbacks = useRef({ onChange });
-  callbacks.current = { onChange };
-  const cancel = () => {
+  const lastClickWasStationary = useRef(false);
+  const allowDoubleClick = useRef(false);
+  const finish = () => {
     const active = gesture.current;
     gesture.current = null;
-    if (active) callbacks.current.onChange(active.initial);
+    if (active) {
+      delete active.element.dataset.collapsing;
+      delete active.element.dataset.resizing;
+      active.element.dataset.resizeEnded = "";
+    }
+    return active;
   };
-  useEffect(() => {
-    window.addEventListener("blur", cancel);
-    return () => window.removeEventListener("blur", cancel);
-  }, []);
   const clamp = (n: number) =>
     Math.round(Math.min(Math.max(min, max), Math.max(min, n)));
+  const position = (event: {clientX: number; clientY: number}) => axis === "x" ? event.clientX : event.clientY;
+  const measure = (event: PointerEvent, active: NonNullable<typeof gesture.current>) => {
+    const delta = position(event) - active.origin;
+    if (Math.abs(delta) > 3) active.dragged = true;
+    const raw = active.initial + delta * direction;
+    return { size: delta === 0 ? active.initial : clamp(raw), collapsing: collapseBelow !== undefined && raw < collapseBelow };
+  };
+  const restore = (initial: number) => {
+    if (onCancel) onCancel();
+    else onChange(initial);
+  };
+  const drag = useTimelinePointerDrag({
+    move(event) {
+      const active = gesture.current;
+      if (!active) return;
+      const { size, collapsing } = measure(event, active);
+      active.element.toggleAttribute('data-collapsing', collapsing);
+      onChange(size);
+    },
+    end(event) {
+      const active = finish();
+      if (!active) return;
+      const { size, collapsing } = measure(event, active);
+      allowDoubleClick.current = !active.dragged && lastClickWasStationary.current;
+      lastClickWasStationary.current = !active.dragged;
+      if (collapsing || size === active.initial) {
+        restore(active.initial);
+        if (collapsing) onCollapse?.();
+      } else {
+        onChange(size);
+        onCommit?.(size);
+      }
+    },
+    cancel() {
+      const active = finish();
+      lastClickWasStationary.current = false;
+      if (active) restore(active.initial);
+    },
+  });
   const key = (event: KeyboardEvent<HTMLDivElement>) => {
     const directions =
       axis === "x" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
     if (event.key === "Escape" && gesture.current) {
-      cancel();
+      drag.cancel();
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -75,52 +117,29 @@ export function PanelDivider({
       aria-valuemax={Math.max(min, max)}
       aria-valuenow={value}
       onKeyDown={key}
+      onPointerEnter={event => { delete event.currentTarget.dataset.resizeEnded; }}
       onDoubleClick={() => {
+        if (!allowDoubleClick.current) return;
         if (onReset) {
-          cancel();
+          drag.cancel();
           onReset();
           return;
         }
         if (resetValue === undefined) return;
-        cancel();
+        drag.cancel();
         const next = clamp(resetValue);
         onChange(next);
         onCommit?.(next);
       }}
       onPointerDown={(event) => {
-        if (event.button !== 0 || gesture.current) return;
+        const element = event.currentTarget;
+        if (!drag.start(event, element)) return;
         event.preventDefault();
-        event.currentTarget.focus();
-        gesture.current = {
-          pointer: event.pointerId,
-          origin: axis === "x" ? event.clientX : event.clientY,
-          initial: value,
-          latest: value,
-          collapsing: false,
-        };
-        event.currentTarget.setPointerCapture(event.pointerId);
+        element.focus({ preventScroll: true });
+        delete element.dataset.resizeEnded;
+        element.dataset.resizing = "";
+        gesture.current = { element, origin: position(event), initial: value, dragged: false };
       }}
-      onPointerMove={(event) => {
-        const active = gesture.current;
-        if (!active || active.pointer !== event.pointerId) return;
-        const raw = active.initial + ((axis === "x" ? event.clientX : event.clientY) - active.origin) * direction;
-        active.latest = clamp(raw);
-        active.collapsing = collapseBelow !== undefined && raw < collapseBelow;
-        if (active.collapsing) event.currentTarget.dataset.collapsing = ""; else delete event.currentTarget.dataset.collapsing;
-        onChange(active.latest);
-      }}
-      onPointerUp={(event) => {
-        const active = gesture.current;
-        if (!active || active.pointer !== event.pointerId) return;
-        gesture.current = null;
-        if (event.currentTarget.hasPointerCapture(event.pointerId))
-          event.currentTarget.releasePointerCapture(event.pointerId);
-        delete event.currentTarget.dataset.collapsing;
-        if (active.collapsing && onCollapse) { onChange(active.initial); onCollapse(); return; }
-        if (active.latest !== active.initial) onCommit?.(active.latest);
-      }}
-      onPointerCancel={cancel}
-      onLostPointerCapture={cancel}
     />
   );
 }

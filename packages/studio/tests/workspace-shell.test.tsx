@@ -6,6 +6,7 @@ import {StudioThemeProvider} from '../src/lib/theme.js';
 import {PreviewSettingsMenu} from '../src/components/canvas/PreviewSettingsMenu.js';
 import {TimelineTransport} from '../src/components/timeline/TimelineTransport.js';
 import {WorkspaceShell} from '../src/components/workspace/WorkspaceShell.js';
+import {readWorkspaceLayout,writeWorkspaceLayout} from '../src/studio/workspace-layout-storage.js';
 import {createPlaybackState} from '../src/studio/playback.js';
 import {defaultPreviewSettings} from '../src/studio/preview-settings.js';
 import {createTimelineState} from '../src/studio/timeline.js';
@@ -25,6 +26,31 @@ it('returns to selection when one annotation consumes the tool and can be armed 
  expect(screen.getByRole('button',{name:'选择'}).getAttribute('aria-pressed')).toBe('true');
  fireEvent.click(tool);expect(tool.getAttribute('aria-pressed')).toBe('true');
 });
+it.each(['standard', 'pro'] as const)('remembers a divider reset and follows the new container size on reopening %s', mode => {
+ const heightKey = mode === 'standard' ? 'standardTimelineHeight' : 'timelineHeight';
+ localStorage.setItem(`mh.studio.layout.${mode}`, JSON.stringify({dockWidth: 400, [heightKey]: 340}));
+ const mount = () => render(<StudioThemeProvider><WorkspaceShell {...props} projectType={mode}
+   initialLayout={readWorkspaceLayout(mode)} onLayoutChange={layout => writeWorkspaceLayout(mode, layout)}/></StudioThemeProvider>);
+ const view = mount();
+ for (const label of ['调整时间线高度', '调整设置面板宽度']) {
+   const divider = screen.getByRole('separator', {name: label});
+   for (let click = 0; click < 2; click++) {
+     fireEvent.pointerDown(divider, {button: 0, pointerId: 1});
+     fireEvent.pointerUp(divider, {pointerId: 1});
+   }
+   fireEvent.doubleClick(divider);
+   if (label === '调整时间线高度') expect(readWorkspaceLayout(mode).dockWidth).toBe(400);
+ }
+ expect(readWorkspaceLayout(mode).dockWidth).toBeUndefined();
+ expect(readWorkspaceLayout(mode)[heightKey]).toBeUndefined();
+ view.unmount();
+ vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1100);
+ vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);
+ mount();
+ expect(screen.getByRole('separator', {name: '调整设置面板宽度'}).getAttribute('aria-valuenow')).toBe('300');
+ expect(screen.getByRole('separator', {name: '调整时间线高度'}).getAttribute('aria-valuenow')).toBe(mode === 'standard' ? '168' : '306');
+});
+
 it('keeps the annotation tool through target navigation and closing an annotation dialog',()=>{
  function App(){
   const [active,setActive]=useState(true),[sequence,setSequence]=useState(0);

@@ -43,13 +43,48 @@ try {
   const x = bounds.x + bounds.width / 2;
   for (const offset of [60, 0]) {
     const current = await timeline.boundingBox();
-    await page.mouse.move(x, current.y);
+    const divider = timeline.locator('.studio-divider-y');
+    await divider.hover();
+    await divider.evaluate(node => node.addEventListener('gotpointercapture', event => {
+      node.releasePointerCapture(event.pointerId);
+    }, { once: true }));
     await page.mouse.down();
+    await page.mouse.move(x, (current.y + bounds.y - offset) / 2);
     await page.mouse.move(x, bounds.y - offset, { steps: 5 });
+    await page.waitForFunction(top => Math.abs(document.querySelector('.studio-timeline-panel').getBoundingClientRect().top - top) < 1, bounds.y - offset);
     await page.mouse.up();
     assert(Math.abs((await timeline.boundingBox()).height - (bounds.height + offset)) < 1, 'dragging the timeline top edge resizes the panel');
   }
   report.checks.push('dragging the timeline top edge expands and shrinks the panel');
+
+  const heightDivider = timeline.locator('.studio-divider-y');
+  await heightDivider.click();
+  assert.equal(await heightDivider.evaluate(node => getComputedStyle(node, '::before').opacity), '1');
+  await page.waitForFunction(() => {
+    const divider = document.querySelector('.studio-divider-y');
+    return divider.matches(':hover:focus') && getComputedStyle(divider, '::before').opacity === '0';
+  }, undefined, { timeout: 5000 });
+  await page.mouse.move(x, bounds.y - 30);
+  await heightDivider.hover();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.studio-divider-y'), '::before').opacity === '1');
+  report.checks.push('the divider highlight fades under a stationary pointer and returns on re-entry');
+
+  const host = page.locator('[data-proof-editor]');
+  const heading = page.locator('.studio-timeline-label-resizer');
+  await host.evaluate(node => { node.style.width = '800px'; });
+  await page.locator('[data-studio-shell][data-compact="true"]').waitFor();
+  const column = await heading.boundingBox();
+  const edge = column.x + column.width, middle = column.y + column.height / 2;
+  await page.mouse.move(edge, middle);
+  await page.mouse.down();
+  await page.mouse.move(edge - 40, middle);
+  await page.mouse.up();
+  assert.equal((await heading.boundingBox()).width, column.width - 40, 'the compact layer column can be dragged at its visible edge');
+  await heading.getByRole('separator').dblclick();
+  assert.equal((await heading.boundingBox()).width, column.width);
+  await host.evaluate((node, width) => { node.style.width = `${width}px`; }, editor.width);
+  await page.locator('[data-studio-shell][data-compact="false"]').waitFor();
+  report.checks.push('the compact layer column resizes and resets');
 
   await page.evaluate(() => window.embeddingProof.seek(0.8));
   await page.waitForFunction(() => window.embeddingProof.read().context.preview.displayed.time === 0.8);
