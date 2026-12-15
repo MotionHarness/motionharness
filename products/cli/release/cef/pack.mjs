@@ -53,7 +53,8 @@ export async function packCefRuntime({ runtimeDir, platform, output }) {
   const archivePath = join(output, filename);
   await rm(archivePath, { force: true });
   if (spec.os === 'win32') {
-    await execFileAsync('tar', ['-a', '-cf', archivePath, '-C', stageParent, stem], {
+    await execFileAsync('cmake', ['-E', 'tar', 'cf', archivePath, '--format=zip', '--', stem], {
+      cwd: stageParent,
       maxBuffer: 32 * 1024 * 1024,
     });
   } else {
