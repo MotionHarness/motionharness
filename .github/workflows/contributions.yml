@@ -110,7 +110,7 @@ jobs:
             const { chromium } = await import('playwright-core');
             executable = findBrowserExecutable({ env: { ...process.env, MH_BROWSER_PATH: chromium.executablePath() } });
           }
-          appendFileSync(process.env.GITHUB_ENV, `MH_BROWSER_PATH=${executable}\n`);
+          appendFileSync(process.env.GITHUB_ENV, `MH_BROWSER_PATH=${executable}\nMH_RENDER_ENGINE=chromium\n`);
           console.log(`Browser verified: ${executable}`);
           NODE
       - name: Run contribution checks

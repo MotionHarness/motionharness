@@ -195,6 +195,7 @@ try {
       MH_TELEMETRY_ENDPOINT: '',
       MH_MEDIA_AUTO_DOWNLOAD: '0',
       MH_CEF_AUTO_DOWNLOAD: '0',
+      MH_RENDER_ENGINE: 'chromium',
       MH_PNPM_AUTO_DOWNLOAD: '0',
       ...(verifiedMediaRoot && !bundleMedia ? { MH_MEDIA_ROOT: verifiedMediaRoot } : {}),
     };

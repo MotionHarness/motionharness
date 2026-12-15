@@ -8,6 +8,7 @@ import { nativeFixture, openBrowserPage } from './native-harness.mjs';
 
 test('stable Studio entry reconnects, reopens a recycled session and survives daemon restart', { timeout: 240000 }, async t => {
   const f = await nativeFixture(t, 'reconnect');
+  f.env.MH_RENDER_ENGINE = 'chromium';
   f.env.MH_SOFTWARE_UPDATE_DIR = join(f.root, 'software-updates');
   const opened = await f.project('Project');
   assert.match(new URL(opened.url).pathname, /^\/projects\/project\/[A-Za-z0-9_-]{22}$/);

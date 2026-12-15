@@ -13,6 +13,7 @@ async function pixel(frame){const png=await readPng(Buffer.from(frame.base64,'ba
 for(const type of ['standard','pro'])test(`${type}: marker submission folds the composer before slow capture and keeps saves retryable`,{timeout:180000},async t=>{
  let release;t.after(()=>release?.());
  const f=await nativeFixture(t,`marker-submit-${type}`);
+ f.env.MH_RENDER_ENGINE='chromium';
  const session=type==='pro'
   ? await f.project('project',proSource)
   : await f.standardProject('project',{config:{width:160,height:90,duration:3,fps:30},scene:standardSource});

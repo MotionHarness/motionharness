@@ -99,7 +99,7 @@ test('the actual native GIF/WebP, HEVC and 422/HQ artifacts decode with their re
 });
 
 test('Pro WAV reads only audible originals in the selected range and still requires linked video sound', {timeout:120000},async t=>{
- const f=await nativeFixture(t,'wav-dependencies');f.env.MH_FFMPEG=join(f.root,'no-ffmpeg');
+ const f=await nativeFixture(t,'wav-dependencies');f.env.MH_FFMPEG=join(f.root,'no-ffmpeg');f.env.MH_RENDER_ENGINE='chromium';
  const score=testTone(),video=await testVideoWithSound(),image=testImage();
  const source=`import {defineComponent,defineComposition,defineMediaComponent,field,Instance} from '@motionharness/sdk';
 import score from './assets/score.wav';import motion from './assets/motion.mp4';import art from './assets/unused.png';

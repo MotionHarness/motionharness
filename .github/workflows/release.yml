@@ -266,6 +266,7 @@ jobs:
           fi
           export MH_BROWSER_PATH="$(node --input-type=module -e 'import {chromium} from "playwright-core"; console.log(chromium.executablePath());')"
           echo "MH_BROWSER_PATH=$MH_BROWSER_PATH" >> "$GITHUB_ENV"
+          echo "MH_RENDER_ENGINE=chromium" >> "$GITHUB_ENV"
           mkdir -p .tmp/release-browser
           cat > .tmp/release-browser/apparmor-profile <<EOF
           abi <abi/4.0>,
