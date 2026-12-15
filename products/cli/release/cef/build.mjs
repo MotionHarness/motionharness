@@ -89,7 +89,7 @@ async function assertNoSymlinks(root, current = root) {
   }
 }
 
-async function ensureSdk({ platform, workDir, sourceCache, sdkDir }) {
+async function ensureSdk({ platform, workDir, sourceCache, sdkDir, cmakeBin }) {
   if (sdkDir) {
     assert(existsSync(join(sdkDir, 'CMakeLists.txt')), `Invalid --sdk directory: ${sdkDir}`);
     return sdkDir;
@@ -132,10 +132,16 @@ async function ensureSdk({ platform, workDir, sourceCache, sdkDir }) {
   }
   const extracted = join(workDir, 'sdk');
   if (!existsSync(join(extracted, 'CMakeLists.txt'))) {
+    const stage = join(workDir, '.sdk-extract');
+    await rm(stage, { recursive: true, force: true });
     await rm(extracted, { recursive: true, force: true });
-    await mkdir(extracted, { recursive: true });
+    await mkdir(stage, { recursive: true });
     log(`extracting ${spec.archive}`);
-    await run('tar', ['-xjf', archivePath, '--strip-components=1', '-C', extracted]);
+    await run(cmakeBin, ['-E', 'tar', 'xjf', archivePath], { cwd: stage });
+    const entries = await readdir(stage);
+    assert.equal(entries.length, 1, `Expected a single top-level directory in ${spec.archive}, got ${entries.join(', ')}`);
+    await rename(join(stage, entries[0]), extracted);
+    await rm(stage, { recursive: true, force: true });
     log(`extracted ${spec.archive}`);
   }
   return extracted;
@@ -216,7 +222,7 @@ export async function buildCefRuntime({
   const spec = cefSources.platforms[platform];
   assert(spec, `Missing CEF source lock for platform: ${platform}`);
   await mkdir(workDir, { recursive: true });
-  const resolvedSdk = await ensureSdk({ platform, workDir, sourceCache, sdkDir });
+  const resolvedSdk = await ensureSdk({ platform, workDir, sourceCache, sdkDir, cmakeBin });
   const generatorArgs = ninjaBin
     ? ['-G', 'Ninja', `-DCMAKE_MAKE_PROGRAM=${ninjaBin}`]
     : ['-G', 'Ninja'];
