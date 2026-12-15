@@ -1,40 +1,6 @@
-import { createHash } from 'node:crypto';
-import { readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-
-const rustCoreSourcePaths = [
-  'products/cli/core',
-  'packages/edit-kernel',
-  'packages/managed-assets',
-  'packages/project-store',
-  'packages/frame-runtime',
-  'packages/scene-builder',
-  'packages/studio/src/styles',
-  'packages/ui/src/styles',
-  'packages/ui/src/lib/network-ball.js',
-  'products/cli/release/software-update.mjs',
-];
-
-async function normalizeEntryMtime(fullPath) {
-  let info;
-  try { info = await stat(fullPath); } catch { return; }
-  if (info.isDirectory()) {
-    const entries = await readdir(fullPath, { withFileTypes: true });
-    await Promise.all(entries.map(entry => {
-      if (entry.name === 'target' || entry.name === 'node_modules') return;
-      return normalizeEntryMtime(join(fullPath, entry.name));
-    }));
-  } else if (info.isFile()) {
-    const digest = createHash('sha256').update(await readFile(fullPath)).digest();
-    const epoch = 1600000000 + (digest.readUInt32BE(0) % 100000000);
-    await utimes(fullPath, epoch, epoch);
-  }
-}
-
-export async function normalizeRustSourceMtimes(workspace) {
-  await Promise.all(rustCoreSourcePaths.map(rel => normalizeEntryMtime(join(workspace, rel))));
-}
 
 export function baseRustEnvironment(workspace, cliRoot, env) {
   if (env.RUSTFLAGS && !env.CARGO_ENCODED_RUSTFLAGS) {

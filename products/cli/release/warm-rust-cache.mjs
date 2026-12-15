@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { command, cleanEnvironment } from './process.mjs';
-import { baseRustEnvironment, normalizeRustSourceMtimes, pruneCargoTargetForCache } from './rust-env.mjs';
+import { baseRustEnvironment, pruneCargoTargetForCache } from './rust-env.mjs';
 
 const cliRoot = await realpath(fileURLToPath(new URL('../', import.meta.url)));
 const workspace = resolve(cliRoot, '../..');
@@ -18,7 +18,6 @@ if (!target) throw new Error('Usage: node warm-rust-cache.mjs --target <triple> 
 const env = cleanEnvironment();
 const { cargoTarget, rustEnv } = baseRustEnvironment(workspace, cliRoot, env);
 if (!pruneOnly) {
-  await normalizeRustSourceMtimes(workspace);
   const cargo = process.env.MH_CARGO || 'cargo';
   await command(cargo, [
     'build', '--release', '--locked', '-p', 'mh-cli-core',

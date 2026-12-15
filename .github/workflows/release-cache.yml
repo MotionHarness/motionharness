@@ -59,19 +59,19 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git
             .tmp/edit-kernel-target
-          key: wasm-edit-kernel-v1-${{ hashFiles('packages/edit-kernel/**') }}
+          key: wasm-edit-kernel-v2-${{ hashFiles('packages/edit-kernel/**') }}
           restore-keys: |
-            wasm-edit-kernel-v1-
+            wasm-edit-kernel-v2-
       - name: Restore Turbo cache
         id: turbo_cache
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
-          key: turbo-release-v1-${{ hashFiles('pnpm-lock.yaml', 'packages/edit-kernel/**', 'products/sdk/**', 'packages/project-format/**', 'packages/core/**', 'packages/ui/**', 'packages/studio/**', 'packages/builder/**') }}
+          key: turbo-release-v2-${{ hashFiles('pnpm-lock.yaml', 'packages/edit-kernel/**', 'products/sdk/**', 'packages/project-format/**', 'packages/core/**', 'packages/ui/**', 'packages/studio/**', 'packages/builder/**') }}
           restore-keys: |
-            turbo-release-v1-${{ hashFiles('pnpm-lock.yaml') }}-
-            turbo-release-v1-
+            turbo-release-v2-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-release-v2-
       - name: Restore Linux Arm64 Playwright cache
         id: playwright_cache
         continue-on-error: true
@@ -92,7 +92,6 @@ jobs:
           pnpm_config_store_dir: ${{ runner.temp }}/pnpm-store
         run: |
           pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
-          node --input-type=module -e "import { normalizeRustSourceMtimes } from './products/cli/release/rust-env.mjs'; await normalizeRustSourceMtimes(process.cwd());"
           pnpm exec turbo run build --filter=@motionharness/cli^...
       - name: Warm Linux Arm64 Playwright Chromium binary
         if: steps.playwright_cache.outputs.cache-hit != 'true'
@@ -117,14 +116,14 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git
             .tmp/edit-kernel-target
-          key: wasm-edit-kernel-v1-${{ hashFiles('packages/edit-kernel/**') }}
+          key: wasm-edit-kernel-v2-${{ hashFiles('packages/edit-kernel/**') }}
       - name: Save Turbo cache
         if: steps.turbo_cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
-          key: turbo-release-v1-${{ hashFiles('pnpm-lock.yaml', 'packages/edit-kernel/**', 'products/sdk/**', 'packages/project-format/**', 'packages/core/**', 'packages/ui/**', 'packages/studio/**', 'packages/builder/**') }}
+          key: turbo-release-v2-${{ hashFiles('pnpm-lock.yaml', 'packages/edit-kernel/**', 'products/sdk/**', 'packages/project-format/**', 'packages/core/**', 'packages/ui/**', 'packages/studio/**', 'packages/builder/**') }}
       - name: Save Linux Arm64 Playwright cache
         if: steps.playwright_cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -176,10 +175,10 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git
             products/cli/target
-          key: cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/managed-assets/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          key: cargo-rel-v3-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/managed-assets/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
           restore-keys: |
-            cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-
-            cargo-rel-v2-${{ matrix.platform }}-
+            cargo-rel-v3-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-
+            cargo-rel-v3-${{ matrix.platform }}-
       - name: Prepare Rust toolchain
         if: steps.cargo_cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/prepare-native-build
@@ -204,4 +203,4 @@ jobs:
             ~/.cargo/registry/src
             ~/.cargo/git
             products/cli/target
-          key: cargo-rel-v2-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/managed-assets/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}
+          key: cargo-rel-v3-${{ matrix.platform }}-${{ hashFiles('products/cli/Cargo.lock', 'packages/edit-kernel/Cargo.lock', 'packages/managed-assets/Cargo.lock', 'packages/project-store/Cargo.lock', 'packages/frame-runtime/Cargo.lock', 'packages/scene-builder/Cargo.lock') }}-${{ hashFiles('products/cli/core/**', 'packages/edit-kernel/**', 'packages/managed-assets/**', 'packages/project-store/**', 'packages/frame-runtime/**', 'packages/scene-builder/**', 'packages/studio/src/styles/**', 'packages/ui/src/styles/**', 'products/cli/release/software-update.mjs') }}

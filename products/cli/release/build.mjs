@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { dependencyGraph, copyDependencyGraph, sha256 } from './dependencies.mjs';
 import { auditRelease, auditReleaseFile, auditBinary } from './audit.mjs';
-import { baseRustEnvironment, normalizeRustSourceMtimes } from './rust-env.mjs';
+import { baseRustEnvironment } from './rust-env.mjs';
 import { command, cleanEnvironment } from './process.mjs';
 import { assertPublishedPackageVersions } from '../../../scripts/published-package-versions.mjs';
 import { buildMedia, auditMedia, sourceLock } from './media/build.mjs';
@@ -50,9 +50,6 @@ try {
   const rustHost = /^host: (\S+)$/m.exec(rustc)?.[1];
   if (rustHost !== platform.target && !(platform.os === 'darwin' && rustHost?.endsWith('-apple-darwin'))) throw new Error('Rust host must match this tested platform');
 
-  if (process.env.CI === 'true' || process.env.MH_NORMALIZE_RUST_MTIMES === '1') {
-    await normalizeRustSourceMtimes(workspace);
-  }
   const { cargoTarget, rustEnv: baseRustEnv } = baseRustEnvironment(workspace, cliRoot, env);
 
   const coreBuildPromise = command(cargo, ['build', '--release', '--locked', '-p', 'mh-cli-core', ...(!authEnabled ? ['--no-default-features'] : []), '--target', platform.target, '--manifest-path', join(cliRoot, 'Cargo.toml')], { cwd: workspace, env: baseRustEnv, timeoutMs: 1800000 });
