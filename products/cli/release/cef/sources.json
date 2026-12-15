@@ -1,0 +1,51 @@
+{
+  "format": "mh-cef-sources",
+  "version": 1,
+  "packageVersion": "1.0.0",
+  "protocolVersion": 1,
+  "cefVersion": "158.0.7+g8900448+chromium-158.0.8127.108",
+  "chromiumVersion": "158.0.8127.108",
+  "baseUrl": "https://cef-builds.spotifycdn.com",
+  "platforms": {
+    "darwin-arm64": {
+      "cefPlatform": "macosarm64",
+      "projectArch": "arm64",
+      "archive": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_macosarm64_minimal.tar.bz2",
+      "size": 140860980,
+      "sha1": "065a3f6ef3b792f634a000043e66904435a40b9f",
+      "worker": "MotionHarness CEF.app/Contents/MacOS/MotionHarness CEF"
+    },
+    "darwin-x64": {
+      "cefPlatform": "macosx64",
+      "projectArch": "x86_64",
+      "archive": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_macosx64_minimal.tar.bz2",
+      "size": 149281486,
+      "sha1": "7bbdda4e68b311ad5b62aa163b64e3afbfd870c1",
+      "worker": "MotionHarness CEF.app/Contents/MacOS/MotionHarness CEF"
+    },
+    "win32-x64": {
+      "cefPlatform": "windows64",
+      "projectArch": "x86_64",
+      "archive": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_windows64_minimal.tar.bz2",
+      "size": 181219954,
+      "sha1": "2b5634cb982bdac9463a161e009240fcb2601726",
+      "worker": "mh-cef-worker.exe"
+    },
+    "linux-x64": {
+      "cefPlatform": "linux64",
+      "projectArch": "x86_64",
+      "archive": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_linux64_minimal.tar.bz2",
+      "size": 339832832,
+      "sha1": "8254a68ce46a6eff19c76ad964dcab5f5d50b02d",
+      "worker": "mh-cef-worker"
+    },
+    "linux-arm64": {
+      "cefPlatform": "linuxarm64",
+      "projectArch": "arm64",
+      "archive": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_linuxarm64_minimal.tar.bz2",
+      "size": 435642106,
+      "sha1": "3631929f252895b585ed044fa4c3ee26d1d6727d",
+      "worker": "mh-cef-worker"
+    }
+  }
+}

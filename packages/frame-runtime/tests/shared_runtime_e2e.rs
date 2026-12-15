@@ -124,7 +124,7 @@ async fn render_ok(
 }
 
 #[tokio::test]
-#[ignore = "requires Headless Shell and built scene-builder; run explicitly"]
+#[ignore = "requires CEF runtime or Chromium and built scene-builder; run explicitly"]
 async fn transparent_canvas_renders_straight_and_opaque_alpha() -> Result<()> {
     let paths = EnvPaths::from_env()?;
     fs::create_dir_all(&paths.scratch_root)?;
@@ -204,7 +204,7 @@ async fn transparent_canvas_renders_straight_and_opaque_alpha() -> Result<()> {
 }
 
 #[tokio::test]
-#[ignore = "requires Headless Shell, scene-builder, and real fixtures; run explicitly"]
+#[ignore = "requires CEF runtime or Chromium, scene-builder, and real fixtures; run explicitly"]
 async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_cancel_and_teardown(
 ) -> Result<()> {
     let paths = EnvPaths::from_env()?;
@@ -444,7 +444,7 @@ async fn persistent_session_reuses_browser_handles_scrub_reverse_dual_playhead_c
     session.close().await?;
     assert!(session.is_closed().await);
     #[cfg(unix)]
-    assert_ne!(unsafe { libc::kill(browser_pid as i32, 0) }, 0, "Headless Shell process must be reaped after close");
+    assert_ne!(unsafe { libc::kill(browser_pid as i32, 0) }, 0, "Browser process must be reaped after close");
     assert!(!profile_dir.exists(), "Temporary Chrome profile must be removed after close");
     Ok(())
 }

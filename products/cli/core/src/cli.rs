@@ -212,7 +212,7 @@ const SPECS: &[Spec] = &[
         path: "render",
         command: "render",
         prefix: "",
-        fields: &["output?", "@?", "--owner?", "--performance?"],
+        fields: &["output?", "@?", "--owner?", "--engine?", "--performance?"],
         about: "Export video, animated images, PNG frames or WAV in the background; wait until saved",
     },
     Spec {
@@ -838,6 +838,7 @@ fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
     if spec.path == "render" {
         command = command.mut_arg("output", |arg| arg.help("Output .png, .mp4, .mov, .gif, .webp, .apng, .zip (PNG sequence) or .wav; relative to terminal working directory, even with --project; format follows the extension"))
             .mut_arg("owner", |arg| arg.help("Client task identifier, persisted separately from export settings"))
+            .mut_arg("engine", |arg| arg.value_parser(["auto", "cef", "chromium"]).help("Render engine: auto (managed CEF, falling back to system Chrome/Edge), cef or chromium"))
             .mut_arg("performance", |arg| arg.help("Also record per-frame and stage timings; the result names the saved report"));
     }
     if spec.path == "preview" {
@@ -1241,7 +1242,7 @@ pub fn run(raw: &[OsString]) -> Result<()> {
                 }
             } else if name == "reference" {
             } else if let Some(value) = matches.get_one::<String>(name) {
-                if matches!(name, "sdk" | "preset") || path == "new" && name == "type" || path == "render" && name == "owner" {
+                if matches!(name, "sdk" | "preset") || path == "new" && name == "type" || path == "render" && matches!(name, "owner" | "engine") {
                     values.push(format!("--{name}"));
                 }
                 values.push(value.clone());

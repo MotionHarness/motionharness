@@ -84,29 +84,37 @@ fn project_sdk(project: &Path) -> Result<Value> {
             "basis":"Resolved import entry and public type files exist. Matching versions are recommended; different version numbers alone do not establish incompatibility. Build and preview verify runtime behavior.","buildValidated":false}}))
 }
 
-fn managed_browser_version() -> String {
-    format!(
-        "Google Chrome for Testing {}",
-        mh_frame_runtime::managed_browser::HEADLESS_SHELL_VERSION
+async fn browser_version(
+    found: &super::browser::Discovered,
+    timeout: Duration,
+) -> Option<String> {
+    if let Some(version) = &found.version {
+        return Some(version.clone());
+    }
+    if cfg!(windows) || found.kind == super::browser::BrowserKind::Cef {
+        return None;
+    }
+    let output = process::run(
+        found.path.to_str()?,
+        &["--version".into()],
+        found.path.parent()?,
+        None,
+        &CancellationToken::new(),
+        timeout,
     )
-}
-
-async fn browser_version(path: &Path, source: &str, timeout: Duration) -> Option<String> {
-    let fallback = || (source == "managed").then(managed_browser_version);
-    if cfg!(windows) {
-        return fallback();
-    }
-    let probed = async {
-        let output = process::run(path.to_str()?, &["--version".into()], path.parent()?, None, &CancellationToken::new(), timeout).await.ok()?;
-        let version = String::from_utf8(output).ok()?.lines().next()?.trim().to_owned();
-        (!version.is_empty() && version.len() <= 128).then_some(version)
-    }
-    .await;
-    probed.or_else(fallback)
+    .await
+    .ok()?;
+    let version = String::from_utf8(output).ok()?.lines().next()?.trim().to_owned();
+    (!version.is_empty() && version.len() <= 128).then_some(version)
 }
 async fn browser(found: Result<super::browser::Discovered>, timeout: Duration) -> Value {
     match found {
-        Ok(found) => json!({"executable":found.path,"source":found.source,"version":browser_version(&found.path,found.source,timeout).await}),
+        Ok(found) => json!({
+            "engine": super::browser::kind_name(found.kind),
+            "executable": found.path,
+            "source": found.source,
+            "version": browser_version(&found, timeout).await,
+        }),
         Err(error) => json!({"executable":null,"error":format!("{error:#}")}),
     }
 }
@@ -209,14 +217,13 @@ async fn browser_launch(read_version: bool) -> (Value, Option<String>) {
         let cancel = CancellationToken::new();
         let chrome = super::browser::Chrome::launch(scratch.path(), &cancel).await.context("Chrome did not start")?;
         let page = async {
-            let page = chrome.browser.new_page("about:blank").await.context("Chrome could not open a page")?;
-            let value: i64 = page.evaluate("6 * 7").await.context("Chrome could not run page script")?.into_value()?;
-            if value != 42 { bail!("Chrome returned an unexpected script result"); }
+            let page = chrome.new_page("about:blank").await.context("Browser could not open a page")?;
+            let value = page.evaluate_value("6 * 7").await.context("Browser could not run page script")?;
+            if value.as_i64() != Some(42) { bail!("Browser returned an unexpected script result"); }
             let version = if read_version {
-                tokio::time::timeout(Duration::from_secs(2), chrome.browser.version())
-                    .await.ok().and_then(Result::ok).map(|version| version.product)
+                chrome.version_product(Duration::from_secs(2)).await
             } else { None };
-            let gpu = super::browser::gpu_report(&chrome.browser, Duration::from_secs(10)).await
+            let gpu = chrome.gpu_report(Duration::from_secs(10)).await
                 .unwrap_or_else(|error| json!({"error":format!("{error:#}")}));
             anyhow::Ok((gpu, version))
         }.await;
@@ -472,10 +479,10 @@ mod tests {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
             path
         };
-        let found = |path: PathBuf| Ok(super::super::browser::Discovered { path, source: "PATH" });
+        let found = |path: PathBuf| Ok(super::super::browser::Discovered { kind: super::super::browser::BrowserKind::Chromium, path, source: "PATH", version: None });
         let chrome = script("chrome", "echo 'Google Chrome 131.0.6778.86 '");
         let report = browser(found(chrome.clone()), Duration::from_secs(5)).await;
-        assert_eq!(report, json!({"executable":chrome,"source":"PATH","version":"Google Chrome 131.0.6778.86"}));
+        assert_eq!(report, json!({"engine":"chromium","executable":chrome,"source":"PATH","version":"Google Chrome 131.0.6778.86"}));
         let hung = script("hung", "sleep 5");
         assert_eq!(browser(found(hung), Duration::from_millis(200)).await["version"], Value::Null, "A slow browser only loses its version");
         let report = browser(Err(anyhow::anyhow!("MH_BROWSER_PATH is not an executable Chrome, Chromium or Edge file: nope")), Duration::from_secs(5)).await;
@@ -584,11 +591,20 @@ mod browser_version_tests {
     use super::*;
 
     #[tokio::test]
-    async fn managed_browser_reports_pinned_version_without_launching_executable() {
+    async fn managed_cef_reports_manifest_version_without_launching_executable() {
         let dir = tempfile::tempdir().unwrap();
-        let fake = dir.path().join("nonexistent-headless-shell");
-        let version = browser_version(&fake, "managed", Duration::from_secs(1)).await;
-        assert_eq!(version, Some(managed_browser_version()));
-        assert!(version.unwrap().contains(mh_frame_runtime::managed_browser::HEADLESS_SHELL_VERSION));
+        let fake = dir.path().join("nonexistent-cef-worker");
+        let expected = mh_frame_runtime::managed_cef::display_version(
+            mh_frame_runtime::managed_cef::DEFAULT_CEF_VERSION,
+            mh_frame_runtime::managed_cef::DEFAULT_CEF_CHROMIUM_VERSION,
+        );
+        let found = super::super::browser::Discovered {
+            kind: super::super::browser::BrowserKind::Cef,
+            path: fake,
+            source: "managed",
+            version: Some(expected.clone()),
+        };
+        let version = browser_version(&found, Duration::from_secs(1)).await;
+        assert_eq!(version, Some(expected));
     }
 }

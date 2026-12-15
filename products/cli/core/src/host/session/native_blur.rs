@@ -56,6 +56,12 @@ impl Accumulator {
         self.push(&image)?;
         Ok(self)
     }
+    pub fn push_rgba(mut self, rgba: Vec<u8>) -> Result<Self> {
+        let image = image::RgbaImage::from_raw(self.width, self.height, rgba)
+            .context("Invalid motion blur RGBA sample dimensions")?;
+        self.push(&image)?;
+        Ok(self)
+    }
     fn push(&mut self, image: &image::RgbaImage) -> Result<()> {
         if image.dimensions() != (self.width, self.height) || self.count >= 32 { bail!("Invalid motion blur sample dimensions or count"); }
         for (sum, pixel) in self.sums.iter_mut().zip(image.pixels()) {
@@ -115,5 +121,16 @@ mod tests {
         assert!(preview.time(0) < 1.5 && preview.time(7) > 1.5);
         let plain = Sampling::new(&json!({"format":"png","start":3,"fps":30}),3.0,&Value::Null).unwrap();
         assert_eq!(plain.time(0),3.0);
+    }
+    #[test]
+    fn push_rgba_matches_alpha_weighting_and_rejects_wrong_length() {
+        let accumulator = Accumulator::new(1, 1)
+            .unwrap()
+            .push_rgba(vec![255, 0, 0, 128])
+            .unwrap()
+            .push_rgba(vec![0, 0, 255, 64])
+            .unwrap();
+        assert_eq!(accumulator.finish().unwrap().as_raw(), &[170, 0, 85, 96]);
+        assert!(Accumulator::new(1, 1).unwrap().push_rgba(vec![0, 0, 0]).is_err());
     }
 }

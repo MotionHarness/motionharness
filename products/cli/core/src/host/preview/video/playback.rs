@@ -17,8 +17,8 @@ pub(super) async fn check(file: &Path, duration: f64, project: &Path, cancel: &C
     let url = url::Url::from_file_path(document).map_err(|_| anyhow::anyhow!("Cannot represent playback page as a local URL"))?;
     let chrome = Chrome::launch(scratch.path(), cancel).await?;
     let work = async {
-        let page = chrome.browser.new_page(url.as_str()).await?;
-        page.find_element("#play").await?.click().await?;
+        let page = chrome.new_page(url.as_str()).await?;
+        page.click_selector("#play").await?;
         loop {
             let receipt = browser::evaluate(&page, "window.playbackReceipt()".into(), cancel, Duration::from_secs(5)).await?;
             if receipt["error"].is_object() {

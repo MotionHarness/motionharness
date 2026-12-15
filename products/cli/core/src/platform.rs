@@ -263,7 +263,7 @@ pub fn open_url(url: &str) -> Result<()> {
             let handler = NSURL::URLWithString(&NSString::from_str(url))
                 .and_then(|url| NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&url))
                 .and_then(|app| app.to_file_path()?.canonicalize().ok());
-            macos_url_command(url, handler.as_deref(), crate::host::browser::executable().ok().as_deref())
+            macos_url_command(url, handler.as_deref(), crate::host::browser::chromium_executable_local().ok().as_deref())
         };
         #[cfg(not(target_os = "macos"))]
         let mut command = {

@@ -1287,6 +1287,7 @@ dependencies = [
  "libc",
  "mh-managed-assets",
  "mh-project-store",
+ "png",
  "serde",
  "serde_json",
  "tempfile",

@@ -453,7 +453,7 @@ mod tests {
         let broken = insert_ready_session(&manager, root).await?;
         *broken.chrome.lock().await = Some(Chrome::launch(broken.scratch.path(), &broken.cancel).await?);
         broken.studios.lock().await.attach(&attached, super::super::super::studio::now())?;
-        let _ = broken.chrome.lock().await.as_mut().unwrap().browser.close().await;
+        broken.chrome.lock().await.as_mut().unwrap().disconnect_for_test().await;
         tokio::time::timeout(Duration::from_secs(5), async {
             while broken.chrome.lock().await.as_ref().unwrap().connected() {
                 tokio::time::sleep(Duration::from_millis(20)).await;

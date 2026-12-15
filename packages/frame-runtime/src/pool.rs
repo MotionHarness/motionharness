@@ -94,6 +94,10 @@ impl RenderSessionPool {
         })
     }
 
+    pub fn browser_kind(&self) -> crate::session::BrowserKind {
+        self.config.browser_kind
+    }
+
     pub fn max_workers(&self) -> usize {
         self.max_workers
     }
@@ -134,8 +138,7 @@ impl RenderSessionPool {
             {
                 let w0 = self.workers[0].lock().await;
                 let primary_ok = w0.as_ref().is_some_and(|live| {
-                    live.connection.connected()
-                        && live.is_mounted(&subproject_id, &artifact.build_id)
+                    live.connected() && live.is_mounted(&subproject_id, &artifact.build_id)
                 });
                 if primary_ok {
                     return Ok(existing.mounted.clone());

@@ -197,7 +197,7 @@ try {
       MH_TELEMETRY_DATA_DIR: join(assembly, 'telemetry'),
       MH_TELEMETRY_ENDPOINT: '',
       MH_MEDIA_AUTO_DOWNLOAD: '0',
-      MH_BROWSER_AUTO_DOWNLOAD: '0',
+      MH_CEF_AUTO_DOWNLOAD: '0',
       MH_PNPM_AUTO_DOWNLOAD: '0',
       ...(verifiedMediaRoot && !bundleMedia ? { MH_MEDIA_ROOT: verifiedMediaRoot } : {}),
     };

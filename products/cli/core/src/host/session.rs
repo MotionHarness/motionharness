@@ -45,7 +45,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chromiumoxide::Page;
+use super::browser::Page;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},

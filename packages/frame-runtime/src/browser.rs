@@ -74,16 +74,6 @@ pub fn hardware_gpu_args() -> &'static [&'static str] {
     }
 }
 
-pub fn is_headless_shell(executable: &Path) -> bool {
-    executable
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| {
-            let lower = name.to_ascii_lowercase();
-            lower.contains("chrome-headless-shell") || lower.contains("headless_shell")
-        })
-}
-
 pub struct BrowserProfile {
     profile: tempfile::TempDir,
 }
@@ -144,17 +134,16 @@ impl BrowserProfile {
         unlimited_frames: bool,
         extra: &[String],
     ) -> Result<()> {
+        let _ = executable;
         let log = std::fs::File::create(self.profile.path().join("chrome.log"))?;
-        if !is_headless_shell(executable) {
-            command.args([
-                "--headless=new",
-                "--disable-infobars",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-extensions",
-                "--no-startup-window",
-            ]);
-        }
+        command.args([
+            "--headless=new",
+            "--disable-infobars",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-extensions",
+            "--no-startup-window",
+        ]);
         command
             .args([
                 "--remote-debugging-port=0",
@@ -309,6 +298,14 @@ impl BrowserProcess {
         self.child.id()
     }
 
+    pub fn take_stdin(&mut self) -> Option<tokio::process::ChildStdin> {
+        self.child.stdin.take()
+    }
+
+    pub fn take_stdout(&mut self) -> Option<tokio::process::ChildStdout> {
+        self.child.stdout.take()
+    }
+
     pub fn try_wait(&mut self) -> Result<Option<ExitStatus>> {
         Ok(self.child.try_wait()?)
     }
@@ -402,23 +399,9 @@ mod tests {
     use std::io::Write;
 
     #[test]
-    fn headless_shell_omits_full_chrome_only_flags() -> Result<()> {
-        assert!(is_headless_shell(Path::new("/cache/chrome-headless-shell")));
-        assert!(is_headless_shell(Path::new(r"C:\cache\chrome-headless-shell.exe")));
-        assert!(!is_headless_shell(Path::new("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")));
+    fn chrome_configuration_includes_headless_and_debugging_flags() -> Result<()> {
         let scratch = tempfile::tempdir()?;
         let profile = BrowserProfile::new(scratch.path())?;
-        let mut shell_cmd = tokio::process::Command::new("/cache/chrome-headless-shell");
-        profile.configure(&mut shell_cmd, false, false, &[])?;
-        let shell_args: Vec<String> = shell_cmd
-            .as_std()
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert!(!shell_args.iter().any(|arg| arg == "--headless=new"));
-        assert!(!shell_args.iter().any(|arg| arg == "--no-startup-window"));
-        assert!(shell_args.iter().any(|arg| arg == "--remote-debugging-port=0"));
-
         let mut chrome_cmd = tokio::process::Command::new("/usr/bin/google-chrome");
         profile.configure(&mut chrome_cmd, false, false, &[])?;
         let chrome_args: Vec<String> = chrome_cmd
@@ -427,6 +410,7 @@ mod tests {
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
         assert!(chrome_args.iter().any(|arg| arg == "--headless=new"));
+        assert!(chrome_args.iter().any(|arg| arg == "--remote-debugging-port=0"));
         Ok(())
     }
 
@@ -434,7 +418,7 @@ mod tests {
     fn preview_keeps_raster_settings_without_forcing_compositor_stages() -> Result<()> {
         let scratch = tempfile::tempdir()?;
         let profile = BrowserProfile::new(scratch.path())?;
-        let executable = Path::new("chrome-headless-shell");
+        let executable = Path::new("google-chrome");
         let mut command = tokio::process::Command::new(executable);
         profile.configure_browser(
             executable,
@@ -457,7 +441,7 @@ mod tests {
     fn capture_mode_adds_gpu_flags_unless_disabled() -> Result<()> {
         let scratch = tempfile::tempdir()?;
         let profile = BrowserProfile::new(scratch.path())?;
-        let mut gpu_cmd = tokio::process::Command::new("/cache/chrome-headless-shell");
+        let mut gpu_cmd = tokio::process::Command::new("/usr/bin/google-chrome");
         profile.configure(&mut gpu_cmd, true, true, &[])?;
         let gpu_args: Vec<String> = gpu_cmd
             .as_std()
@@ -474,7 +458,7 @@ mod tests {
             .iter()
             .any(|arg| arg == "--run-all-compositor-stages-before-draw"));
 
-        let mut sw_cmd = tokio::process::Command::new("/cache/chrome-headless-shell");
+        let mut sw_cmd = tokio::process::Command::new("/usr/bin/google-chrome");
         profile.configure(&mut sw_cmd, true, true, &["--disable-gpu".to_owned()])?;
         let sw_args: Vec<String> = sw_cmd
             .as_std()

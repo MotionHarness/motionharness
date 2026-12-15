@@ -1,0 +1,113 @@
+name: Build CEF runtime
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish GitHub Release cef-v<version> with SHA256SUMS.txt
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cef-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-15
+          - platform: darwin-x64
+            runner: macos-15-intel
+          - platform: win32-x64
+            runner: windows-2022
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.15.0'
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja cmake
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build build-essential libglib2.0-dev libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64
+      - name: Restore CEF SDK wrapper cache
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tmp/cef-sources
+            .tmp/cef-build/${{ matrix.platform }}/wrapper-build
+          key: cef-${{ matrix.platform }}-v1-${{ hashFiles('products/cli/release/cef/sources.json') }}
+      - name: Build CEF runtime (Unix)
+        if: runner.os != 'Windows'
+        run: node products/cli/release/cef/build.mjs --platform "${{ matrix.platform }}" --work ".tmp/cef-build/${{ matrix.platform }}" --source-cache .tmp/cef-sources
+      - name: Build CEF runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 call "%ProgramFiles%\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
+          node products/cli/release/cef/build.mjs --platform win32-x64 --work .tmp/cef-build/win32-x64 --source-cache .tmp/cef-sources
+      - name: Pack CEF runtime
+        run: node products/cli/release/cef/pack.mjs --platform "${{ matrix.platform }}" --runtime ".tmp/cef-build/${{ matrix.platform }}/result" --out ".tmp/cef-artifacts/${{ matrix.platform }}"
+      - name: Upload CEF artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cef-${{ matrix.platform }}
+          path: .tmp/cef-artifacts/${{ matrix.platform }}
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cef-*
+          path: .tmp/cef-artifacts
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./products/cli/release/cef/sources.json').packageVersion")"
+          TAG="cef-v${VERSION}"
+          mkdir -p .tmp/cef-release
+          for file in .tmp/cef-artifacts/*/motionharness-cef-*.tar.gz .tmp/cef-artifacts/*/motionharness-cef-*.zip; do
+            cp "$file" .tmp/cef-release/
+          done
+          (cd .tmp/cef-release && sha256sum motionharness-cef-* > SHA256SUMS.txt)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" .tmp/cef-release/* --clobber
+          else
+            gh release create "$TAG" .tmp/cef-release/* --title "CEF Runtime ${VERSION}" --notes "Managed CEF runtime ${VERSION} for MotionHarness."
+          fi

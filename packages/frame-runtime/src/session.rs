@@ -1,5 +1,6 @@
 use crate::{
     browser::{BrowserConnection, BrowserMode, BrowserProcess, BrowserProfile, CaptureDiagnostics},
+    cef::{self, CefConnection, CefPage},
     new_render_window, page_error, raster_scale, screenshot_encoded,
     server::ArtifactServer,
     viewport, CaptureFormat,
@@ -27,8 +28,15 @@ use std::{
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrowserKind {
+    Cef,
+    Chromium,
+}
+
 #[derive(Clone, Debug)]
 pub struct SessionConfig {
+    pub browser_kind: BrowserKind,
     pub browser_executable: PathBuf,
     pub scratch_dir: PathBuf,
     pub extra_browser_args: Vec<String>,
@@ -38,7 +46,26 @@ pub struct SessionConfig {
 
 impl SessionConfig {
     pub fn new(browser_executable: impl Into<PathBuf>, scratch_dir: impl Into<PathBuf>) -> Self {
+        Self::chromium(browser_executable, scratch_dir)
+    }
+
+    pub fn cef(worker_executable: impl Into<PathBuf>, scratch_dir: impl Into<PathBuf>) -> Self {
         Self {
+            browser_kind: BrowserKind::Cef,
+            browser_executable: worker_executable.into(),
+            scratch_dir: scratch_dir.into(),
+            extra_browser_args: Vec::new(),
+            unlimited_frames: false,
+            realtime_preview: false,
+        }
+    }
+
+    pub fn chromium(
+        browser_executable: impl Into<PathBuf>,
+        scratch_dir: impl Into<PathBuf>,
+    ) -> Self {
+        Self {
+            browser_kind: BrowserKind::Chromium,
             browser_executable: browser_executable.into(),
             scratch_dir: scratch_dir.into(),
             extra_browser_args: Vec::new(),
@@ -172,11 +199,21 @@ fn fingerprint_value(value: &Value) -> u64 {
     hasher.finish()
 }
 
+pub(crate) enum LiveBackend {
+    Cef {
+        connection: CefConnection,
+        page: CefPage,
+    },
+    Cdp {
+        connection: BrowserConnection,
+        page: Page,
+    },
+}
+
 pub(crate) struct LiveBrowser {
     pub(crate) profile: BrowserProfile,
     pub(crate) process: BrowserProcess,
-    pub(crate) connection: BrowserConnection,
-    pub(crate) page: Page,
+    pub(crate) backend: LiveBackend,
     pub(crate) diagnostics: CaptureDiagnostics,
     applied_size: Option<AppliedSize>,
     applied_alpha: Option<AlphaMode>,
@@ -186,6 +223,34 @@ pub(crate) struct LiveBrowser {
 }
 
 impl LiveBrowser {
+    pub(crate) fn connected(&self) -> bool {
+        match &self.backend {
+            LiveBackend::Cef { connection, .. } => connection.connected(),
+            LiveBackend::Cdp { connection, .. } => connection.connected(),
+        }
+    }
+
+    pub(crate) async fn evaluate(&self, expression: &str) -> Result<Value> {
+        match &self.backend {
+            LiveBackend::Cef { page, .. } => page.evaluate(expression).await,
+            LiveBackend::Cdp { page, .. } => Ok(page
+                .evaluate(expression)
+                .await
+                .map_err(page_error)?
+                .into_value()?),
+        }
+    }
+
+    pub(crate) async fn navigate(&self, url: &str) -> Result<()> {
+        match &self.backend {
+            LiveBackend::Cef { page, .. } => page.navigate(url).await,
+            LiveBackend::Cdp { page, .. } => {
+                page.goto(url).await?;
+                Ok(())
+            }
+        }
+    }
+
     async fn launch_with_extra(
         config: &SessionConfig,
         extra_args: &[String],
@@ -201,35 +266,86 @@ impl LiveBrowser {
         } else {
             BrowserMode::Capture
         };
-        profile.configure_browser(
-            &config.browser_executable,
-            &mut command,
-            mode,
-            config.unlimited_frames,
-            extra_args,
-        )?;
-        let mut process = BrowserProcess::spawn(command)?;
-        let connection = match profile.connect(cancel, || process.try_wait()).await {
-            Ok(connection) => connection,
-            Err(error) => {
-                let _ = process.stop().await;
-                return Err(error);
+        let (process, backend) = match config.browser_kind {
+            BrowserKind::Cef => {
+                cef::configure_command_for_mode(
+                    &profile,
+                    &mut command,
+                    mode,
+                    config.unlimited_frames,
+                    extra_args,
+                )?;
+                let mut process = BrowserProcess::spawn(command)?;
+                let stdin = process
+                    .take_stdin()
+                    .context("CEF worker stdin pipe unavailable")?;
+                let stdout = process
+                    .take_stdout()
+                    .context("CEF worker stdout pipe unavailable")?;
+                let frame_rate = if config.unlimited_frames || mode == BrowserMode::Capture {
+                    240
+                } else {
+                    120
+                };
+                let connection = match CefConnection::attach(
+                    stdin,
+                    stdout,
+                    profile.path(),
+                    frame_rate,
+                    cancel,
+                    || process.try_wait(),
+                )
+                .await
+                {
+                    Ok(connection) => connection,
+                    Err(error) => {
+                        let _ = process.stop().await;
+                        return Err(error);
+                    }
+                };
+                let page = match connection.open_page("about:blank", 1280, 720, true).await {
+                    Ok(page) => page,
+                    Err(error) => {
+                        connection.close().await;
+                        let _ = process.stop().await;
+                        return Err(error);
+                    }
+                };
+                (process, LiveBackend::Cef { connection, page })
             }
-        };
-        let page = match new_render_window(&connection.browser).await {
-            Ok(page) => page,
-            Err(error) => {
-                connection.close().await;
-                let _ = process.stop().await;
-                return Err(error);
+            BrowserKind::Chromium => {
+                profile.configure_browser(
+                    &config.browser_executable,
+                    &mut command,
+                    mode,
+                    config.unlimited_frames,
+                    extra_args,
+                )?;
+                let mut process = BrowserProcess::spawn(command)?;
+                let connection = match profile.connect(cancel, || process.try_wait()).await {
+                    Ok(connection) => connection,
+                    Err(error) => {
+                        let _ = process.stop().await;
+                        return Err(error);
+                    }
+                };
+                let page = match new_render_window(&connection.browser).await {
+                    Ok(page) => page,
+                    Err(error) => {
+                        connection.close().await;
+                        let _ = process.stop().await;
+                        return Err(error);
+                    }
+                };
+                (process, LiveBackend::Cdp { connection, page })
             }
         };
         let diagnostics = profile.capture_diagnostics()?;
+        let _ = process.pid();
         Ok(Self {
             profile,
             process,
-            connection,
-            page,
+            backend,
             diagnostics,
             applied_size: None,
             applied_alpha: None,
@@ -267,10 +383,7 @@ impl LiveBrowser {
         config: &SessionConfig,
         cancel: &CancellationToken,
     ) -> Result<&'a mut Self> {
-        if slot
-            .as_ref()
-            .is_none_or(|live| !live.connection.connected())
-        {
+        if slot.as_ref().is_none_or(|live| !live.connected()) {
             if let Some(old) = slot.take() {
                 let _ = old.close().await;
             }
@@ -304,8 +417,7 @@ impl LiveBrowser {
         if self.mounted.take().is_some() {
             let _ = tokio::time::timeout(
                 Duration::from_secs(3),
-                self.page
-                    .evaluate("Promise.resolve(window.__mhFrameSession?.dispose?.()).then(() => true)"),
+                self.evaluate("Promise.resolve(window.__mhFrameSession?.dispose?.()).then(() => true)"),
             )
             .await;
         }
@@ -334,7 +446,7 @@ impl LiveBrowser {
         }
 
         let goto = tokio::select! {
-            result = self.page.goto(base_url) => result.map_err(anyhow::Error::from),
+            result = self.navigate(base_url) => result,
             _ = cancel.cancelled() => Err(anyhow::anyhow!("Mount cancelled")),
         };
         goto?;
@@ -345,8 +457,8 @@ impl LiveBrowser {
             serde_json::to_string(&capture_url)?
         );
         let schema: Value = tokio::select! {
-            result = tokio::time::timeout(Duration::from_secs(20), self.page.evaluate(load_script)) => {
-                result.context("Scene mount timed out")?.map_err(page_error)?.into_value()?
+            result = tokio::time::timeout(Duration::from_secs(20), self.evaluate(&load_script)) => {
+                result.context("Scene mount timed out")??
             }
             _ = cancel.cancelled() => bail!("Mount cancelled"),
         };
@@ -411,7 +523,7 @@ impl LiveBrowser {
         );
         let effective_alpha = match options.format {
             CaptureFormat::Jpeg { .. } => AlphaMode::None,
-            CaptureFormat::Png => request.alpha,
+            CaptureFormat::Png | CaptureFormat::Rgba => request.alpha,
         };
         let desired_size = AppliedSize {
             width: request.width,
@@ -419,30 +531,39 @@ impl LiveBrowser {
             scale_bits: scale.to_bits(),
         };
         if self.applied_size != Some(desired_size) {
-            viewport(&self.page, request.width.into(), request.height.into()).await?;
-            self.page
-                .execute(SetPageScaleFactorParams::new(scale))
-                .await?;
+            match &self.backend {
+                LiveBackend::Cef { page, .. } => {
+                    page.resize(request.width, request.height).await?;
+                    page.set_page_scale(scale).await?;
+                }
+                LiveBackend::Cdp { page, .. } => {
+                    viewport(page, request.width.into(), request.height.into()).await?;
+                    page.execute(SetPageScaleFactorParams::new(scale)).await?;
+                }
+            }
             self.applied_size = Some(desired_size);
         }
         if self.applied_alpha != Some(effective_alpha) {
-            let background = match effective_alpha {
-                AlphaMode::Straight => Some(Rgba {
-                    r: 0,
-                    g: 0,
-                    b: 0,
-                    a: Some(0.0),
-                }),
-                AlphaMode::None => Some(Rgba {
-                    r: 0,
-                    g: 0,
-                    b: 0,
-                    a: Some(1.0),
-                }),
+            let alpha = match effective_alpha {
+                AlphaMode::Straight => 0.0,
+                AlphaMode::None => 1.0,
             };
-            self.page
-                .execute(SetDefaultBackgroundColorOverrideParams { color: background })
-                .await?;
+            match &self.backend {
+                LiveBackend::Cef { page, .. } => {
+                    page.set_default_background(Some((0, 0, 0, alpha))).await?;
+                }
+                LiveBackend::Cdp { page, .. } => {
+                    page.execute(SetDefaultBackgroundColorOverrideParams {
+                        color: Some(Rgba {
+                            r: 0,
+                            g: 0,
+                            b: 0,
+                            a: Some(alpha),
+                        }),
+                    })
+                    .await?;
+                }
+            }
             self.applied_alpha = Some(effective_alpha);
         }
 
@@ -453,7 +574,9 @@ impl LiveBrowser {
         }
 
         #[cfg(not(target_os = "macos"))]
-        self.page.bring_to_front().await?;
+        if let LiveBackend::Cdp { page, .. } = &self.backend {
+            page.bring_to_front().await?;
+        }
 
         let doc_key = options
             .doc_cache_key
@@ -480,14 +603,10 @@ impl LiveBrowser {
             )
         };
 
-        let js_receipt: Value = tokio::time::timeout(
-            Duration::from_secs(20),
-            self.page.evaluate(render_expr),
-        )
-        .await
-        .context("Frame preparation timed out")?
-        .map_err(page_error)?
-        .into_value()?;
+        let js_receipt: Value =
+            tokio::time::timeout(Duration::from_secs(20), self.evaluate(&render_expr))
+                .await
+                .context("Frame preparation timed out")??;
         if !cache_hit {
             self.cached_doc_key = Some((request.build_id.clone(), doc_key));
         }
@@ -496,10 +615,24 @@ impl LiveBrowser {
             return Ok(outcome);
         }
 
-        let (bytes, capture_ms) = tokio::time::timeout(
-            Duration::from_secs(20),
-            screenshot_encoded(&self.page, request.width.into(), request.height.into(), options.format),
-        )
+        let (bytes, capture_ms) = tokio::time::timeout(Duration::from_secs(20), async {
+            match &self.backend {
+                LiveBackend::Cef { page, .. } => {
+                    page.capture_screenshot(
+                        request.width,
+                        request.height,
+                        options.format,
+                        effective_alpha == AlphaMode::Straight,
+                        None,
+                    )
+                    .await
+                }
+                LiveBackend::Cdp { page, .. } => {
+                    screenshot_encoded(page, request.width.into(), request.height.into(), options.format)
+                        .await
+                }
+            }
+        })
         .await
         .context("Frame screenshot timed out")??;
 
@@ -540,8 +673,16 @@ impl LiveBrowser {
 
     pub(crate) async fn close(mut self) -> Result<()> {
         self.dispose_mounted_surface().await;
-        let _ = tokio::time::timeout(Duration::from_secs(2), self.page.close()).await;
-        self.connection.close().await;
+        match self.backend {
+            LiveBackend::Cef { connection, page } => {
+                let _ = tokio::time::timeout(Duration::from_secs(2), page.close()).await;
+                connection.close().await;
+            }
+            LiveBackend::Cdp { connection, page } => {
+                let _ = tokio::time::timeout(Duration::from_secs(2), page.close()).await;
+                connection.close().await;
+            }
+        }
         self.process.stop().await?;
         drop(self.profile);
         Ok(())
@@ -623,7 +764,7 @@ impl RenderSession {
         self.tracker.reset();
         if let Some(live) = inner.browser.as_mut() {
             live.dispose_mounted_surface().await;
-            let _ = live.page.goto("about:blank").await;
+            let _ = live.navigate("about:blank").await;
         }
         if let Some(server) = inner.server.as_ref() {
             server.clear();

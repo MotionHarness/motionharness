@@ -1,5 +1,7 @@
+use super::browser::FramePixels;
 use super::*;
 use base64::Engine;
+use mh_frame_runtime::cef::{bgra_opaque_to_rgba, bgra_to_rgba, encode_rgba_png};
 use std::{collections::BTreeMap, io::Cursor, process::Stdio, time::Instant};
 use tokio::{io::AsyncWriteExt, task::JoinSet};
 use super::native_blur::{Accumulator, Sampling};
@@ -48,7 +50,7 @@ fn prores_color_filter(alpha: bool, native: bool, subsampled: bool) -> String {
 
 struct Frame {
     worker: usize,
-    png: Vec<u8>,
+    pixels: FramePixels,
     metrics: Value,
     started: Instant,
     ready: Instant,
@@ -58,12 +60,13 @@ struct Frame {
 async fn capture(page: Arc<Mutex<Page>>, time: f64, worker: usize, width: u64, height: u64) -> Result<Frame> {
     let page = page.lock().await;
     let started = Instant::now();
-    let captured = mh_frame_runtime::capture_png(&page, time, width, height)
+    let captured = page
+        .capture_export_frame(time, width, height)
         .await
         .with_context(|| format!("Export sample at {time} seconds preparation or capture timed out in window {}", worker + 1))?;
     Ok(Frame {
         worker,
-        png: captured.png,
+        pixels: captured.pixels,
         metrics: captured.metrics,
         started,
         ready: Instant::now(),
@@ -94,7 +97,7 @@ async fn file_step(
 }
 
 impl Session {
-    pub(super) async fn run_native_export(&self, id: &str, workers: &[Arc<Mutex<Page>>]) -> Result<Value> {
+    pub(super) async fn run_native_export(&self, id: &str, workers: &[Arc<Mutex<Page>>], raw_bgra: bool) -> Result<Value> {
         let (state, runner, snapshot) = {
             let exports = self.exports.lock().await;
             let job = exports.job(id)?;
@@ -109,6 +112,7 @@ impl Session {
         let sampling = Sampling::new(request, domain::number(&snapshot["document"]["settings"]["duration"])? , &snapshot["exportPreview"])?;
         let sample_count = count.checked_mul(sampling.samples).context("Too many export samples")?;
         let hevc=request["codec"]=="hevc";
+        let straight_alpha = request["alpha"] == "straight";
         let subsampled=matches!(request["codec"].as_str(),Some("prores-422"|"prores-422-hq"));
         let external=matches!(format, "mp4"|"mov"|"gif"|"webp");
         if format == "mp4" && (width % 2 != 0 || height % 2 != 0) { bail!("{} MP4 requires even width and height",if hevc {"H.265"} else {"H.264"}); }
@@ -142,7 +146,7 @@ impl Session {
                 }
                 _ => format.into(),
             };
-            let browser: String = workers[0].lock().await.evaluate("navigator.userAgent").await?.into_value()?;
+            let browser = workers[0].lock().await.evaluate_value("navigator.userAgent").await?.as_str().unwrap_or_default().to_owned();
             if let Some(perf) = self.exports.lock().await.performance_mut(id) {
                 perf.report["environment"]["browser"] = json!(browser);
                 perf.report["environment"]["exportPipeline"] = json!(if external {"native-ffmpeg"} else {"native"});
@@ -159,9 +163,9 @@ impl Session {
                 for offset in (0..samples).step_by(48000) {
                     let length = (samples - offset).min(48000);
                     let bytes=if offset==0 || has_audio {
-                        let data: Value = tokio::time::timeout(Duration::from_secs(30), page.evaluate(format!(
+                        let data: Value = tokio::time::timeout(Duration::from_secs(30), page.evaluate_value(&format!(
                             "(async () => {{ while (!window.__mhExportAudio) await new Promise(resolve => setTimeout(resolve, 10)); return await window.__mhExportAudio({offset}, {length}); }})()"
-                        ))).await.context("Audio preparation timed out")??.into_value()?;
+                        ))).await.context("Audio preparation timed out")??;
                         if wav && offset == 0 && snapshot["schema"]["projectType"] != "standard" {
                             self.exports.lock().await.bind_audio_inputs(id, &runner, &data["inputs"])?;
                         }
@@ -193,8 +197,10 @@ impl Session {
                     let mut command = super::super::process_guard::command(super::super::encoders::ffmpeg()?)?;
                     let threads = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2) / 2).clamp(2, 8).to_string();
                     command.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-filter_threads", &threads, "-threads", &threads]);
-                    if sampling.samples > 1 {
+                    if sampling.samples > 1 || (raw_bgra && straight_alpha) {
                         command.args(["-f", "rawvideo", "-pixel_format", "rgba", "-video_size"]).arg(format!("{width}x{height}"));
+                    } else if raw_bgra {
+                        command.args(["-f", "rawvideo", "-pixel_format", "bgra", "-video_size"]).arg(format!("{width}x{height}"));
                     } else { command.args(["-f", "image2pipe", "-vcodec", "png"]); }
                     command.arg("-framerate").arg(ffmpeg_framerate(format, fps)).args(["-i", "pipe:0"]);
                     if matches!(format,"gif"|"webp") {
@@ -260,15 +266,20 @@ impl Session {
                             captures.spawn(async move { (index, capture(page, time, worker, width, height).await) });
                             next += 1;
                         }
-                        png_bytes += frame.png.len();
+                        png_bytes += frame.pixels.len();
                         let mut pixels = None;
+                        let mut raw_bytes: Vec<u8> = Vec::new();
                         if sampling.samples > 1 {
-                            let png = std::mem::take(&mut frame.png);
+                            let captured_pixels = std::mem::replace(&mut frame.pixels, FramePixels::Png(Vec::new()));
                             let previous = accumulator.take();
                             let last = (sample_index + 1) % sampling.samples == 0;
                             let started = Instant::now();
                             let (sum, image) = tokio::task::spawn_blocking(move || {
-                                let sum = match previous { Some(sum) => sum, None => Accumulator::new(width as u32, height as u32)? }.push_png(&png)?;
+                                let sum = match previous { Some(sum) => sum, None => Accumulator::new(width as u32, height as u32)? };
+                                let sum = match captured_pixels {
+                                    FramePixels::Png(png) => sum.push_png(&png)?,
+                                    FramePixels::Bgra(bgra) => sum.push_rgba(bgra_to_rgba(&bgra, straight_alpha))?,
+                                };
                                 if last { anyhow::Ok((None, Some(sum.finish()?))) } else { Ok((Some(sum), None)) }
                             }).await??;
                             accumulator = sum; pixels = image;
@@ -284,11 +295,20 @@ impl Session {
                             if !last { grouped = Some(frame); continue; }
                             if format == "png" {
                                 let image = pixels.take().unwrap();
-                                frame.png = tokio::task::spawn_blocking(move || {
-                                    let mut output = Cursor::new(Vec::new());
-                                    image.write_to(&mut output, image::ImageFormat::Png)?;
-                                    anyhow::Ok(output.into_inner())
-                                }).await??;
+                                raw_bytes = tokio::task::spawn_blocking(move || encode_rgba_png(image.as_raw(), width as u32, height as u32)).await??;
+                            }
+                        } else {
+                            match std::mem::replace(&mut frame.pixels, FramePixels::Png(Vec::new())) {
+                                FramePixels::Png(png) => raw_bytes = png,
+                                FramePixels::Bgra(bgra) if external && !straight_alpha => raw_bytes = bgra,
+                                FramePixels::Bgra(bgra) => {
+                                    let rgba = bgra_to_rgba(&bgra, straight_alpha);
+                                    if format == "png" {
+                                        raw_bytes = tokio::task::spawn_blocking(move || encode_rgba_png(&rgba, width as u32, height as u32)).await??;
+                                    } else {
+                                        pixels = Some(image::RgbaImage::from_raw(width as u32, height as u32, rgba).context("Invalid captured RGBA frame size")?);
+                                    }
+                                }
                             }
                         }
                         let index = sample_index / sampling.samples;
@@ -299,24 +319,30 @@ impl Session {
                             if let Some(image) = pixels.as_ref() {
                                 let image = image.clone();
                                 previews.spawn_blocking(move || image_thumbnail(image::DynamicImage::ImageRgba8(image), index + 1));
+                            } else if raw_bgra && external && !straight_alpha {
+                                let bgra = raw_bytes.clone();
+                                let (w, h) = (width as u32, height as u32);
+                                previews.spawn_blocking(move || {
+                                    let rgba = image::RgbaImage::from_raw(w, h, bgra_opaque_to_rgba(&bgra)).context("Invalid preview BGRA frame size")?;
+                                    image_thumbnail(image::DynamicImage::ImageRgba8(rgba), index + 1)
+                                });
                             } else {
-                                let png = frame.png.clone();
+                                let png = raw_bytes.clone();
                                 previews.spawn_blocking(move || thumbnail(png, index + 1));
                             }
                             next_preview = Instant::now() + Duration::from_millis(250);
                         }
                         let submitted = Instant::now();
                         if let Some(input) = input.as_mut() {
-                            let bytes = pixels.as_ref().map(|image|image.as_raw()).unwrap_or(&frame.png);
+                            let bytes = pixels.as_ref().map(|image| image.as_raw().as_slice()).unwrap_or(&raw_bytes);
                             tokio::time::timeout(Duration::from_secs(30), input.write_all(bytes)).await
                                 .context("Encoder input timed out")?.map_err(|error| encoder_failure(&log, error))?;
                         } else if let Some(mut sink)=image_output.take() {
-                            let png=std::mem::take(&mut frame.png);
                             image_output = file_step(&mut writing, move || {
-                                sink.push(index, png, pixels)?;
+                                sink.push(index, raw_bytes, pixels)?;
                                 if index + 1 == count { sink.finish()?; Ok(None) } else { Ok(Some(sink)) }
                             }).await?;
-                        } else { tokio::fs::write(&output, &frame.png).await?; }
+                        } else { tokio::fs::write(&output, &raw_bytes).await?; }
                         let submit_ms = submitted.elapsed().as_secs_f64() * 1000.0;
                         let total_ms = frame.started.elapsed().as_secs_f64() * 1000.0;
                         let mut exports = self.exports.lock().await;
