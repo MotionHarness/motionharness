@@ -9,4 +9,4 @@ Shared Rust infrastructure for managed external tools and model downloads across
 - `fs_util`: Cross-platform private directory enforcement, exclusive lock files, atomic `rename_new`, and version-verified file-level hardlink tree import (with cross-volume copy fallback).
 - `manager`: In-process singleflight `AssetManager` deduplicating concurrent callers with progress subscription and cooperative cancellation.
 - `paths`: Cross-platform cache roots (`MH_CACHE_DIR`, macOS `Library/Caches/mh`, Linux XDG, Windows `%LOCALAPPDATA%\mh\cache-v2`) and host-injected `StoragePolicy`.
-- `pnpm`, `cef`, `media`: Pinned shared providers for native Rust `pnpm 12`, the managed CEF render runtime, and FFmpeg / FFprobe.
+- `pnpm`, `cef`, `headless_shell`, `media` provide pinned versions of native Rust `pnpm 12`, managed CEF, Chrome Headless Shell for H.264 compatibility, and FFmpeg / FFprobe.

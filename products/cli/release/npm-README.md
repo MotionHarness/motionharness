@@ -21,9 +21,11 @@ npx @motionharness/cli --help
 ```
 
 The CLI requires Node.js 22.15+ (x64 Node.js on Intel Macs). Projects that need dependencies installed also
-require pnpm 10 or later. Preview and export use the managed CEF runtime by default (downloaded on demand on first use; set `MH_CEF_RUNTIME_DIR` to point to a local copy) and do not silently fall back to system Chrome/Edge. Pass `--engine chromium` or set `MH_RENDER_ENGINE=chromium` (or `auto`) to use Google Chrome, Chromium, Microsoft Edge, or `MH_BROWSER_PATH`; `mh doctor` reports the engine it resolved. A new
+require pnpm 10 or later. Preview and export start with managed CEF by default. Set `MH_CEF_RUNTIME_DIR` to use a local copy. `mh doctor` reports the initial engine. A new
 Pro project needs registry access to its matching `@motionharness/sdk` and other
 dependencies. Run `mh skill` for the authoring and Agent guide.
+
+If CEF lacks H.264 support and a project uses local H.264 MP4 footage, MotionHarness switches that session to a compatible Chromium browser for validation, preview and export. `mh open` reports the reason and source in `renderEngineFallback`. The same compatibility check applies to `mh preview --file ... --check-playback`. If set, `MH_BROWSER_PATH` is authoritative. Otherwise the CLI tries cached Chrome Headless Shell, a system Chrome/Chromium/Edge installation, then a verified Headless Shell download. Set `MH_BROWSER_AUTO_DOWNLOAD=0` to disable that download. Set `MH_RENDER_ENGINE=cef` or `chromium` before starting the daemon to pin the engine. `mh render --engine` applies only to the current export.
 
 Use `mh render ./clip.wav --project ./my-project` to export the audio mix, or
 `mh render ./frames.zip --project ./my-project` for a numbered PNG sequence.

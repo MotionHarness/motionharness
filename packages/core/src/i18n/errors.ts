@@ -4,6 +4,7 @@ export const errorMessages = {
   ...hostErrorMessages,
   '如果本地 MotionHarness 服务已退出，请先重新启动服务；服务恢复后，此页会自动尝试重连。': 'If the local MotionHarness service has exited, restart it first. This page will retry when the service returns.',
   '当前源码无法预览：{0}': 'Current source is not in the preview: {0}',
+  '恢复预览也失败了': 'Recovery preview also failed',
   '预览恢复失败。点击重试、播放或重新定位可再次尝试。': 'Preview recovery failed. Retry, play or seek to try again.',
 
   '预览失败，已保留最后一帧有效画面：{0}': 'Preview failed; retaining the last valid frame: {0}',

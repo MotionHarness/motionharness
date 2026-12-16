@@ -9,6 +9,12 @@ pub(super) struct CapturePage {
     used: Instant,
 }
 
+impl CapturePage {
+    pub(super) async fn close(self) {
+        let _ = self.page.close().await;
+    }
+}
+
 const COMPOSITION_CAPTURE_BRIDGE: &str = r#"<script>
 globalThis.__mhFrameConnect = bridge => {
   let serial = 0;
@@ -127,7 +133,7 @@ impl Session {
         };
         if force || cached.as_ref().is_some_and(|page| page.used.elapsed() >= Duration::from_secs(60)) {
             if let Some(capture) = cached.take() {
-                let _ = capture.page.close().await;
+                capture.close().await;
             }
         }
     }

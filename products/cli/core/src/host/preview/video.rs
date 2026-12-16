@@ -187,7 +187,7 @@ async fn inspect(options: &Value, project: &Path, cancel: &CancellationToken) ->
     }
     if result["audio"] == "included" { result["audioLevel"] = audio_level(&file, cancel).await; }
     if options["check-playback"] == true {
-        result["playback"] = playback::check(&file, result["duration"].as_f64().unwrap(), project, cancel).await?;
+        result["playback"] = playback::check(&file, result["duration"].as_f64().unwrap(), result["videoCodec"] == "h264", project, cancel).await?;
         unchanged(&file, &original)?;
     }
     if !frames_requested { unchanged(&file, &original)?; return Ok(result); }

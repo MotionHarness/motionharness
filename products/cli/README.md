@@ -67,7 +67,11 @@ MP4 保留 sRGB 明暗曲线，使用 BT.709 YUV 矩阵与视频范围，并同�
 使用主 CLI 创建和更新动效。开发安装方法、恢复方式和原生侧栏的当前限制见
 [达芬奇组件说明](../../packages/bridge/davinci/README.md)。
 
-默认情况下 CLI 使用按需受控下载的 CEF 运行时（可用 `MH_CEF_RUNTIME_DIR` 指定本地目录），不会静默回退系统 Chrome/Edge，也会忽略 `MH_BROWSER_PATH`。如需使用系统 Chrome/Chromium/Edge 或 `MH_BROWSER_PATH`，请显式传入 `--engine chromium`／`--engine auto` 或设置 `MH_RENDER_ENGINE=chromium`／`auto`（Chrome/Chromium 都找不到时再查找 Microsoft Edge；显式设置无效的 `MH_BROWSER_PATH` 会直接报错）。`mh doctor` 的 `browser` 字段报告找到的引擎、路径、来源和版本，`browser.launch.gpu` 报告 GPU 合成、光栅化和 WebGL 状态；软件合成时给出警告。`MH_BROWSER_ARGS` 可为 MotionHarness 启动的浏览器追加以空格分隔的 Chromium 开关（用于诊断，例如 `--use-angle=d3d11`），不能包含 `--headless`、`--remote-debugging-*`、`--user-data-dir`、`--mh-profile` 和 `--mh-log`。
+CLI 默认使用按需下载的 CEF 运行时，可通过 `MH_CEF_RUNTIME_DIR` 指定本地目录。遇到本地 H.264 MP4 素材时，如果 CEF 未声明支持 H.264，MotionHarness 会为当前工程会话切换到兼容的 Chromium，试渲染、CLI 预览和默认导出共用这一选择。`mh open` 返回的 `renderEngineFallback` 会说明原因和来源。`mh preview --file ... --check-playback` 也会检查 H.264 兼容性。普通工程仍使用 CEF，切换不会转码素材或改写工程配置。
+
+切换时若设置了 `MH_BROWSER_PATH`，只使用指定的浏览器。否则先尝试旧版缓存的 Chrome Headless Shell，再查找系统 Chrome、Chromium 或 Edge，仍不可用时按需下载校验过的 Headless Shell。`MH_BROWSER_AUTO_DOWNLOAD=0` 可禁止这次额外下载。`MH_RENDER_ENGINE=cef` 和 `MH_RENDER_ENGINE=chromium` 分别固定使用 CEF 和外部浏览器，`auto` 还允许在 CEF 不可用时选择系统浏览器。修改环境变量后请先保存工程，待导出完成后运行 `mh daemon stop` 再重新打开。`mh render --engine` 只覆盖本次导出。升级旧工程无需手动修改 `document.json` 或恢复记录。
+
+`mh doctor` 的 `browser` 字段报告初始引擎、路径、来源和版本，`browser.launch.gpu` 报告 GPU 合成、光栅化和 WebGL 状态。`MH_BROWSER_ARGS` 可追加以空格分隔的 Chromium 开关（例如 `--use-angle=d3d11`），不能包含 `--headless`、`--remote-debugging-*`、`--user-data-dir`、`--mh-profile` 和 `--mh-log`。
 
 MP4、MOV、GIF、WebP、APNG 和 PNG 序列导出用多个并行截图 worker，每个 worker 是一个独立的无头浏览器进程；
 同一浏览器的多个窗口共用一个合成器，加窗口不再变快。
