@@ -255,6 +255,14 @@ impl Session {
         source_aspect: bool,
     ) -> Result<Value> {
         let media = original.media();
+        if media.mime == "video/mp4" && self.wants_h264_check()? {
+            let candidate = original.clone();
+            let h264 = self.jobs.spawn_blocking(move || match candidate {
+                BrowserOriginal::Bytes(bytes, _) => Ok(originals::has_h264(&bytes)),
+                BrowserOriginal::File(file) => file.read_at(0, |file| originals::file_has_h264(file)),
+            }).await??;
+            if h264 { self.ensure_h264_browser().await?; }
+        }
         let size = original.size();
         let lease = BrowserOriginalLease { session: self, id: uuid::Uuid::new_v4() };
         self.browser_originals.lock().unwrap().insert(lease.id, original);

@@ -274,6 +274,7 @@ pub struct Session {
     writer: Mutex<Option<ProjectWriter>>,
     mutation: Mutex<()>,
     chrome: Mutex<Option<Chrome>>,
+    h264_browser: OnceCell<Option<browser::Discovered>>,
     preview_page: Mutex<Option<preview::CapturePage>>,
     platform: RwLock<Value>,
     builds: RwLock<HashMap<String, PathBuf>>,
@@ -365,6 +366,7 @@ impl Session {
             writer: Mutex::new(Some(writer)),
             mutation: Mutex::new(()),
             chrome: Mutex::new(None),
+            h264_browser: OnceCell::new(),
             preview_page: Mutex::new(None),
             platform: RwLock::new(json!({})),
             builds: RwLock::new(HashMap::new()),
@@ -406,7 +408,12 @@ impl Session {
         let studio_base = self.studio_base.lock().unwrap();
         let url = studio_base.as_ref().map(|base| format!("{}{base}", self.url.trim_end_matches(&self.base))).unwrap_or_else(|| self.url.clone());
         let api = if studio_base.is_some() { format!("/session/{}/api", self.token) } else { "/api".into() };
-        json!({"sessionId":self.id,"directory":self.root,"url":url,"sessionUrl":self.url,"api":api,"pid":std::process::id(),"scratch":self.scratch.path(),"telemetrySession":self.id})
+        let mut descriptor = json!({"sessionId":self.id,"directory":self.root,"url":url,"sessionUrl":self.url,"api":api,"pid":std::process::id(),"scratch":self.scratch.path(),"telemetrySession":self.id});
+        if let Some(Some(found)) = self.h264_browser.get() {
+            descriptor["renderEngine"] = json!("chromium");
+            descriptor["renderEngineFallback"] = json!({"reason":"h264","source":found.source});
+        }
+        descriptor
     }
     async fn open_browser(&self, wait: bool) -> Result<Value> {
         let time = super::studio::now();
@@ -471,6 +478,52 @@ impl Session {
             }
         }
         Ok(page)
+    }
+    pub(super) fn wants_h264_check(&self) -> Result<bool> {
+        Ok(!self.h264_browser.initialized() && browser::Engine::from_env()?.allows_media_fallback())
+    }
+    async fn ensure_h264_browser(&self) -> Result<()> {
+        if !self.wants_h264_check()? { return Ok(()); }
+        self.h264_browser.get_or_try_init(|| async {
+            {
+                let browser = self.chrome.lock().await;
+                let current = browser.as_ref().context("Session browser is not ready")?;
+                if current.kind() != browser::BrowserKind::Cef || current.supports_h264(&self.cancel).await? {
+                    return Ok::<_, anyhow::Error>(None);
+                }
+            }
+            let replacement = Chrome::launch_h264(self.scratch.path(), &self.cancel).await?;
+            let found = replacement.discovered.clone();
+            let previous = {
+                let mut preview = self.preview_page.lock().await;
+                if let Some(capture) = preview.take() { capture.close().await; }
+                let mut chrome = self.chrome.lock().await;
+                if self.cancel.is_cancelled() || chrome.is_none() {
+                    drop(chrome);
+                    drop(preview);
+                    let _ = replacement.close().await;
+                    bail!("Session is closing");
+                }
+                chrome.replace(replacement)
+            };
+            if let Some(previous) = previous { let _ = previous.close().await; }
+            eprintln!("Session {}: CEF lacks H.264 support, using Chromium ({})", self.id, found.source);
+            Ok(Some(found))
+        }).await?;
+        Ok(())
+    }
+
+    async fn ensure_video_references(&self, references: &[Value]) -> Result<()> {
+        if !self.wants_h264_check()? { return Ok(()); }
+        for reference in references.iter().filter(|reference| reference["kind"] == "video") {
+            let original = self.open_original(domain::string(&reference["$asset"])?).await?;
+            if original.media.mime == "video/mp4" && self.jobs.spawn_blocking(move || {
+                original.read_at(0, |file| super::assets::file_has_h264(file))
+            }).await?? {
+                return self.ensure_h264_browser().await;
+            }
+        }
+        Ok(())
     }
     async fn execute_runtime(
         &self,
@@ -1469,6 +1522,9 @@ impl Session {
                         assets.verify(&reference)?;
                     }
                     domain::library::validate_removal(&active.state["document"], &next, active.state["sourceAssets"].as_array().unwrap())?;
+                }
+                if self.wants_h264_check()? && next.get("instances").is_some() && next["instances"] != active.state["document"]["instances"] {
+                    self.ensure_video_references(&domain::library::runtime_references(&next, &active.state["schema"], active.state["sourceAssets"].as_array().unwrap())?).await?;
                 }
                 self.assert_writer().await?;
                 if authored

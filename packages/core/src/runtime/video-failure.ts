@@ -7,6 +7,7 @@ export type MhMediaFailureReason = "error" | "timeout" | "exception" | "no-frame
 type FailureDescription = { code: string; message: MessageKey; nextAction: MessageKey };
 const retry: MessageKey = "请重新加载或重新导入视频后重试。";
 const compatibility: MessageKey = "建议先将视频转为 H.264（AVC）编码的 MP4，再重新导入。";
+const noAvc: MessageKey = "当前浏览器未声明支持 H.264 MP4。如果素材使用 H.264，请在 CLI 启动守护进程前设置 MH_RENDER_ENGINE=chromium，使用支持该编码的 Chrome 或 Edge。";
 const nativeErrors: Record<number, FailureDescription> = {
   1: { code: "video_load_aborted", message: "视频读取被中断。", nextAction: retry },
   2: { code: "video_read_failed", message: "视频素材读取失败。", nextAction: "请检查网络或文件访问权限，并尝试重新导入视频。" },
@@ -79,9 +80,11 @@ export function videoFrameFailure(video: HTMLVideoElement, stage: MhVideoFailure
   if (options.inputId) conditions.inputId = options.inputId;
   const nodeId = video.closest<HTMLElement>("[data-mh-node]")?.dataset.mhNode;
   if (nodeId) conditions.nodeId = nodeId;
-  const message = [options.message && localizeMessage(options.message), t(description.message)].filter(Boolean).join("\n");
+  const lacksAvc = (description.nextAction === compatibility || description.code === "video_no_frame")
+    && video.canPlayType('video/mp4; codecs="avc1.42E01E"') === "";
+  const message = [options.message && localizeMessage(options.message), t(description.message), lacksAvc && t(noAvc)].filter(Boolean).join("\n");
   return Object.assign(new Error(message, { cause }), {
     name: "MhVideoFrameError", code: description.code,
-    details: { stage: `video-${stage}`, originalName, conditions, nextAction: t(description.nextAction) },
+    details: { stage: `video-${stage}`, originalName, conditions, nextAction: t(lacksAvc ? noAvc : description.nextAction) },
   });
 }

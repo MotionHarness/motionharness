@@ -27,6 +27,50 @@ const scene = `export default function ({root, values}) {
   };
 }`;
 
+test('Standard recovery reads legacy parameter defaults without rewriting offline edits or hiding the initial failure', {timeout: 90000}, async t => {
+  const f = await nativeFixture(t, 'standard-legacy-recovery');
+  const {directory} = await f.standardProject('legacy', {config: {parameters, width: 320, height: 180, duration: 2}, scene});
+  await f.run('close', directory);
+  const source = join(directory, 'src', 'scene.js');
+  const documentPath = join(directory, 'document.json');
+  const previewPath = join(directory, '.mh', 'preview.json');
+  const preview = JSON.parse(await readFile(previewPath, 'utf8'));
+  delete preview.document.values;
+  delete preview.document.followDefaults;
+  const legacy = JSON.stringify({...preview.document, title: 'Offline edit'});
+  await writeFile(documentPath, legacy);
+  await writeFile(previewPath, JSON.stringify(preview));
+  await writeFile(source, `export default () => { throw new Error('first render failed'); };`);
+  const recovered = await sessionApi(await f.run('open', directory)).state();
+  assert.equal(recovered.recovered, true);
+  assert.equal(recovered.document.title, 'Offline edit');
+  assert.equal(recovered.document.values.color, parameters.color.default);
+  assert.deepEqual(recovered.document.followDefaults, Object.keys(parameters));
+  assert.equal(recovered.documentConflict, undefined);
+  assert.match(recovered.error, /first render failed/);
+  assert.equal(await readFile(documentPath, 'utf8'), legacy);
+  await f.run('close', directory);
+
+  await writeFile(documentPath, '{');
+  const fallback = await sessionApi(await f.run('open', directory)).state();
+  assert.equal(fallback.document.values.title, parameters.title.default);
+  assert.ok(fallback.documentConflict);
+  assert.equal(await readFile(documentPath, 'utf8'), '{');
+  await f.run('close', directory);
+
+  preview.document.values = {color: 'invalid'};
+  await writeFile(previewPath, JSON.stringify(preview));
+  const partial = JSON.stringify({...preview.document, values: {color: '#0000ff'}});
+  await writeFile(documentPath, partial);
+  await assert.rejects(f.run('open', directory), /first render failed.*Recovery preview also failed.*Standard document values do not match/s);
+  assert.equal(await readFile(documentPath, 'utf8'), partial);
+
+  await writeFile(documentPath, JSON.stringify({...preview.document, values: {...recovered.document.values, color: '#0000ff'}}));
+  const state = await sessionApi(await f.run('open', directory)).state();
+  assert.equal(state.document.values.color, '#0000ff');
+  assert.equal(state.document.followDefaults, undefined);
+});
+
 test('Standard edits stay live across Studio, CLI, reload, render and VMG', {timeout: 180000}, async t => {
   const f = await nativeFixture(t, 'standard-params');
   const session = await f.standardProject('图表', {config: {parameters, width: 320, height: 180, duration: 2}, scene});

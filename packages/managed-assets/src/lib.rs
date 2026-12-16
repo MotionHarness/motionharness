@@ -2,6 +2,7 @@ pub mod archive;
 pub mod cef;
 pub mod engine;
 pub mod fs_util;
+pub mod headless_shell;
 pub mod manager;
 pub mod media;
 pub mod paths;

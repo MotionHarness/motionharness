@@ -8,8 +8,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn iso_tracks(bytes: &[u8]) -> Result<(bool, bool)> {
-    fn visit(bytes: &[u8], depth: usize, audio: &mut bool, video: &mut bool) -> Result<()> {
+#[derive(Default)]
+struct IsoTracks {
+    audio: bool,
+    video: bool,
+    h264: bool,
+}
+
+fn iso_tracks(bytes: &[u8]) -> Result<IsoTracks> {
+    fn visit(bytes: &[u8], depth: usize, tracks: &mut IsoTracks) -> Result<()> {
         let mut at = 0;
         while at + 8 <= bytes.len() {
             let short = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
@@ -34,22 +41,35 @@ fn iso_tracks(bytes: &[u8]) -> Result<(bool, bool)> {
             let kind = &bytes[at + 4..at + 8];
             if kind == b"hdlr" && depth == 3 && size >= header + 12 {
                 let handler = &bytes[at + header + 8..at + header + 12];
-                *audio |= handler == b"soun";
-                *video |= handler == b"vide";
+                tracks.audio |= handler == b"soun";
+                tracks.video |= handler == b"vide";
             }
-            if [b"moov", b"trak", b"mdia"]
+            if depth == 6 && matches!(kind, b"avc1" | b"avc3") {
+                tracks.h264 = true;
+            }
+            if [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd"]
                 .get(depth)
                 .is_some_and(|expected| kind == expected.as_slice())
             {
-                visit(&bytes[at + header..at + size], depth + 1, audio, video)?;
+                let payload = &bytes[at + header..at + size];
+                let children = if kind == b"stsd" {
+                    payload.get(8..).unwrap_or_default()
+                } else {
+                    payload
+                };
+                visit(children, depth + 1, tracks)?;
             }
             at += size;
         }
         Ok(())
     }
-    let (mut audio, mut video) = (false, false);
-    visit(bytes, 0, &mut audio, &mut video)?;
-    Ok((audio, video))
+    let mut tracks = IsoTracks::default();
+    visit(bytes, 0, &mut tracks)?;
+    Ok(tracks)
+}
+
+pub fn has_h264(bytes: &[u8]) -> bool {
+    bytes.get(4..8) == Some(b"ftyp") && iso_tracks(bytes).is_ok_and(|tracks| tracks.video && tracks.h264)
 }
 
 pub fn identify(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
@@ -119,17 +139,17 @@ pub fn identify(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
 
 fn iso_media_kind(
     ftyp: &[u8],
-    tracks: impl FnOnce() -> Result<(bool, bool)>,
+    tracks: impl FnOnce() -> Result<IsoTracks>,
 ) -> Result<(&'static str, &'static str)> {
     let brands = std::iter::once(&ftyp[8..12]).chain(ftyp[16..].chunks_exact(4));
     if brands.clone().any(|brand| brand == b"avif" || brand == b"avis") {
         return Ok(("image", "image/avif"));
     }
-    let (audio, video) = tracks()?;
-    if video {
+    let tracks = tracks()?;
+    if tracks.video {
         return Ok(("video", "video/mp4"));
     }
-    if audio || brands.clone().any(|brand| brand == b"M4A " || brand == b"M4B ") {
+    if tracks.audio || brands.clone().any(|brand| brand == b"M4A " || brand == b"M4B ") {
         return Ok(("audio", "audio/mp4"));
     }
     if brands.clone().any(|brand| {
@@ -159,41 +179,52 @@ fn identify_open_file(mut file: &fs::File) -> Result<(&'static str, &'static str
     if ftyp < 16 || ftyp > len || ftyp % 4 != 0 {
         return identify(&prefix);
     }
-    let read = |file: &mut &fs::File, at: u64, size: u64| -> Result<Vec<u8>> {
-        let mut bytes = vec![0; usize::try_from(size).context("ISO media box exceeds address space")?];
-        file.seek(SeekFrom::Start(at))?;
-        file.read_exact(&mut bytes)?;
-        Ok(bytes)
-    };
-    let ftyp = read(&mut file, 0, ftyp)?;
-    iso_media_kind(&ftyp, || {
-        let mut selected = Vec::new();
-        let mut at = 0u64;
-        while at + 8 <= len {
-            let head = read(&mut file, at, 8)?;
-            let short = u32::from_be_bytes(head[..4].try_into().unwrap());
-            let mut header = 8;
-            let size = if short == 1 {
-                if at + 16 > len {
-                    bail!("Truncated ISO media box");
-                }
-                header = 16;
-                u64::from_be_bytes(read(&mut file, at + 8, 8)?.try_into().unwrap())
-            } else if short == 0 {
-                len - at
-            } else {
-                u64::from(short)
-            };
-            if size < header || size > len - at {
-                bail!("Invalid ISO media box size");
-            }
-            if at > 0 && &head[4..8] == b"moov" {
-                selected.extend(read(&mut file, at, size)?);
-            }
-            at += size;
+    let ftyp = read_box(&mut file, 0, ftyp)?;
+    iso_media_kind(&ftyp, || file_tracks(file, len))
+}
+
+fn read_box(file: &mut &fs::File, at: u64, size: u64) -> Result<Vec<u8>> {
+    let mut bytes = vec![0; usize::try_from(size).context("ISO media box exceeds address space")?];
+    file.seek(SeekFrom::Start(at))?;
+    file.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+pub fn file_has_h264(file: &fs::File) -> Result<bool> {
+    let tracks = file_tracks(file, file.metadata()?.len())?;
+    Ok(tracks.video && tracks.h264)
+}
+
+fn file_tracks(mut file: &fs::File, len: u64) -> Result<IsoTracks> {
+    let mut selected = Vec::new();
+    let mut at = 0u64;
+    while at + 8 <= len {
+        let head = read_box(&mut file, at, 8)?;
+        if at == 0 && &head[4..8] != b"ftyp" {
+            return Ok(IsoTracks::default());
         }
-        iso_tracks(&selected)
-    })
+        let short = u32::from_be_bytes(head[..4].try_into().unwrap());
+        let mut header = 8;
+        let size = if short == 1 {
+            if at + 16 > len {
+                bail!("Truncated ISO media box");
+            }
+            header = 16;
+            u64::from_be_bytes(read_box(&mut file, at + 8, 8)?.try_into().unwrap())
+        } else if short == 0 {
+            len - at
+        } else {
+            u64::from(short)
+        };
+        if size < header || size > len - at {
+            bail!("Invalid ISO media box size");
+        }
+        if at > 0 && &head[4..8] == b"moov" {
+            selected.extend(read_box(&mut file, at, size)?);
+        }
+        at += size;
+    }
+    iso_tracks(&selected)
 }
 
 pub struct Assets {
@@ -710,6 +741,30 @@ mod integrity_tests {
         bytes.extend(kind);
         bytes.extend(body);
         bytes
+    }
+
+    #[test]
+    fn h264_requires_an_avc_sample_entry_not_a_brand_or_payload() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("footage.mp4");
+        for codec in [b"avc1", b"avc3", b"vp09", b"av01", b"hvc1"] {
+            let mut description = vec![0, 0, 0, 0, 0, 0, 0, 1];
+            description.extend(iso_box(codec, b"avc1"));
+            let table = iso_box(b"stbl", &iso_box(b"stsd", &description));
+            let mut handler = iso_box(b"hdlr", b"\0\0\0\0\0\0\0\0vide");
+            handler.extend(iso_box(b"minf", &table));
+            let bytes = [
+                iso_box(b"ftyp", b"isom\0\0\0\0avc1"),
+                iso_box(b"mdat", &vec![0; 100_000]),
+                iso_box(b"moov", &iso_box(b"trak", &iso_box(b"mdia", &handler))),
+            ].concat();
+            let expected = matches!(codec, b"avc1" | b"avc3");
+            fs::write(&path, &bytes)?;
+            assert_eq!(has_h264(&bytes), expected);
+            assert_eq!(file_has_h264(&fs::File::open(&path)?)?, expected);
+            assert_eq!(identify_file(&path)?, ("video", "video/mp4"));
+        }
+        Ok(())
     }
 
     #[test]

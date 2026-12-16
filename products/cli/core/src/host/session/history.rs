@@ -118,6 +118,11 @@ impl Session {
                 json!((domain::number(&active.state["document"]["revision"])? + 1.0) as u64);
             let candidate = self.prepare(target.snapshot, epoch).await?;
             domain::document::validate(&target.document, &candidate.state["schema"])?;
+            self.ensure_video_references(&domain::library::runtime_references(
+                &target.document,
+                &candidate.state["schema"],
+                candidate.state["sourceAssets"].as_array().unwrap(),
+            )?).await?;
             let validation = self
                 .execute_runtime(&candidate.state, &target.document, RuntimeOperation::TrialRender)
                 .await?;

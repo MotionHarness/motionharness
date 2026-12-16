@@ -838,7 +838,7 @@ fn leaf(spec: &Spec, name: &'static str, standard: bool) -> Command {
     if spec.path == "render" {
         command = command.mut_arg("output", |arg| arg.help("Output .png, .mp4, .mov, .gif, .webp, .apng, .zip (PNG sequence) or .wav; relative to terminal working directory, even with --project; format follows the extension"))
             .mut_arg("owner", |arg| arg.help("Client task identifier, persisted separately from export settings"))
-            .mut_arg("engine", |arg| arg.value_parser(["cef", "auto", "chromium"]).help("Render engine: cef (default, managed CEF), auto (managed CEF, falling back to system Chrome/Edge) or chromium"))
+            .mut_arg("engine", |arg| arg.value_parser(["cef", "auto", "chromium"]).help("Override the export engine with cef, auto or chromium. By default, use managed CEF with automatic Chromium fallback for unsupported H.264 footage."))
             .mut_arg("performance", |arg| arg.help("Also record per-frame and stage timings; the result names the saved report"));
     }
     if spec.path == "preview" {

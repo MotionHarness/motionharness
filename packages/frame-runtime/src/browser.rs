@@ -74,6 +74,16 @@ pub fn hardware_gpu_args() -> &'static [&'static str] {
     }
 }
 
+pub fn is_headless_shell(executable: &Path) -> bool {
+    executable
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            let lower = name.to_ascii_lowercase();
+            lower.contains("chrome-headless-shell") || lower.contains("headless_shell")
+        })
+}
+
 pub struct BrowserProfile {
     profile: tempfile::TempDir,
 }
@@ -134,16 +144,17 @@ impl BrowserProfile {
         unlimited_frames: bool,
         extra: &[String],
     ) -> Result<()> {
-        let _ = executable;
         let log = std::fs::File::create(self.profile.path().join("chrome.log"))?;
-        command.args([
-            "--headless=new",
-            "--disable-infobars",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-extensions",
-            "--no-startup-window",
-        ]);
+        if !is_headless_shell(executable) {
+            command.args([
+                "--headless=new",
+                "--disable-infobars",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-extensions",
+                "--no-startup-window",
+            ]);
+        }
         command
             .args([
                 "--remote-debugging-port=0",
@@ -399,9 +410,23 @@ mod tests {
     use std::io::Write;
 
     #[test]
-    fn chrome_configuration_includes_headless_and_debugging_flags() -> Result<()> {
+    fn headless_shell_omits_full_chrome_only_flags() -> Result<()> {
+        assert!(is_headless_shell(Path::new("/cache/chrome-headless-shell")));
+        assert!(is_headless_shell(Path::new(r"C:\cache\chrome-headless-shell.exe")));
+        assert!(!is_headless_shell(Path::new("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")));
         let scratch = tempfile::tempdir()?;
         let profile = BrowserProfile::new(scratch.path())?;
+        let mut shell_cmd = tokio::process::Command::new("/cache/chrome-headless-shell");
+        profile.configure(&mut shell_cmd, false, false, &[])?;
+        let shell_args: Vec<String> = shell_cmd
+            .as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(!shell_args.iter().any(|arg| arg == "--headless=new"));
+        assert!(!shell_args.iter().any(|arg| arg == "--no-startup-window"));
+        assert!(shell_args.iter().any(|arg| arg == "--remote-debugging-port=0"));
+
         let mut chrome_cmd = tokio::process::Command::new("/usr/bin/google-chrome");
         profile.configure(&mut chrome_cmd, false, false, &[])?;
         let chrome_args: Vec<String> = chrome_cmd

@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::{path::Path, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-pub(super) async fn check(file: &Path, duration: f64, project: &Path, cancel: &CancellationToken) -> Result<Value> {
+pub(super) async fn check(file: &Path, duration: f64, h264: bool, project: &Path, cancel: &CancellationToken) -> Result<Value> {
     let deadline = Duration::try_from_secs_f64(duration + 30.0).context("Media duration is too large for playback")?;
     let directory = project.join(".tmp/previews");
     tokio::fs::create_dir_all(&directory).await?;
@@ -15,7 +15,21 @@ pub(super) async fn check(file: &Path, duration: f64, project: &Path, cancel: &C
     let document = scratch.path().join("playback.html");
     tokio::fs::write(&document, html).await?;
     let url = url::Url::from_file_path(document).map_err(|_| anyhow::anyhow!("Cannot represent playback page as a local URL"))?;
-    let chrome = Chrome::launch(scratch.path(), cancel).await?;
+    let engine = browser::Engine::from_env()?;
+    let mut chrome = Chrome::launch(scratch.path(), cancel).await?;
+    if h264 && engine.allows_media_fallback() && chrome.kind() == browser::BrowserKind::Cef {
+        match chrome.supports_h264(cancel).await {
+            Ok(true) => {}
+            Ok(false) => {
+                chrome.close().await?;
+                chrome = Chrome::launch_h264(scratch.path(), cancel).await?;
+            }
+            Err(error) => {
+                let _ = chrome.close().await;
+                return Err(error);
+            }
+        }
+    }
     let work = async {
         let page = chrome.new_page(url.as_str()).await?;
         page.click_selector("#play").await?;

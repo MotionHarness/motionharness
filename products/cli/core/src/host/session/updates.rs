@@ -32,6 +32,22 @@ impl Drop for Building<'_> {
     }
 }
 
+fn recovery_document(mut document: Value, schema: &Value) -> Result<Value> {
+    if domain::standard::is_standard(schema)
+        && domain::standard::is_standard(&document)
+        && schema["parameters"].as_object().is_some_and(|parameters| !parameters.is_empty())
+        && document.get("values").is_none()
+        && document.get("followDefaults").is_none()
+    {
+        let mut defaults = domain::standard::create(schema)?;
+        document["values"] = defaults["values"].take();
+        document["followDefaults"] = defaults["followDefaults"].take();
+    }
+    domain::normalize_numbers(&mut document);
+    domain::document::validate(&document, schema)?;
+    Ok(document)
+}
+
 impl Session {
     pub(super) async fn retire_builds(&self) -> Result<()> {
         if self.cancel.is_cancelled() || self.building.load(Ordering::SeqCst) > 0 { return Ok(()); }
@@ -101,16 +117,23 @@ impl Session {
         }
         .await;
         if let Err(error) = first {
-            let record = recovered.context(format!("{error:#}"))?;
+            let Some(record) = recovered else { return Err(error); };
             let pending = self.pending.lock().await.clone();
-            let source = tempfile::Builder::new().prefix("recovery-source-").tempdir_in(self.scratch.path())?;
-            record.snapshot.materialize(&self.root, source.path())?;
-            workspace::prepare_snapshot_dependencies(&self.root, &record.snapshot, source.path(), &self.cancel).await?;
-            self.prepare_platform(source.path(), &record.snapshot).await?;
-            let mut candidate = self.prepare(record.snapshot, 0).await?;
-            candidate.recovered = Some(record.document);
-            candidate.cause = Some(format!("{error:#}"));
-            self.activate(candidate, &[], None, None).await?;
+            let cause = format!("{error:#}");
+            let recovery = async {
+                let source = tempfile::Builder::new().prefix("recovery-source-").tempdir_in(self.scratch.path())?;
+                record.snapshot.materialize(&self.root, source.path())?;
+                workspace::prepare_snapshot_dependencies(&self.root, &record.snapshot, source.path(), &self.cancel).await?;
+                self.prepare_platform(source.path(), &record.snapshot).await?;
+                let mut candidate = self.prepare(record.snapshot, 0).await?;
+                candidate.recovered = Some(record.document);
+                candidate.cause = Some(cause.clone());
+                self.activate(candidate, &[], None, None).await
+            }.await;
+            if let Err(failure) = recovery {
+                if format!("{failure:#}") == cause { return Err(error); }
+                return Err(failure.context(format!("{cause}\nRecovery preview also failed")));
+            }
             *self.pending.lock().await = pending;
         }
         self.assert_writer().await?;
@@ -216,6 +239,20 @@ impl Session {
             .write()
             .await
             .insert(generation.clone(), directory.clone());
+        if self.wants_h264_check()? {
+            let assets = directory.join("assets");
+            let h264 = self.jobs.spawn_blocking(move || -> Result<bool> {
+                if !assets.is_dir() { return Ok(false); }
+                for entry in fs::read_dir(assets)? {
+                    let path = entry?.path();
+                    if path.is_file() && crate::host::assets::file_has_h264(&fs::File::open(path)?).unwrap_or(false) {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }).await??;
+            if h264 { self.ensure_h264_browser().await?; }
+        }
         *phase = "discovering";
         building.phase(phase);
         let schema = if project_type == "standard" { config.clone() } else {
@@ -312,15 +349,14 @@ impl Session {
                 bail!("Document changed; inspect before migrating");
             }
             let initial_hash = recovery::document_hash(&self.root)?;
+            let current_recovery_document = || {
+                recovery_document(files::json(&self.root.join("document.json"))?, &candidate.state["schema"])
+            };
             let prepare_document = (|| -> Result<Value> {
                 if let Some(document) = &candidate.recovered {
-                    if let Ok(current) = files::json(&self.root.join("document.json")) {
-                        if domain::document::validate(&current, &candidate.state["schema"]).is_ok()
-                        {
-                            return Ok(current);
-                        }
-                    }
-                    return Ok(document.clone());
+                    return current_recovery_document().or_else(|_| {
+                        recovery_document(document.clone(), &candidate.state["schema"])
+                    });
                 }
                 if let Some(active) = &baseline {
                     return domain::migration::reconcile(
@@ -364,16 +400,18 @@ impl Session {
             };
             domain::normalize_numbers(&mut document);
             domain::document::validate(&document, &candidate.state["schema"])?;
+            let references = domain::library::runtime_references(
+                &document,
+                &candidate.state["schema"],
+                candidate.state["sourceAssets"].as_array().unwrap(),
+            )?;
             {
                 let assets = self.assets.lock().await;
-                for reference in domain::library::runtime_references(
-                    &document,
-                    &candidate.state["schema"],
-                    candidate.state["sourceAssets"].as_array().unwrap(),
-                )? {
-                    assets.verify(&reference)?;
+                for reference in &references {
+                    assets.verify(reference)?;
                 }
             }
+            self.ensure_video_references(&references).await?;
             let validated = match self
                 .execute_runtime(&candidate.state, &document, RuntimeOperation::TrialRender)
                 .await
@@ -385,8 +423,15 @@ impl Session {
                         .as_ref()
                         .filter(|saved| **saved != document)
                     {
-                        document = saved.clone();
-                        domain::document::validate(&document, &candidate.state["schema"])?;
+                        let fallback = recovery_document(saved.clone(), &candidate.state["schema"])?;
+                        if fallback == document { return Err(error); }
+                        let fallback_references = domain::library::runtime_references(
+                            &fallback,
+                            &candidate.state["schema"],
+                            candidate.state["sourceAssets"].as_array().unwrap(),
+                        )?;
+                        self.ensure_video_references(&fallback_references).await?;
+                        document = fallback;
                         self.execute_runtime(&candidate.state, &document, RuntimeOperation::TrialRender)
                             .await?
                     } else {
@@ -417,8 +462,7 @@ impl Session {
                 continue;
             }
             let hash = if candidate.recovered.is_some() {
-                if files::json(&self.root.join("document.json"))
-                    .is_ok_and(|current| current == document)
+                if current_recovery_document().is_ok_and(|current| current == document)
                 {
                     initial_hash.unwrap_or_default()
                 } else {

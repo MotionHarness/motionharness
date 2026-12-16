@@ -1706,6 +1706,7 @@ export default {
   "请重新加载或重新导入视频后重试。": "Reload or reimport the video and try again.",
   "请检查网络或文件访问权限，并尝试重新导入视频。": "Check the network or file access permissions and try reimporting the video.",
   "建议先将视频转为 H.264（AVC）编码的 MP4，再重新导入。": "Try converting the video to an MP4 encoded with H.264 (AVC), then import it again.",
+  "当前浏览器未声明支持 H.264 MP4。如果素材使用 H.264，请在 CLI 启动守护进程前设置 MH_RENDER_ENGINE=chromium，使用支持该编码的 Chrome 或 Edge。": "This browser does not report H.264 MP4 support. For H.264 footage, set MH_RENDER_ENGINE=chromium before starting the CLI daemon to use a compatible Chrome or Edge installation.",
   "建议先将视频转为 H.264（AVC）编码的 MP4，再重新导入。当前尚不能确定原因，可能是视频轨无法解码或素材加载状态变化。": "Try converting the video to an MP4 encoded with H.264 (AVC), then import it again. The cause is not yet known: the video track may not be decodable, or the asset loading state may have changed.",
   "诊断信息": "Diagnostic details",
   "MotionHarness 背景": "MotionHarness background",

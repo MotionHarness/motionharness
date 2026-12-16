@@ -27,6 +27,7 @@ pub use mh_frame_runtime::{page_error, session::BrowserKind};
 pub enum Engine {
     Auto,
     #[default]
+    PreferCef,
     Cef,
     Chromium,
 }
@@ -34,7 +35,8 @@ pub enum Engine {
 impl Engine {
     pub fn parse(value: &str) -> Result<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "" | "cef" => Ok(Self::Cef),
+            "" => Ok(Self::PreferCef),
+            "cef" => Ok(Self::Cef),
             "auto" => Ok(Self::Auto),
             "chromium" | "chrome" => Ok(Self::Chromium),
             other => bail!("Render engine must be auto, cef or chromium, not {other}"),
@@ -44,9 +46,13 @@ impl Engine {
     pub fn from_env() -> Result<Self> {
         match std::env::var("MH_RENDER_ENGINE") {
             Ok(value) => Self::parse(&value),
-            Err(std::env::VarError::NotPresent) => Ok(Self::Cef),
+            Err(std::env::VarError::NotPresent) => Ok(Self::default()),
             Err(_) => bail!("MH_RENDER_ENGINE must be valid Unicode"),
         }
+    }
+
+    pub fn allows_media_fallback(self) -> bool {
+        matches!(self, Self::PreferCef | Self::Auto)
     }
 }
 
@@ -241,7 +247,7 @@ pub struct Chrome {
     backend: ChromeBackend,
     process: OwnedProcess,
     profile: BrowserProfile,
-    kind: BrowserKind,
+    pub discovered: Discovered,
 }
 
 #[derive(Debug, Clone)]
@@ -322,7 +328,7 @@ fn discover_system_chromium() -> Result<Discovered> {
 
 pub fn discover_for(engine: Engine, allow_download: bool) -> Result<Discovered> {
     match engine {
-        Engine::Cef => {
+        Engine::Cef | Engine::PreferCef => {
             if let Some(runtime) = managed_cef::resolve_from_env()? {
                 return discovered_from_cef(runtime);
             }
@@ -480,6 +486,75 @@ pub fn hardware_compositing(report: &Value) -> Option<bool> {
 }
 
 impl Chrome {
+    pub async fn supports_h264(&self, cancel: &CancellationToken) -> Result<bool> {
+        let page = self.new_page("about:blank").await?;
+        let supported = evaluate(&page, r#"Boolean(document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"'))"#.into(), cancel, Duration::from_secs(5)).await;
+        let _ = page.close().await;
+        Ok(supported? == true)
+    }
+
+    pub async fn launch_h264(scratch: &Path, cancel: &CancellationToken) -> Result<Self> {
+        let extra = extra_arguments()?;
+        let configured = std::env::var_os("MH_BROWSER_PATH").is_some();
+        let mut failures = Vec::new();
+        let sources: &[&str] = if configured { &["override"] } else { &["cached", "system", "download"] };
+        let mut tried = Vec::new();
+        let mut cached_failed = false;
+        for &source in sources {
+            if cancel.is_cancelled() { bail!("Browser launch cancelled"); }
+            if source == "download" && cached_failed { continue; }
+            let token = cancel.clone();
+            let candidate = tokio::task::spawn_blocking(move || -> Result<Option<Discovered>> {
+                if matches!(source, "override" | "system") {
+                    return discover_for(Engine::Chromium, false).map(Some);
+                }
+                let cache = crate::runtime_resources::cache_base()?;
+                let Some(path) = mh_managed_assets::headless_shell::resolve(&cache, source == "download", || token.is_cancelled())? else {
+                    return Ok(None);
+                };
+                Ok(Some(Discovered {
+                    kind: BrowserKind::Chromium,
+                    path: platform::canonicalize(&path)?,
+                    source: "managed-headless-shell",
+                    version: Some(mh_managed_assets::headless_shell::VERSION.into()),
+                }))
+            }).await?;
+            let found = match candidate {
+                Ok(Some(found)) => found,
+                Ok(None) => {
+                    if source == "download" && !mh_managed_assets::auto_download_enabled("MH_BROWSER_AUTO_DOWNLOAD") {
+                        failures.push("download: automatic download disabled".into());
+                    }
+                    continue;
+                }
+                Err(error) => {
+                    if cancel.is_cancelled() { bail!("Browser launch cancelled"); }
+                    if source == "cached" { cached_failed = true; }
+                    failures.push(format!("{source}: {error:#}"));
+                    continue;
+                }
+            };
+            if tried.contains(&found.path) { continue; }
+            tried.push(found.path.clone());
+            let chrome = match Self::launch_discovered_once(&found, scratch, cancel, false, false, &extra).await {
+                Ok(chrome) => chrome,
+                Err(error) => {
+                    if cancel.is_cancelled() { bail!("Browser launch cancelled"); }
+                    failures.push(format!("{source}: {error:#}"));
+                    continue;
+                }
+            };
+            match chrome.supports_h264(cancel).await {
+                Ok(true) => return Ok(chrome),
+                Ok(false) => failures.push(format!("{source}: H.264 unsupported")),
+                Err(error) => failures.push(format!("{source}: {error:#}")),
+            }
+            let _ = chrome.close().await;
+            if cancel.is_cancelled() { bail!("Browser launch cancelled"); }
+        }
+        bail!("CEF cannot decode H.264 MP4 and no compatible browser was available. Set MH_BROWSER_PATH to a compatible Chrome or Edge or enable MH_BROWSER_AUTO_DOWNLOAD. {}", failures.join("; "))
+    }
+
     pub async fn launch(scratch: &Path, cancel: &CancellationToken) -> Result<Self> {
         Self::launch_with(scratch, cancel, false, false, Engine::from_env()?).await
     }
@@ -489,17 +564,7 @@ impl Chrome {
         cancel: &CancellationToken,
         unlimited_frames: bool,
     ) -> Result<Self> {
-        Self::launch_export_with_engine(scratch, cancel, unlimited_frames, Engine::from_env()?)
-            .await
-    }
-
-    pub async fn launch_export_with_engine(
-        scratch: &Path,
-        cancel: &CancellationToken,
-        unlimited_frames: bool,
-        engine: Engine,
-    ) -> Result<Self> {
-        Self::launch_with(scratch, cancel, true, unlimited_frames, engine).await
+        Self::launch_with(scratch, cancel, true, unlimited_frames, Engine::from_env()?).await
     }
 
     async fn launch_discovered_once(
@@ -582,7 +647,7 @@ impl Chrome {
             backend,
             process,
             profile,
-            kind: discovered.kind,
+            discovered: discovered.clone(),
         })
     }
 
@@ -595,8 +660,16 @@ impl Chrome {
     ) -> Result<Self> {
         let extra = extra_arguments()?;
         let discovered = tokio::task::spawn_blocking(move || discover_for(engine, true)).await??;
+        Self::launch_resolved(&discovered, scratch, cancel, capture, unlimited_frames, extra).await
+    }
+
+    pub async fn launch_resolved_export(discovered: &Discovered, scratch: &Path, cancel: &CancellationToken, unlimited_frames: bool) -> Result<Self> {
+        Self::launch_resolved(discovered, scratch, cancel, true, unlimited_frames, extra_arguments()?).await
+    }
+
+    async fn launch_resolved(discovered: &Discovered, scratch: &Path, cancel: &CancellationToken, capture: bool, unlimited_frames: bool, extra: Vec<String>) -> Result<Self> {
         match Self::launch_discovered_once(
-            &discovered,
+            discovered,
             scratch,
             cancel,
             capture,
@@ -620,7 +693,7 @@ impl Chrome {
                 let mut fallback = extra;
                 fallback.push("--disable-gpu".to_owned());
                 Self::launch_discovered_once(
-                    &discovered,
+                    discovered,
                     scratch,
                     cancel,
                     capture,
@@ -658,7 +731,7 @@ impl Chrome {
     }
 
     pub fn kind(&self) -> BrowserKind {
-        self.kind
+        self.discovered.kind
     }
 
     pub fn connected(&self) -> bool {
@@ -797,8 +870,12 @@ mod capture_tests {
 
     #[test]
     fn parses_render_engine_names() -> Result<()> {
-        assert_eq!(Engine::default(), Engine::Cef);
-        assert_eq!(Engine::parse("")?, Engine::Cef);
+        assert_eq!(Engine::default(), Engine::PreferCef);
+        assert_eq!(Engine::parse("")?, Engine::PreferCef);
+        assert!(Engine::default().allows_media_fallback());
+        assert!(Engine::Auto.allows_media_fallback());
+        assert!(!Engine::Cef.allows_media_fallback());
+        assert!(!Engine::Chromium.allows_media_fallback());
         assert_eq!(Engine::parse("auto")?, Engine::Auto);
         assert_eq!(Engine::parse("CEF")?, Engine::Cef);
         assert_eq!(Engine::parse("chromium")?, Engine::Chromium);

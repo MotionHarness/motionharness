@@ -202,10 +202,11 @@ impl Session {
             if active.state["recovered"] == true { bail!("Export requires the current runnable workspace"); }
             recovery::verified_document_stamp(&self.root, &active.document_hash, None)?
                 .context("Export requires the current runnable workspace")?;
-            let render_engine = match input.get("renderEngine").and_then(Value::as_str) {
-                Some(value) => browser::Engine::parse(value)?,
-                None => browser::Engine::from_env()?,
-            };
+            let requested_engine = input
+                .get("renderEngine")
+                .and_then(Value::as_str)
+                .map(browser::Engine::parse)
+                .transpose()?;
             let mut snapshot = active.state;
             let (export_request, preview) = preview_request(&snapshot["document"]["settings"], &input["request"], &input["preview"])?;
             let state_directory = self.root.join(".mh");
@@ -222,6 +223,13 @@ impl Session {
                 let assets = self.assets.lock().await;
                 for reference in &inputs { assets.verify(reference).context("Original asset is unavailable for export")?; }
             }
+            let render_engine = match requested_engine {
+                None => self.chrome.lock().await.as_ref().context("Session browser is not ready")?.discovered.clone(),
+                Some(engine) => match self.h264_browser.get().and_then(Option::as_ref).filter(|_| engine.allows_media_fallback()) {
+                    Some(found) => found.clone(),
+                    None => tokio::task::spawn_blocking(move || browser::discover_for(engine, true)).await??,
+                },
+            };
             let composition_duration = snapshot["document"]["settings"]["duration"].as_f64();
             snapshot["exportPreview"] = preview;
             snapshot["recordPerformance"] = json!(input["recordPerformance"] == true);
@@ -250,7 +258,7 @@ impl Session {
                 if let Some(perf)=self.exports.lock().await.performance_mut(id) {
                     perf.started=request_started;
                     perf.report["stages"]["hostValidationMs"]=json!(metadata_started.duration_since(request_started).as_secs_f64()*1000.0);
-                    perf.report["environment"]=json!({"os":std::env::consts::OS,"architecture":std::env::consts::ARCH,"machine":machine,"cpuCount":std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1),"cli":crate::build_info::cli_version(),"cliBuild":binary_hash,"exportBuild":export_build,"sdk":sdk["version"],"browserPath":browser::discover_for(render_engine, false).ok().map(|found| found.path),"debug":cfg!(debug_assertions)});
+                    perf.report["environment"]=json!({"os":std::env::consts::OS,"architecture":std::env::consts::ARCH,"machine":machine,"cpuCount":std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1),"cli":crate::build_info::cli_version(),"cliBuild":binary_hash,"exportBuild":export_build,"sdk":sdk["version"],"browserPath":render_engine.path,"debug":cfg!(debug_assertions)});
                     perf.report["context"]["lockfileHash"]=json!(fs::read(self.root.join("pnpm-lock.yaml")).ok().map(|b|files::hash(&b)));
                     perf.stage("hostMetadataMs",metadata_started);
                 }
@@ -385,20 +393,18 @@ impl Session {
         self.exports.lock().await.end_upload(id, Some(path))
     }
 
-    async fn export_frame_pacing(&self, engine: browser::Engine) -> Result<FramePacing> {
+    async fn export_frame_pacing(&self, engine: &browser::Discovered) -> Result<FramePacing> {
         if let Some(unlimited) = configured_frame_pacing(std::env::var("MH_EXPORT_FRAME_RATE_LIMIT").ok().as_deref())? {
             return Ok(FramePacing::Configured(unlimited));
         }
-        let executable = tokio::task::spawn_blocking(move || browser::discover_for(engine, true))
-            .await??
-            .path;
+        let executable = engine.path.clone();
         if let Some(unlimited) = FRAME_PACING.lock().unwrap_or_else(|error| error.into_inner()).get(&executable).copied() {
             return Ok(FramePacing::Learned(executable, unlimited));
         }
         let report = match self.chrome.try_lock() {
             Ok(session) => match session.as_ref() {
-                Some(chrome) => browser::gpu_report(chrome, Duration::from_secs(3)).await.ok(),
-                None => None,
+                Some(chrome) if chrome.discovered.path == executable => browser::gpu_report(chrome, Duration::from_secs(3)).await.ok(),
+                _ => None,
             },
             Err(_) => None,
         };
@@ -411,7 +417,7 @@ impl Session {
         })
     }
 
-    async fn run_export(self: &Arc<Self>, id: &str, engine: browser::Engine, telemetry: &mut Value) -> Result<()> {
+    async fn run_export(self: &Arc<Self>, id: &str, engine: browser::Discovered, telemetry: &mut Value) -> Result<()> {
         let started = Instant::now();
         let mut chromes: Vec<Chrome> = Vec::new();
         let mut error_stage = "initialization";
@@ -433,7 +439,7 @@ impl Session {
             );
             let count = self.exports.lock().await.read(id)?["plan"]["frameCount"].as_u64().unwrap_or(1);
             let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-            pacing = self.export_frame_pacing(engine).await?;
+            pacing = self.export_frame_pacing(&engine).await?;
             let unlimited = pacing.unlimited();
             let concurrency = capture_workers(request["format"].as_str(), count, width, height, cores,
                 std::env::var("MH_EXPORT_WORKERS").ok().and_then(|v| v.parse().ok()), unlimited);
@@ -447,7 +453,7 @@ impl Session {
                 .context("Export capture admission was cancelled")?);
             let launch_started = Instant::now();
             let launched = futures::future::join_all((0..concurrency)
-                .map(|_| Chrome::launch_export_with_engine(self.scratch.path(), &self.cancel, unlimited, engine))).await;
+                .map(|_| Chrome::launch_resolved_export(&engine, self.scratch.path(), &self.cancel, unlimited))).await;
             let mut launch_error = None;
             for chrome in launched {
                 match chrome { Ok(chrome) => chromes.push(chrome), Err(error) => { launch_error.get_or_insert(error); } }
