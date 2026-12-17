@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@motionha
 import { ConfirmDialog } from '@motionharness/ui/confirm';
 import { t, getLocale, subscribeLocale, localizeMessage, type MessageKey } from '@motionharness/core/i18n';
 const tr = (key: string, values: readonly (string | number)[] = []) => values.length ? t(key as MessageKey, values) : localizeMessage(key);
-import { StudioRequestError, type StudioExportActionContext, type StudioRequest } from '@motionharness/studio';
+import { StudioRequestError, type StudioExportActionContext, type StudioExportIntegration, type StudioRequest } from '@motionharness/studio';
 
 interface SendDestination {
   scope?: { databaseId: string; projectId: string };
@@ -118,6 +118,23 @@ function describeTaskScope(task: BridgeTask, selected: BridgeBinding | undefined
   const observation = canControl ? '' : selected && !multiple && task.operation !== 'render'
     ? tr('当前所选：{0}；这里只查看任务状态。', [bindingLabel(selected, bindings)]) : tr('这里只查看完整任务状态。');
   return { canControl, label: [label, observation].filter(Boolean).join(' · ') };
+}
+
+export function createDavinciExport(request: StudioRequest, projectIdentity: string): StudioExportIntegration {
+  const pendingKey = 'mh-bridge-davinci-pending:' + JSON.stringify([projectIdentity]);
+  const bridgePending: BridgePendingStorage = {
+    read: () => { const value = sessionStorage.getItem(pendingKey); return value === null ? undefined : JSON.parse(value); },
+    write: value => sessionStorage.setItem(pendingKey, JSON.stringify(value)),
+    remove: expectedKey => {
+      const raw = sessionStorage.getItem(pendingKey); if (raw === null) return;
+      const value = JSON.parse(raw);
+      if (value?.schemaVersion === 1 && value.action?.request?.idempotencyKey === expectedKey) sessionStorage.removeItem(pendingKey);
+    },
+  };
+  return {
+    presentExport: task => !task.owner?.startsWith('bridge-davinci:'),
+    exportActions: context => <DavinciExportActions context={context} request={request} pendingStorage={bridgePending} sourceVersion={context.sourceVersion}/>,
+  };
 }
 
 export function DavinciExportActions({ context, request, sourceVersion, pendingStorage }: { context: StudioExportActionContext; request: StudioRequest; sourceVersion?: string; pendingStorage?: BridgePendingStorage }) {

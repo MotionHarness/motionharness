@@ -59,6 +59,7 @@ import {CanvasDrawing} from '../components/common/Constructs.js';
 import {ExportStatus} from '../components/workspace/ExportStatus.js';
 import {ProjectExportStatus} from '../components/workspace/ProjectExportStatus.js';
 import type {StudioRequest,StudioSaveState} from '../studio/transport.js';
+import {prepareExportActions,type StudioExportIntegration} from '../studio/export-actions.js';
 import type {createExportTask} from '../studio/export-task.js';
 import type {createCompositionAudioPlayer,createStandardAudio} from '@motionharness/core/standard-audio';
 import type {StandardAudioTrack} from '@motionharness/sdk/standard';
@@ -105,6 +106,7 @@ interface Actions {
   track?(work:Promise<void>):Promise<void>;
   flushWrites():Promise<void>;
   command(path:string,body:Record<string,unknown>):Promise<StandardState>;
+  exportIntegration?:StudioExportIntegration;
   exports?:ReturnType<typeof createExportTask<StandardState>>;
   loadAudio():Promise<ReturnType<typeof createStandardAudio>|undefined>;
   audioTracks():Promise<readonly StandardAudioTrack[]>;
@@ -244,7 +246,11 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const exports=actions.exports;
     const dialogActions=diagnostic&&exports?{...actions,exports:{...exports,start:(options:Parameters<typeof exports.start>[0],extra?:Record<string,unknown>)=>exports.start(options,{...extra,recordPerformance:recordExportPerformance})}}:actions;
     const {features}=actions;
-    const dialogs=useStandardDialogs({state,locked,active:view.pointMode,proMode:view.proMode,actions:dialogActions,getTime:()=>readClock().time,runtime:actions.runtime,urls:actions.urls,features});
+    const integration=actions.exportIntegration;
+    const exportActions=prepareExportActions(integration?.exportActions,state,view.save,{
+      pause:()=>actions.playback({type:'pause'}),prepare:prepareArchive,hasDraft:()=>Boolean(actions.hasParameterDraft?.()||audioSaving),
+    });
+    const dialogs=useStandardDialogs({exportIntegration:{exportActions,presentExport:integration?.presentExport},state,locked,active:view.pointMode,proMode:view.proMode,actions:dialogActions,getTime:()=>readClock().time,runtime:actions.runtime,urls:actions.urls,features});
     useHoldSketchFrame({subscribe:subscribeClock,time:()=>readClock().time,seek:time=>{actions.playback({type:'pause'});actions.playback({type:'seek',time});}},dialogs.sketch,[]);
     useLayoutEffect(()=>{interactions=dialogs;return()=>{interactions=undefined;};});
     const invoke=(work:()=>Promise<void>)=>void work().catch(actions.fail);
@@ -418,6 +424,17 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       {pointing&&dialogs.sketch.tool==='pick'&&!dialogs.sketch.editingMarker&&<PointingGuide/>}
     </>;
   }
+  async function prepareArchive(){
+    const checkDrafts=()=>{
+      if(actions.hasParameterDraft?.()||container.ownerDocument.querySelector('[data-studio-value-draft="editing"]'))throw new Error(t('请先确认或取消当前编辑，再导出。'));
+      if(audioLayout.hasActiveGesture())throw new Error(t('请先完成音频拖动或保存，再导出工程。'));
+    };
+    await interactions?.prepareArchive();
+    checkDrafts();
+    await audioLayout.flush();
+    await actions.flushWrites();
+    checkDrafts();
+  }
   flushSync(()=>root.render(<Application/>));
   return {
     element:container.querySelector<HTMLElement>('main[data-studio-shell]')!,
@@ -433,15 +450,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     cancelPending(){interactions?.cancelPending();},
     clearSelection(){interactions?.clearSelection();},
     hasPending(){return Boolean(interactions?.pending);},
-    async prepareArchive(){
-      await interactions?.prepareArchive();
-      if(actions.hasParameterDraft?.()||container.ownerDocument.querySelector('[data-studio-value-draft="editing"]'))throw new Error(t('请先确认或取消当前编辑，再导出。'));
-      if(audioLayout.hasActiveGesture())throw new Error(t('请先完成音频拖动或保存，再导出工程。'));
-      await audioLayout.flush();
-      await actions.flushWrites();
-      if(actions.hasParameterDraft?.()||container.ownerDocument.querySelector('[data-studio-value-draft="editing"]'))throw new Error(t('请先确认或取消当前编辑，再导出。'));
-      if(audioLayout.hasActiveGesture())throw new Error(t('请先完成音频拖动或保存，再导出工程。'));
-    },
+    prepareArchive,
     async prepareProjectReopen(options?:{discardDraft?:boolean}){
       const check=()=>{
         if(!options?.discardDraft&&(interactions?.hasPendingMarker()||audioLayout.hasActiveGesture()||actions.hasParameterDraft?.()||container.ownerDocument.querySelector('[data-studio-draft="true"], [data-gesture-active="true"], [data-studio-value-draft="editing"]')))

@@ -160,7 +160,7 @@ test('component compatibility diagnostics never load incompatible code and retai
     for(const action of['status','doctor']){const r=spawnSync(binary,['bridge','davinci',action],{env,encoding:'utf8',timeout:5000});assert.equal(r.status,0,r.stderr);assert.equal(JSON.parse(r.stdout).code,code);}
     assert.deepEqual(await readFile(join(root,'installation.json')),before);
   }
-  await writeInstallation({cliVersion:'0.0.1',cliRange:{minInclusive:'0.0.0',maxExclusive:'99.0.0'}});assert.equal(probe().component.available,true);
+  await writeInstallation({cliVersion:'0.0.1',nativeBuilder:true,cliRange:{minInclusive:'0.0.0',maxExclusive:'99.0.0'}});assert.equal(probe().component.available,true);
   await writeFile(join(root,'native-install.pending.json'),'{"schemaVersion":1,"token":"pending-fixture"}');assert.equal(probe().component.code,'INSTALLATION_REPAIR_REQUIRED');assert.equal(probe().component.installationPending,true);
   const blocked=spawnSync(binary,['bridge','davinci','edit'],{env,encoding:'utf8',timeout:5000});assert.notEqual(blocked.status,0);assert.match(blocked.stderr,/INSTALLATION_REPAIR_REQUIRED/);
   await rm(join(root,'installation.json'));const partial=probe();assert.equal(partial.component.installed,false);assert.equal(partial.component.installationPending,true);

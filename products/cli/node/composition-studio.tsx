@@ -1,4 +1,4 @@
-import { DavinciExportActions, type BridgePendingStorage } from './bridge-export.js';
+import { createDavinciExport } from './bridge-export.js';
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Composition, CompositionSchema } from '@motionharness/sdk';
@@ -56,19 +56,10 @@ export async function mountCompositionHost(options: { composition: Composition<a
     throw error;
   }
   const idleRecovery = Object.freeze({ pending: false });
-  const pendingKey = 'mh-bridge-davinci-pending:' + JSON.stringify([projectIdentity]);
-  const bridgePending: BridgePendingStorage = {
-    read: () => { const value = sessionStorage.getItem(pendingKey); return value === null ? undefined : JSON.parse(value); },
-    write: value => sessionStorage.setItem(pendingKey, JSON.stringify(value)),
-    remove: expectedKey => {
-      const raw = sessionStorage.getItem(pendingKey); if (raw === null) return;
-      const value = JSON.parse(raw);
-      if (value?.schemaVersion === 1 && value.action?.request?.idempotencyKey === expectedKey) sessionStorage.removeItem(pendingKey);
-    },
-  };
   const saveTheme=async (theme:StudioTheme)=>{await project.request('studio/preferences',{theme});await project.refresh();};
   const saveLocale=(locale:Locale)=>{setLocale(locale);void project.request('studio/preferences',{locale}).then(()=>project.refresh()).catch(()=>{});};
   const demo=isDemo(), publication=meta('mh-studio-publication-preview')==='true', tutorialUrl=localHome('tutorial');
+  const davinci = demo || publication ? undefined : createDavinciExport(project.request, projectIdentity);
   const acknowledgeWelcome=meta('mh-studio-welcome')==='pending'?async()=>{
     const result=await project.request<{homeUrl?:string}>('studio/welcome/acknowledge',{}, {keepalive:true});
     if(demo){
@@ -136,8 +127,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
             } catch { }
           }));
         }}
-        exportPerformance exportCapabilities={exportCapabilities} presentExport={task=>!task.owner?.startsWith('bridge-davinci:')}
-        exportActions={demo?undefined:context => <DavinciExportActions context={context} request={project.request} pendingStorage={bridgePending} sourceVersion={state ? `${state.buildId}:${state.document.revision}:${state.sourceRevision ?? 0}` : undefined}/>}
+        exportPerformance exportCapabilities={exportCapabilities} {...davinci}
         onProjectAction={demo?undefined:(next, options) => { opener.current = document.activeElement as HTMLElement | null; setLaunchProjectType(options?.projectType ?? "standard"); setAction(next); }}
         projectSave={({ locked, prepare }) => <ProjectSavePanel locked={locked}
           save={() => saveProjectFile({ name: state?.document.title ?? options.schema.id, prepare, download: () => project.content.downloadProject() })}

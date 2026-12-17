@@ -64,12 +64,21 @@ for (const mode of ['Standard', 'Pro']) test(`${mode} Studio downloads after pic
   });
   try {
     let starts = 0;
+    await page.route('**/api/bridge/davinci/status', route => route.fulfill({ json: { installed: true, connected: true, bindings: [] } }));
+    await page.route('**/api/bridge/davinci/action-prepare', route => route.fulfill({ status: 409, json: { error: '测试时间线已变更' } }));
     page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/exports/start')) starts++; });
     await page.goto(project.url);
     await page.locator('[data-telemetry-id="toolbar.export"]').first().click();
     const panel = page.locator('.studio-export-dialog');
     const button = name => panel.getByRole('button', { name, exact: true });
     const start = button('开始导出');
+    const prepared = page.waitForRequest(request => request.url().endsWith('/api/bridge/davinci/action-prepare'));
+    await button('发送到达芬奇').click();
+    const body = (await prepared).postDataJSON();
+    assert.equal(body.operation, 'send');
+    assert.equal(body.export.format, 'mp4');
+    assert.equal(body.export.width, settings.width);
+    assert.equal(await page.evaluate(() => window.__mhDeliveryProbe.calls), 0);
     const choose = button('选择保存位置');
     const noDestination = panel.getByText('未选定保存位置，导出尚未开始。', { exact: false });
     await choose.click();

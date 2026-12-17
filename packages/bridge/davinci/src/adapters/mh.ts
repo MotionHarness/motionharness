@@ -10,6 +10,12 @@ import type { Observation, OutputSpec } from '../core/model.js';
 import { parseJson, run } from './process.js';
 import { documentContent, inspectPackage } from './package.js';
 
+const runtimeSchema = z.union([
+  z.object({ host: z.object({ builder: z.literal('rust-rolldown'), builderVersion: z.string().min(1), prebuiltShellsDigest: z.string().regex(/^[a-f0-9]{64}$/) }) })
+    .transform(({ host }) => ({ versions: host, environment: { node: process.version } })),
+  z.object({ host: z.object({ versions: z.record(z.string(), z.string()) }), environment: z.record(z.string(), z.string()) })
+    .transform(({ host, environment }) => ({ versions: host.versions, environment })),
+]);
 const settingsSchema = z.object({ width: z.number().int().positive(), height: z.number().int().positive(), fps: z.number().positive(), duration: z.number().positive() });
 const inspectBase = z.object({
   sourceHash: z.string().min(1), sourceCurrent: z.boolean(), preparing: z.boolean().optional(),
@@ -147,7 +153,7 @@ export class MhAdapter {
       if (this.videoAudio.get(hash)) observation.audioPresent = true;
     }
     const cliVersion = version.split(/\s+/).at(-1)!;
-    const runtimeInfo = doctor as { resources?: { payloadSha256?: string }; host?: { versions?: Record<string,string> }; environment?: Record<string,string> };
+    const runtimeInfo = doctor as { resources?: { payloadSha256?: string } };
     const hostIdentity = await this.json(['bridge', 'davinci', 'runtime-identity']).then(value => z.object({ sha256: z.string().min(1) }).parse(value).sha256).catch(() => undefined);
     const payload = runtimeInfo.resources?.payloadSha256 ?? hostIdentity;
     if ((standard ? d.project?.dependencies?.prepared !== true : cliVersion !== sdkVersion) || !payload) return observation;
@@ -161,12 +167,12 @@ export class MhAdapter {
       const after = await inspect();
       const latest = observeState(after, version, sdkVersion, await dependencyHash(project, needsDependencies));
       assert(latest.contentVersion === observation.contentVersion && evidence.documentHash === digest(documentContent(observed.document)), 'VERSION_CONFLICT', '公开工程打包期间内容发生变化，无法固定版本。');
-      const runtime = z.object({ host: z.object({ versions: z.record(z.string(), z.string()) }), environment: z.record(z.string(), z.string()) }).parse(doctor);
+      const runtime = runtimeSchema.parse(doctor);
       const daemon = z.object({ running: z.literal(true), instanceId: z.string(), hostIdentity: z.string().nullish(), version: z.literal(cliVersion), sessions: z.array(z.object({ directory: z.string(), sessionId: z.string() }).passthrough()) }).parse(await this.json(['daemon', 'status']));
       if (!hostIdentity || daemon.hostIdentity !== hostIdentity) return observation;
       const session = daemon.sessions.find(s => s.directory === project);
       assert(session, 'VERSION_UNVERIFIED', '公开 daemon 状态没有当前工程会话。');
-      const toolchain = { payload, versions: runtime.host.versions, environment: runtime.environment, platform: process.platform, architecture: process.arch, os: release() };
+      const toolchain = { payload, ...runtime, platform: process.platform, architecture: process.arch, os: release() };
       const runtimeIdentity = digest({ ...toolchain, hostIdentity });
       return { ...observation, coverage: 'public-package-v1', packageEvidence: evidence,
         contentVersion: digest({ scheme: 'public-package-observation-v1', observation: observation.contentVersion, package: evidence.contentHash, toolchain }),

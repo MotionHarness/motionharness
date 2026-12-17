@@ -71,7 +71,7 @@ import { GlobalSettingsPanel } from "../components/history/GlobalSettingsPanel.j
 import { useStudioI18n } from "../lib/i18n.js";
 import { deleteSelectedInstances } from "./delete-selection.js";
 import { type ExportOptions } from "../components/history/ExportSettingsDialog.js";
-import type { StudioExportActions, StudioExportCapabilities } from "./export-actions.js";
+import { prepareExportActions, type StudioExportIntegration, type StudioExportCapabilities } from "./export-actions.js";
 import { useStudioShortcuts } from "./useStudioShortcuts.js";
 import { applyHostShortcuts } from "./shortcut-bindings.js";
 import { ProjectHistoryCard, ProjectHistoryPanel } from "../components/history/ProjectHistoryPanel.js";
@@ -157,7 +157,6 @@ import type {
   AssetReference,
   InstanceReference,
 } from "@motionharness/sdk";
-import { type StudioExport } from "./ExportDialog.js";
 import type { ExportDismissal } from './ExportPanel.js';
 import { lazyFeature } from './lazy-feature.js';
 import { StudioFeaturesProvider, markersEnabled, studioFeatures, useStudioFeatures, type StudioFeatures } from "./studio-features.js";
@@ -196,7 +195,7 @@ export interface StudioHandle {
   prepareProjectArchive(): Promise<void>;
   prepareProjectReopen(options?: { discardDraft?: boolean }): Promise<void>;
 }
-export interface StudioProps {
+export interface StudioProps extends StudioExportIntegration {
   project: ProjectSession;
   features?: Partial<StudioFeatures>;
   notice?: string;
@@ -219,8 +218,6 @@ export interface StudioProps {
   exportDismissal?: ExportDismissal;
   exportPerformance?: boolean;
   exportCapabilities?: StudioExportCapabilities;
-  exportActions?: StudioExportActions;
-  presentExport?(task: StudioExport): boolean;
   className?: string;
   style?: CSSProperties;
 }
@@ -2011,15 +2008,9 @@ function StudioView({
         {markerWorkflow.markerOverlays}
         {exportTask&&<ExportPanel fileName={state.document.title??schema.id} open={exportPanelOpen} setOpen={setExportPanelOpen} presentExport={props.presentExport}
           configuration={{format:'mp4',settings:state.document.settings,time,capabilities:props.exportCapabilities,
-            actions:props.exportActions?context=>props.exportActions!({...context,hasPendingEdits:Boolean(hasDraft.current || projectSnapshot.save.pending > 0 || ['saving','error','conflict'].includes(projectSnapshot.save.phase)),observe:action=>context.observe(async()=>{
-              setPlaying(false);
-              await action();
-            }),run:action=>context.run(async options=>{
-              setPlaying(false);
-              await transport.flush();
-              if(hasDraft.current)throw new Error('请先确认或取消当前编辑，再导出。');
-              await action(options);
-            })}):undefined,
+            actions:prepareExportActions(props.exportActions,state,projectSnapshot.save,{
+              pause:()=>setPlaying(false),prepare:()=>transport.flush(),hasDraft:()=>hasDraft.current,
+            }),
             preview:work.capabilities.exportPreview?{runtime:work,buildId,generation:state.generation,frame:{schema,document:state.document,resources}}:undefined,
             plan:exportTask.plan,
             renderPreview:exportTask.preview,

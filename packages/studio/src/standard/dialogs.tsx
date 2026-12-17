@@ -8,6 +8,7 @@ import type {AiMarkerServices} from '../studio/ai-markers.js';
 import {lazyFeature} from '../studio/lazy-feature.js';
 import type {StudioRequest} from '../studio/transport.js';
 import {createAssetPreviewLoader} from '../studio/asset-preview.js';
+import type {StudioExportIntegration} from '../studio/export-actions.js';
 import type {createExportTask} from '../studio/export-task.js';
 import {useStudioI18n} from '../lib/i18n.js';
 import {TimeMarkerEditor} from '../components/markers/deferred.js';
@@ -31,7 +32,7 @@ export interface StandardDialogActions {
 
 export interface StandardStudioUrls {storageKey:string;asset(reference:{$asset:string}):string;exportArtifact(id:string):string}
 
-export function useStandardDialogs({state,locked,active,proMode=false,actions,getTime,runtime,urls,features}:{state:StandardState;locked:boolean;active:boolean;proMode?:boolean;actions:StandardDialogActions;getTime():number;runtime:StandardWorkRuntime;urls:StandardStudioUrls;features:Pick<StudioFeatures,'assets'|'agent'|'comments'>}){
+export function useStandardDialogs({exportIntegration,state,locked,active,proMode=false,actions,getTime,runtime,urls,features}:{exportIntegration?:StudioExportIntegration;state:StandardState;locked:boolean;active:boolean;proMode?:boolean;actions:StandardDialogActions;getTime():number;runtime:StandardWorkRuntime;urls:StandardStudioUrls;features:Pick<StudioFeatures,'assets'|'agent'|'comments'>}){
  const {text}=useStudioI18n();
  const [selected,setSelected]=useState<AiMarkerServices['selected']>([]),selection=useRef(selected);selection.current=selected;
  const writeSelection=(next:typeof selected)=>{selection.current=next;setSelected(next);};
@@ -89,7 +90,7 @@ export function useStandardDialogs({state,locked,active,proMode=false,actions,ge
    close={marker.closeMarkerEditor} select={marker.selectMarker} command={actions.command} preview={preview}
    assetUrl={urls.asset} onKeep={marker.keepMarker} onLeave={marker.leaveMarker} onPin={marker.pinMarker}
    navigate={()=>{marker.setMarkerEditor(undefined);workflow.showNotes();}}/>}
-  {actions.exports&&<StandardExportPanel state={state} runtime={runtime} urls={urls} request={actions.request} task={actions.exports}
+  {actions.exports&&<StandardExportPanel {...exportIntegration} state={state} runtime={runtime} urls={urls} request={actions.request} task={actions.exports}
    open={exportOpen} setOpen={setExportOpen} time={exportTime} fail={actions.fail}/>}
  </>;
  return {savePending:workflow.savePending,prepareArchive:()=>workflow.prepareMarkerArchive(actions.flushWrites),hasPendingMarker:workflow.hasPendingMarker,hasMarkerDraft:workflow.hasMarkerDraft,

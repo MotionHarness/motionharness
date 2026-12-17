@@ -8,13 +8,19 @@ import { MhAdapter, dependencyHash } from '../dist/adapters/mh.js';
 import { spec, tempDir } from './helpers.mjs';
 import { BridgeError } from '../dist/core/errors.js';
 
-test('a dependency-free Standard project uses the full inspect view and verifies its current VMG package', async t => {
-  const project = await tempDir(t, 'standard-source-');
+for (const projectType of ['standard', 'pro']) test(projectType + ' verifies VMG content with legacy and native builder diagnostics', async t => {
+  const project = await tempDir(t, 'bridge-source-');
+  const standard = projectType === 'standard';
+  if (!standard) {
+    await writeFile(join(project, 'package.json'), '{}');
+    await writeFile(join(project, 'pnpm-lock.yaml'), 'lockfileVersion: 9');
+  }
   const version = '1.2.3';
-  const config = { version: 3, projectType: 'standard', entry: 'scene.js' };
+  let runtime = { host: { versions: { sdk: version } }, environment: {} };
+  const config = { version: 3, projectType, entry: 'scene.js' };
   await writeFile(join(project, 'mh.json'), JSON.stringify(config));
-  const document = { revision: 1, projectType: 'standard', settings: { width: 1280, height: 720, fps: 30, duration: 4 }, audio: [] };
-  const state = { projectType: 'standard', sourceCurrent: true, sourceHash: 'scene-source', document, sourceAssets: [] };
+  const document = { revision: 1, projectType, settings: { width: 1280, height: 720, fps: 30, duration: 4 }, ...(standard ? { audio: [] } : { instances: {} }) };
+  const state = { projectType, sourceCurrent: true, sourceHash: 'scene-source', document, sourceAssets: [], schema: { components: {} } };
   const adapter = new MhAdapter('public-mh-fixture');
   adapter.version = async () => `mh ${version}`;
   adapter.json = async (args, directory) => {
@@ -24,7 +30,7 @@ test('a dependency-free Standard project uses the full inspect view and verifies
         assert.equal(directory, project);
         return state;
       case 'doctor':
-        return { project: { dependencies: { required: false, prepared: true } }, host: { versions: { sdk: version } }, environment: {} };
+        return { project: { sdk: { version }, dependencies: { required: !standard, prepared: true } }, ...runtime };
       case 'bridge':
         return { sha256: 'host' };
       case 'daemon':
@@ -36,7 +42,7 @@ test('a dependency-free Standard project uses the full inspect view and verifies
           'work/scene.js': Buffer.from('export function mount() {}'),
         };
         const inventory = Object.entries(files).map(([path, bytes]) => ({ path, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }));
-        const manifest = { format: 'mh-project', version: 2, projectType: 'standard', files: inventory };
+        const manifest = { format: 'mh-project', version: 2, projectType, files: inventory };
         await writeFile(args[1], zipSync({ ...files, 'manifest.json': Buffer.from(JSON.stringify(manifest)) }));
         return;
       }
@@ -47,10 +53,22 @@ test('a dependency-free Standard project uses the full inspect view and verifies
   const silent = await adapter.inspect(project);
   assert.equal(silent.coverage, 'public-package-v1');
   assert.equal(silent.audioPresent, false);
+  runtime = { host: { builder: 'rust-rolldown', builderVersion: 'rust-rolldown-4', prebuiltShellsDigest: 'a'.repeat(64) } };
+  const native = await adapter.inspect(project);
+  assert.equal(native.coverage, 'public-package-v1');
+  assert.notEqual(native.runtimeIdentity, silent.runtimeIdentity);
+  runtime.host.sceneBuilder = join(project, 'relocated');
+  assert.equal((await adapter.inspect(project)).contentVersion, native.contentVersion);
+  runtime.host.prebuiltShellsDigest = 'b'.repeat(64);
+  assert.notEqual((await adapter.inspect(project)).contentVersion, native.contentVersion);
+  runtime.host.prebuiltShellsDigest = 'invalid';
+  await assert.rejects(adapter.inspect(project), { name: 'ZodError' });
+  runtime.host.prebuiltShellsDigest = 'a'.repeat(64);
+  if (!standard) return;
   document.audio.push({ src: 'voice.wav', start: 0 });
   const withAudio = await adapter.inspect(project);
   assert.equal(withAudio.audioPresent, true);
-  assert.notEqual(withAudio.contentVersion, silent.contentVersion);
+  assert.notEqual(withAudio.contentVersion, native.contentVersion);
 });
 
 function rendered(statusChanges = {}, resultChanges = {}) {

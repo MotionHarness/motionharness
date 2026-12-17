@@ -16,5 +16,5 @@ export type { StudioTransport, StudioRequest, StudioSaveState, StudioRequestOpti
 export type { StudioOperation } from './studio/session.js';
 export type { StudioTheme } from './lib/theme.js';
 
-export type { StudioExportCapabilities, StudioExportOptions, StudioExportActions, StudioExportActionContext } from './studio/export-actions.js';
+export type { StudioExportCapabilities, StudioExportOptions, StudioExportActions, StudioExportIntegration, StudioExportActionContext } from './studio/export-actions.js';
 export type { StudioExport } from './studio/ExportDialog.js';

@@ -85,6 +85,9 @@ fn compatibility_reason(value: &Value, cli_version: &str) -> Result<Option<Strin
         let min = range["minInclusive"].as_str().context("Missing cliRange.minInclusive")?;
         let max = range["maxExclusive"].as_str().context("Missing cliRange.maxExclusive")?;
         if crate::host::updates::compare(min, max)? != Ordering::Less { bail!("Invalid component CLI range"); }
+        if value["nativeBuilder"] != true && crate::host::updates::compare(cli_version, "0.3.0-0")? != Ordering::Less {
+            return Ok(Some("The installed DaVinci component does not support the native scene builder".into()));
+        }
         crate::host::updates::compare(cli_version, min)? != Ordering::Less && crate::host::updates::compare(cli_version, max)? == Ordering::Less
     } else { value["cliVersion"].as_str().context("Missing component cliVersion")? == cli_version };
     Ok((!compatible).then(|| format!("DaVinci component {} does not support CLI {cli_version}; declared CLI compatibility: {}",
@@ -458,12 +461,20 @@ mod tests {
     #[test] fn component_compatibility_keeps_legacy_exact_and_bounds_declared_ranges() -> Result<()> {
         let exact = json!({"version":"fixture","protocol":1,"cliVersion":"1.2.3"});
         assert!(compatibility_reason(&exact, "1.2.3")?.is_none()); assert!(compatibility_reason(&exact, "1.2.4")?.is_some());
-        let mut ranged = exact.clone(); ranged["cliRange"] = json!({"minInclusive":"1.2.3","maxExclusive":"1.3.0"});
+        let mut ranged = exact.clone(); ranged["cliRange"] = json!({"minInclusive":"1.2.3","maxExclusive":"1.3.0"}); ranged["nativeBuilder"] = json!(true);
         assert!(compatibility_reason(&ranged, "1.2.3")?.is_none()); assert!(compatibility_reason(&ranged, "1.2.9")?.is_none());
         for version in ["1.2.2","1.3.0"] { assert!(compatibility_reason(&ranged, version)?.is_some()); }
         ranged["protocol"] = json!(2); assert!(compatibility_reason(&ranged, "1.2.4")?.is_some()); ranged["protocol"] = json!(1);
         ranged["cliRange"] = json!({"minInclusive":"1.2.3","maxExclusive":"1.2.3"}); assert!(compatibility_reason(&ranged, "1.2.3").is_err());
         ranged["cliRange"] = json!({"minInclusive":"1.2.3"}); assert!(compatibility_reason(&ranged, "1.2.3").is_err()); Ok(())
+    }
+
+    #[test] fn native_builder_requires_a_compatible_bridge_even_within_the_declared_range() -> Result<()> {
+        let mut component = json!({"protocol":1,"version":"0.4.1","cliRange":{"minInclusive":"0.1.0","maxExclusive":"0.5.0-0"}});
+        assert!(compatibility_reason(&component, "0.4.2")?.is_some());
+        component["nativeBuilder"] = json!(true);
+        assert!(compatibility_reason(&component, "0.4.2")?.is_none());
+        Ok(())
     }
 
     #[test] fn component_ranges_hold_internal_prereleases_and_stop_at_the_next_minor() -> Result<()> {

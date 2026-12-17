@@ -44,6 +44,6 @@ for (const name of ['resolve_rpc.py', 'inspector_runtime.py', 'intrinsic_runtime
 await gather(resolve(directory, 'resources')).catch(error => { if (error.code !== 'ENOENT') throw error; });
 const manifest = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'));
 const cliVersion = JSON.parse(await readFile(resolve(directory, '../../../products/cli/package.json'), 'utf8')).version;
-const record = { schemaVersion: 1, name: manifest.name, version: manifest.version, protocol: 1, cliVersion, cliRange: cliRange(cliVersion),
+const record = { schemaVersion: 1, name: manifest.name, version: manifest.version, protocol: 1, cliVersion, cliRange: cliRange(cliVersion), nativeBuilder: true,
   files: await Promise.all(files.sort().map(async path => ({ path: relative(directory, path).split(sep).join('/'), sha256: createHash('sha256').update(await readFile(path)).digest('hex') }))) };
 await writeFile(resolve(directory, 'bridge-manifest.json'), JSON.stringify(record, null, 2) + '\n');
