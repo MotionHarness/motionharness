@@ -18,7 +18,7 @@ import {
   DropdownMenuRadioItem,
 } from "@motionharness/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@motionharness/ui/tooltip";
-import { StudioMark } from "./StudioLogo.js";
+import { StudioMark, StudioWordmark } from "./StudioLogo.js";
 import { StudioShortcutsDialog } from "./StudioShortcutsDialog.js";
 import { useStudioI18n } from "../../lib/i18n.js";
 import { useMenuSelection } from "../common/useMenuSelection.js";
@@ -112,9 +112,10 @@ export function WorkspaceTopbar({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="studio-brand-menu-content" align="start" sideOffset={8} onCloseAutoFocus={onCloseAutoFocus}>
-        <div className="studio-brand-menu-head" role="presentation">
-          <StudioMark width={34} height={21}/>
-          <span><b>MotionHarness</b>{hostVersion&&<small>v{hostVersion}</small>}</span>
+        <div className="studio-brand-menu-head" role="img" aria-label={hostVersion?`MotionHarness v${hostVersion}`:'MotionHarness'}>
+          <StudioMark width={62} height={38}/>
+          <StudioWordmark width={90} height={40}/>
+          {hostVersion&&<small>v{hostVersion}</small>}
         </div>
         {entries.navigation}
         {hasLaunch&&<>

@@ -24,6 +24,9 @@ it.each([
  const menu=()=>screen.getByRole('button',{name:locale==='en'?'Project menu':'工程菜单'});
  const help=async()=>{
   await user.click(menu());
+  const brand=screen.getByRole('img',{name:'MotionHarness'});
+  expect(brand.querySelectorAll(':scope > svg')).toHaveLength(2);
+  expect(brand.querySelector('[data-brand-chinese]')).not.toBeNull();
   screen.getByRole('menuitem',{name:locale==='en'?'Help':'帮助'}).focus();
   await user.keyboard('{ArrowRight}');
  };
