@@ -97,10 +97,11 @@ from inspect) in a JSON file, then call
 `mh keyframe apply --file <selection.json>`. The same request is a batch operation
 with `type: "keyframes/selection"`.
 
-- `move` applies one `delta` in the chosen `timeSpace` (`project` by default, or `local`). Project movement is clamped as a whole to the composition interval. Collisions reject the whole operation.
+- `move` applies one `delta` in the chosen `timeSpace` (`project` by default, or `local`). For a single numeric track, optional `valueDelta` shifts every selected value by the same amount in native units. Set `delta: 0` to change only values. Project movement is clamped as a whole to the composition interval. Collisions reject the whole operation.
 - `scale` takes `anchor` in that time space and positive `factor`: `newTime = anchor + (time - anchor) * factor`. Targets are computed together; collisions or out-of-project targets reject the whole project edit. Key IDs, values and easing are preserved. Loop ranges stay unchanged unless `scaleLoopRanges: true`; that requires selecting every key on each affected looping track.
 - `copy` uses `delta` and the selected time space to create new key identities while preserving originals.
-- `easing` applies the supplied named or Bezier `easing` to selected keys.
+- `reverse` mirrors consecutive keys on one track in source-local time, including easing. All repeated appearances follow those keys. Select at least two keys.
+- `easing` applies a named or Bezier easing to the intervals starting at the selected keys. To transfer easing alone, copy the source interval’s easing to the target start key. Keep both endpoint times and values. An exact curve slice depends on its source values.
 - `remove` requires current `time` in the selected time space; when all keys of a parameter disappear, its pre-removal evaluated value becomes static.
 
 Key listings include `localTime` and projected `occurrences`; project `time` is
@@ -123,7 +124,7 @@ Prefer it for ordinary animation timing edits; coordinate other affected timing
 using [Time editing](#time-editing).
 
 Named easings now include linear, ease-in, ease-out, ease-in-out, smooth,
-sine-in-out, power2-in-out, power4-out, power4-in-out, expo-in-out, step-start
+sine-in-out, power2-in-out, power4-in, power4-out, power4-in-out, expo-in-out, step-start
 and step-end. Read `NAMED_EASINGS` from the SDK or use describe to discover them.
 `ease`, `ease-in`, `ease-out` and `ease-in-out` use CSS cubic-Bezier semantics;
 `smooth` is smoothstep, while `quad-in`/`quad-out` are explicit quadratic curves.

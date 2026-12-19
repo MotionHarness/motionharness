@@ -15,6 +15,7 @@ export const studioShortcutActions = {
   pointMarker: { label: '开关点选标记', keys: ['M'] },
   copyKeys: { label: '复制关键帧', keys: ['Cmd/Ctrl+C'] },
   cutKeys: { label: '剪切关键帧', keys: ['Cmd/Ctrl+X'] },
+  pasteEasing: { label: '仅粘贴缓动', keys: ['Cmd/Ctrl+Shift+V'] },
   pasteKeys: { label: '在播放头粘贴关键帧', keys: ['Cmd/Ctrl+V'] },
   removeSelection: { label: '删除选中的图层、关键帧或标记', keys: ['Delete', 'Backspace'], extra: ['Shift+Delete', 'Shift+Backspace'] },
 } satisfies Record<string, { label: string; keys: readonly string[]; extra?: readonly string[] }>;

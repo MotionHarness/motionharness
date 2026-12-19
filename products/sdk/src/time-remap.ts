@@ -17,6 +17,11 @@ export interface TimeRemapCurveSlice {
 }
 export type TimeRemapRetimeAction =
   | { readonly operation: 'ensure' | 'reset' }
+  | { readonly operation: 'freeze'; readonly time: number; readonly duration: number; readonly timeSpace?: 'project' | 'local' }
+  | { readonly operation: 'reverse' | 'replay'; readonly keyframeId?: string }
+  | { readonly operation: 'align' | 'roll'; readonly time: number; readonly keyframeId: string; readonly timeSpace?: 'project' | 'local' }
+  | { readonly operation: 'transition'; readonly keyframeId: string; readonly duration: number }
+  | { readonly operation: 'range-speed'; readonly time: number; readonly end: number; readonly percent: number; readonly timeSpace?: 'project' | 'local' }
   | { readonly operation: 'add'; readonly time: number; readonly timeSpace?: 'project' | 'local' }
   | ({ readonly operation: 'move'; readonly time: number; readonly timeSpace?: 'project' | 'local' } & (
       { readonly keyframeId: string; readonly boundary?: never } |

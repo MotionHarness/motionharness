@@ -166,12 +166,37 @@ fn resize_segment(
     at: usize,
     length: f64,
 ) -> Result<()> {
-    let (start, end) = (number(&keys[at]["time"])?, number(&keys[at + 1]["time"])?);
-    let delta = length - (end - start);
-    if !length.is_finite() || length <= f64::EPSILON || !delta.is_finite() {
+    let end = number(&keys[at + 1]["time"])?;
+    let start = number(&keys[at]["time"])?;
+    if !length.is_finite() || length <= f64::EPSILON {
         bail!("The speed interval must retain a positive duration");
     }
-    for key in &mut keys[at + 1..] {
+    shift_tail(
+        document,
+        schema,
+        id,
+        &mut keys[at + 1..],
+        range,
+        start,
+        end,
+        length - (end - start),
+    )
+}
+
+fn shift_tail(
+    document: &mut Value,
+    schema: &Value,
+    id: &str,
+    tail: &mut [Value],
+    range: Interval,
+    start: f64,
+    end: f64,
+    delta: f64,
+) -> Result<()> {
+    if !delta.is_finite() {
+        bail!("Invalid time shift");
+    }
+    for key in tail {
         key["time"] = json!(number(&key["time"])? + delta);
     }
     let duration = range.end - range.start + delta;
@@ -179,10 +204,10 @@ fn resize_segment(
         let timing = &document["instances"][id]["timing"];
         let shift = number(&timing["start"])? - range.start;
         let input_end = number(&document["settings"]["duration"])? - shift;
-        let mapped_end = if input_end <= start {
+        let mapped_end = if input_end < start || input_end == start && start != end {
             input_end
         } else if input_end < end {
-            start + (input_end - start) * length / (end - start)
+            input_end + (input_end - start) * delta / (end - start)
         } else {
             input_end + delta
         };
@@ -202,12 +227,185 @@ fn resize_segment(
     Ok(())
 }
 
+fn inside(keys: &[Value], request: &Value, range: Interval) -> Result<usize> {
+    let at = index(keys, request, range.start)?;
+    let time = number(&keys[at]["time"])?;
+    if time < range.start || time >= range.end || at + 1 >= keys.len() {
+        bail!("Choose a segment inside the clip window");
+    }
+    Ok(at)
+}
+
+fn bounds(keys: &[Value], request: &Value, range: Interval) -> Result<usize> {
+    crate::string_field(request, "keyframeId")?;
+    let at = inside(keys, request, range)?;
+    if number(&keys[at]["time"])? <= range.start {
+        bail!("Choose an interior speed point");
+    }
+    Ok(at)
+}
+
+fn constant_rate(keys: &[Value], at: usize) -> Result<f64> {
+    let key = &keys[at];
+    if key["easing"] != "linear" || key.get("curveSlice").is_some() {
+        bail!("Choose two adjacent constant-speed segments");
+    }
+    Ok((number(&keys[at + 1]["value"])? - number(&key["value"])?)
+        / (number(&keys[at + 1]["time"])? - number(&key["time"])?))
+}
+
+fn ramp(left: f64, right: f64) -> [Value; 2] {
+    crate::curve::speed_ramp(left, right).map(|curve| match curve {
+        crate::curve::Curve::CubicBezier([x1, y1, x2, y2]) => {
+            json!({"type":"cubic-bezier","x1":x1,"y1":y1,"x2":x2,"y2":y2})
+        }
+        _ => json!("linear"),
+    })
+}
+
+fn transition_duration(keys: &[Value], at: usize, range: Interval) -> Option<f64> {
+    if at < 2 || at + 2 >= keys.len() {
+        return None;
+    }
+    let [a, b, c, d, e] = &keys[at - 2..=at + 2] else {
+        return None;
+    };
+    if ![b, d]
+        .iter()
+        .all(|k| k["id"].as_str().is_some_and(|id| id.starts_with("ramp-")))
+        || a["time"].as_f64()? < range.start
+        || e["time"].as_f64()? > range.end
+        || b.get("curveSlice").is_some()
+        || c.get("curveSlice").is_some()
+    {
+        return None;
+    }
+    let left = constant_rate(keys, at - 2).ok()?;
+    let right = constant_rate(keys, at + 1).ok()?;
+    let half = c["time"].as_f64()? - b["time"].as_f64()?;
+    let close = |x: f64| x.abs() < 1e-8;
+    let [first, second] = ramp(left, right);
+    let same = |current: &Value, expected: &Value| {
+        current == expected
+            || (current["type"] == "cubic-bezier"
+                && ["x1", "y1", "x2", "y2"].iter().all(|field| {
+                    current[*field]
+                        .as_f64()
+                        .zip(expected[*field].as_f64())
+                        .is_some_and(|(x, y)| close(x - y))
+                }))
+    };
+    (close(d["time"].as_f64()? - c["time"].as_f64()? - half)
+        && close(c["value"].as_f64()? - b["value"].as_f64()? - left * half)
+        && close(d["value"].as_f64()? - c["value"].as_f64()? - right * half)
+        && same(&b["easing"], &first)
+        && same(&c["easing"], &second))
+    .then_some(2.0 * half)
+}
+
+fn detach_transition(
+    keys: &mut Vec<Value>,
+    at: usize,
+    range: Interval,
+) -> (usize, Option<(f64, [Value; 2])>) {
+    let Some(duration) = transition_duration(keys, at, range) else {
+        return (at, None);
+    };
+    let right = keys.remove(at + 1);
+    let left = keys.remove(at - 1);
+    keys[at - 1]["easing"] = json!("linear");
+    (
+        at - 1,
+        Some((duration, [left["id"].clone(), right["id"].clone()])),
+    )
+}
+
+fn add_transition(
+    keys: &mut Vec<Value>,
+    at: usize,
+    duration: f64,
+    ids: Option<[Value; 2]>,
+) -> Result<()> {
+    let left = constant_rate(keys, at - 1)?;
+    let right = constant_rate(keys, at)?;
+    let center = number(&keys[at]["time"])?;
+    let before = center - number(&keys[at - 1]["time"])?;
+    let after = number(&keys[at + 1]["time"])? - center;
+    if duration <= 0.0 || duration >= 2.0 * before.min(after) || (left - right).abs() < 1e-10 {
+        bail!("Choose different speeds and fit half the transition inside each segment");
+    }
+    let [first, second] = ramp(left, right);
+    let value = number(&keys[at]["value"])?;
+    let guard = |dt: f64, rate: f64, index: usize| {
+        let mut key = point(center + dt, value + dt * rate);
+        key["id"] = ids
+            .as_ref()
+            .map(|pair| pair[index].clone())
+            .unwrap_or_else(|| json!(format!("ramp-{}", string(&key["id"]).unwrap())));
+        key
+    };
+    keys.insert(at + 1, guard(duration / 2.0, right, 1));
+    keys[at]["easing"] = second;
+    let mut start = guard(-duration / 2.0, left, 0);
+    start["easing"] = first;
+    keys.insert(at, start);
+    Ok(())
+}
+
+fn mirror(key: &mut Value, from: f64, to: f64) -> Result<()> {
+    key["value"] = json!(from + to - number(&key["value"])?);
+    if let Some(slice) = key.get_mut("curveSlice") {
+        slice["scale"] = json!(-number(&slice["scale"])?);
+    }
+    Ok(())
+}
+
+fn reverse(keys: &mut Vec<Value>, at: usize, range: Interval, frame: f64) -> Result<()> {
+    let start = number(&keys[at]["time"])?;
+    let end = number(&keys[at + 1]["time"])?;
+    let from = number(&keys[at]["value"])?;
+    let to = number(&keys[at + 1]["value"])?;
+    if start == range.start && end == range.end {
+        for key in keys {
+            mirror(key, from, to)?;
+        }
+        return Ok(());
+    }
+    if keys[at + 1]["easing"] == "step-end" && string(&keys[at + 1]["id"])?.starts_with("cut-") {
+        mirror(&mut keys[at], from, to)?;
+        keys[at + 1]["value"] = json!(from);
+        return Ok(());
+    }
+    if end - start <= frame {
+        bail!("Choose a segment longer than one frame");
+    }
+    let mut i = at;
+    if start > range.start {
+        let previous = number(&keys[at - 1]["time"])?;
+        let cut = insert(keys, start - frame.min((start - previous) / 2.0))?;
+        keys[cut]["easing"] = json!("step-end");
+        time_curve::clear_at(keys, cut, false);
+        i = cut + 1;
+    }
+    let last = insert(keys, end - frame)?;
+    let last_value = number(&keys[last]["value"])?;
+    mirror(&mut keys[i], from, last_value)?;
+    keys[last]["id"] = json!(format!("cut-{}", string(&keys[last]["id"])?));
+    keys[last]["value"] = json!(from);
+    keys[last]["easing"] = json!("step-end");
+    time_curve::clear_at(keys, last, false);
+    Ok(())
+}
+
 pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()> {
     let id = crate::string_field(request, "instanceId")?;
     require_timing_editable(document, schema, id)?;
     let range = ensure(document, schema, id)?;
     let action = crate::string_field(request, "operation")?;
-    let input = if matches!(action, "add" | "move") {
+    let input = if matches!(
+        action,
+        "add" | "move" | "freeze" | "align" | "roll" | "range-speed"
+    ) {
         Some(time_remap::request_time(
             document,
             schema,
@@ -231,6 +429,109 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()>
                 bail!("Add a speed point inside this clip's time window");
             }
             insert(&mut keys, time)?;
+        }
+        "freeze" => {
+            let time = input.unwrap();
+            let duration = crate::number_field(request, "duration")?;
+            if time < range.start || time >= range.end || duration <= 0.0 {
+                bail!("Choose a frame inside the clip and a positive hold duration");
+            }
+            let at = insert(&mut keys, time)?;
+            let mut resume = keys[at].clone();
+            resume["id"] = uuid();
+            resume["time"] = json!(time + duration);
+            keys[at]["easing"] = json!("linear");
+            time_curve::clear_at(&mut keys, at, false);
+            shift_tail(
+                document,
+                schema,
+                id,
+                &mut keys[at + 1..],
+                range,
+                time,
+                time,
+                duration,
+            )?;
+            keys.insert(at + 1, resume);
+        }
+        "reverse" => {
+            let at = inside(&keys, request, range)?;
+            reverse(
+                &mut keys,
+                at,
+                range,
+                1.0 / number(&document["settings"]["fps"])?,
+            )?;
+        }
+        "replay" => {
+            let at = inside(&keys, request, range)?;
+            let start = number(&keys[at]["time"])?;
+            let end = number(&keys[at + 1]["time"])?;
+            let length = end - start;
+            let mut back = keys[at].clone();
+            let mut repeat = keys[at].clone();
+            back["id"] = uuid();
+            back["time"] = json!(end);
+            mirror(
+                &mut back,
+                number(&keys[at]["value"])?,
+                number(&keys[at + 1]["value"])?,
+            )?;
+            repeat["id"] = uuid();
+            repeat["time"] = json!(end + length);
+            shift_tail(
+                document,
+                schema,
+                id,
+                &mut keys[at + 1..],
+                range,
+                end,
+                end,
+                2.0 * length,
+            )?;
+            keys.splice(at + 1..at + 1, [back, repeat]);
+        }
+        "align" | "roll" => {
+            let at = bounds(&keys, request, range)?;
+            let target = input.unwrap();
+            let before = number(&keys[at - 1]["time"])?;
+            let after = number(&keys[at + 1]["time"])?;
+            if target <= before || action == "align" && target >= after {
+                bail!("Keep the point between its neighbors");
+            }
+            if action == "roll" {
+                let left = constant_rate(&keys, at - 1)?;
+                let right = constant_rate(&keys, at)?;
+                if left == 0.0 || right == 0.0 || left.signum() != right.signum() {
+                    bail!("Choose two constant speeds in the same direction");
+                }
+                let value = number(&keys[at - 1]["value"])? + (target - before) * left;
+                let remaining = (number(&keys[at + 1]["value"])? - value) / right;
+                if remaining <= 0.0 {
+                    bail!("Keep the source frame between its neighbors");
+                }
+                keys[at]["value"] = json!(value);
+                let delta = target + remaining - after;
+                shift_tail(
+                    document,
+                    schema,
+                    id,
+                    &mut keys[at + 1..],
+                    range,
+                    before,
+                    after,
+                    delta,
+                )?;
+            }
+            keys[at]["time"] = json!(target);
+        }
+        "transition" => {
+            let at = bounds(&keys, request, range)?;
+            let duration = crate::number_field(request, "duration")?;
+            let (at, ramp) = detach_transition(&mut keys, at, range);
+            if ramp.is_none() || duration != 0.0 {
+                add_transition(&mut keys, at, duration, ramp.map(|(_, ids)| ids))?;
+            }
         }
         "move" | "remove" => {
             let at = if action == "move" && request.get("boundary").is_some() {
@@ -277,13 +578,22 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()>
                         )?;
                     }
                 } else {
+                    let (at, ramp) = detach_transition(&mut keys, at, range);
                     let length = time - number(&keys[at - 1]["time"])?;
                     resize_segment(document, schema, id, &mut keys, range, at - 1, length)?;
+                    if let Some((duration, ids)) = ramp {
+                        if (constant_rate(&keys, at - 1)? - constant_rate(&keys, at)?).abs()
+                            >= 1e-10
+                        {
+                            add_transition(&mut keys, at, duration, Some(ids))?;
+                        }
+                    }
                 }
             } else {
                 if old <= range.start || old >= range.end {
                     bail!("Clip boundary points cannot be removed");
                 }
+                let (at, _) = detach_transition(&mut keys, at, range);
                 let (a, b) = (&keys[at - 1]["curveSlice"], &keys[at]["curveSlice"]);
                 if a.is_object()
                     && b.is_object()
@@ -341,21 +651,33 @@ pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()>
             if !animation::is_easing(&request["easing"]) {
                 bail!("Invalid speed-point easing");
             }
-            let at = index(&keys, request, range.start)?;
-            if number(&keys[at]["time"])? < range.start || number(&keys[at]["time"])? >= range.end {
-                bail!("Choose a segment inside the clip window");
-            }
+            let at = inside(&keys, request, range)?;
             keys[at]["easing"] = request["easing"].clone();
             time_curve::clear_at(&mut keys, at, false);
         }
-        "speed" => {
-            let at = index(&keys, request, range.start)?;
-            if number(&keys[at]["time"])? < range.start
-                || number(&keys[at]["time"])? >= range.end
-                || at + 1 >= keys.len()
-            {
-                bail!("Choose a segment inside the clip window");
-            }
+        "speed" | "range-speed" => {
+            let at = if action == "range-speed" {
+                let start = input.unwrap();
+                let end = time_remap::request_time(
+                    document,
+                    schema,
+                    id,
+                    crate::number_field(request, "end")?,
+                    true,
+                    request,
+                )?;
+                let (start, end) = (start.min(end), start.max(end));
+                if !(range.start <= start && start < end && end <= range.end) {
+                    bail!("Select a range inside the clip");
+                }
+                let first = insert(&mut keys, start)?;
+                if insert(&mut keys, end)? != first + 1 {
+                    bail!("Select a range within one speed segment");
+                }
+                first
+            } else {
+                inside(&keys, request, range)?
+            };
             let (start, end) = (number(&keys[at]["time"])?, number(&keys[at + 1]["time"])?);
             let value = number(&keys[at + 1]["value"])? - number(&keys[at]["value"])?;
             let percent = crate::number_field(request, "percent")?;
@@ -428,6 +750,9 @@ pub fn model(document: &Value, schema: &Value, id: &str) -> Result<Value> {
         let mut point = json!({"inputTime":time,"contentTime":key["value"],"occurrences":occurrences(time,time,false)?,"boundary":boundary,"movable":!linked&&editable,"removable":!linked&&editable&&!boundary});
         if !key_id(key).is_null() {
             point["keyId"] = key_id(key);
+        }
+        if let Some(duration) = transition_duration(keys, at, range) {
+            point["transitionDuration"] = json!(duration);
         }
         points.push(point);
         if time == range.end || at + 1 >= keys.len() {

@@ -72,6 +72,7 @@
             "smooth",
             "sine-in-out",
             "power2-in-out",
+            "power4-in",
             "power4-out",
             "power4-in-out",
             "expo-in-out",
@@ -2035,7 +2036,7 @@
         "mh keyframe list --instance <id>",
         "mh keyframe apply --json '{\"operation\":\"scale\",\"anchor\":0.8,\"factor\":0.5,\"keys\":[{\"instanceId\":\"<id>\",\"parameter\":\"<name>\",\"keyframeId\":\"<key>\"}]}'"
       ],
-      "description": "Copy, move, scale, ease or remove explicitly selected source keys. Project moves require an explicit occurrenceTime for ambiguous projections. Local moves/scales require one instance and one clock domain. Simultaneous native remap and parameter edits use the resulting clock. Remove retains the value sampled in the declared timeSpace. Scaling loops under a remapped clock requires local time. Paste accepts copied key snapshots with offsets relative to the earliest copied key in the declared timeSpace; new key IDs are allocated, so deleted source keys are not required.",
+      "description": "Copy, move, scale, reverse, ease or remove selected source keys. Reverse mirrors consecutive keys and easing on one track in local time, including all repeated appearances. Project moves require an explicit occurrenceTime for ambiguous projections. Local moves/scales require one instance and one clock domain. Simultaneous native remap and parameter edits use the resulting clock. Remove retains the value sampled in the declared timeSpace. Scaling loops under a remapped clock requires local time. Paste accepts copied key snapshots with offsets relative to the earliest copied key in the declared timeSpace; new key IDs are allocated, so deleted source keys are not required.",
       "route": "keyframes/selection",
       "versioned": true,
       "batchOrder": 13,
@@ -2046,6 +2047,7 @@
             "enum": [
               "move",
               "scale",
+              "reverse",
               "easing",
               "remove",
               "copy",
@@ -2057,6 +2059,10 @@
             "items": {
               "$ref": "selectionKey"
             }
+          },
+          "valueDelta": {
+            "type": "number",
+            "description": "For move on one numeric track, add this offset in native value units to every selected key."
           },
           "delta": {
             "type": "number"
@@ -3880,7 +3886,7 @@
     },
     {
       "id": "time-retime",
-      "description": "Edit speed segments on the native timeRemap curve. Prefer direct keyframe edits for ordinary animation revisions. Add preserves the exact easing shape. Segment percentages are signed average content seconds per input second; speed keeps the existing direction, changes this clip duration and shifts later input anchors without moving independent clips. Project time selects an occurrence through its parent clock.",
+      "description": "Edit native time-remap segments. Use add, move, align or roll for speed points. Freeze inserts a hold at time. Reverse mirrors one segment. Replay adds a rewind and repeat. Transition smooths a junction. Range-speed splits and retimes a range. Signed percent preserves direction. Durations are in input seconds. Omit keyframeId for the first segment.",
       "route": "time-remap/retime",
       "versioned": true,
       "batchOrder": 26,
@@ -3897,7 +3903,14 @@
               "remove",
               "speed",
               "easing",
-              "reset"
+              "reset",
+              "freeze",
+              "reverse",
+              "replay",
+              "align",
+              "roll",
+              "transition",
+              "range-speed"
             ]
           },
           "keyframeId": {
@@ -3925,6 +3938,13 @@
               "start",
               "end"
             ]
+          },
+          "duration": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number"
           }
         },
         "required": [
@@ -4011,6 +4031,82 @@
             "then": {
               "required": [
                 "easing"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "freeze"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "time",
+                "duration"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "align"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "keyframeId",
+                "time"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "roll"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "keyframeId",
+                "time"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "transition"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "keyframeId",
+                "duration"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "range-speed"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "time",
+                "end",
+                "percent"
               ]
             }
           }

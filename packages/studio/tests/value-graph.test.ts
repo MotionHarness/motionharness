@@ -40,7 +40,7 @@ it('maps the common named easings to equivalent Bezier controls',()=>{
  for(const name of ['linear','ease','quad-in','quad-out','ease-in','ease-out','ease-in-out','smooth'] as const)for(const t of [.1,.25,.5,.8])expect(evaluateEasing(graphBezier(name),t)).toBeCloseTo(evaluateEasing(name,t),5);
 });
 it('fits other continuous named easings without treating the fit as exact',()=>{
- for(const name of ['sine-in-out','power2-in-out','power4-out','power4-in-out','expo-in-out'] as const){
+ for(const name of ['sine-in-out','power2-in-out','power4-in','power4-out','power4-in-out','expo-in-out'] as const){
   const fit=graphBezier(name);
   for(let index=0;index<=128;index++)expect(Math.abs(evaluateEasing(fit,index/128)-evaluateEasing(name,index/128))).toBeLessThan(.04);
  }
@@ -57,4 +57,12 @@ it('uses pixel anchor values directly and permits geometry pivots outside the bo
  const curve=curves.find(c=>c.axis==='anchorX')!;
  const next=applyCompositionBatch(document,pixelSchema,{expectedRevision:0,operations:graphKeyOperations(curve,curve.keys[0],0,-25)});
  expect((next.instances[next.rootInstanceId].tracks.box.keyframes[0].value as typeof base).anchorX).toBe(-25);
+});
+
+it('applies ping-pong direction and component units to rate curves',()=>{
+ const doc=createCompositionDocument(schema);
+ doc.instances[doc.rootInstanceId].tracks.position.loop={start:0,end:2,mode:'ping-pong'};
+ const curves=valueCurves(doc,schema),x=curves.find(c=>c.axis==='x')!;
+ expect(x.unit).toBe('px');expect(x.rates!([0.1,1,2.5,3.8])).toEqual([50,50,-50,-50]);
+ expect(curves.find(c=>c.axis==='rotation')?.unit).toBe('°');
 });

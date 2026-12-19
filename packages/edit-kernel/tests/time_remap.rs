@@ -66,6 +66,15 @@ fn mapping_uses_content_time_and_preserves_old_documents(){
 fn inverse_keeps_multiple_occurrences_and_frozen_intervals(){
  let (schema,doc,id)=fixture();
  let mapped=remap(&doc,&schema,&id,json!([{"time":0,"value":0},{"time":1,"value":2},{"time":2,"value":2},{"time":4,"value":0}]));
+ let times=[2.,1.,0.,1.,3.];
+ for input in [true,false] {
+  let batch=time_remap::project_key_times(&mapped,&schema,&id,&times,input).unwrap();
+  assert_eq!(batch.len(),times.len());
+  for (t,hits) in times.into_iter().zip(batch) {
+   let single=time_remap::project_intervals(&mapped,&schema,&id,Interval{start:t,end:t},input).unwrap();
+   assert_eq!(time_remap::intervals_json(hits),time_remap::intervals_json(single));
+  }
+ }
  let points=time_remap::project_intervals(&mapped,&schema,&id,Interval{start:1.0,end:1.0},false).unwrap();
  assert_eq!(points.len(),2);assert!((points[0].start-0.5).abs()<1e-7);assert!((points[1].start-3.0).abs()<1e-7);
  let held=time_remap::project_intervals(&mapped,&schema,&id,Interval{start:2.0,end:2.0},false).unwrap();

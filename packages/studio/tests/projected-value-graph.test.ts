@@ -108,3 +108,11 @@ it('routes speed-point deletion through exact slice merging and protects clip en
  expect(next.instances[sibling]).toEqual(original.instances[sibling]);
  expect(()=>projectKeyframeRemoveOperations(next,schema,[{instanceId:id,channel:'time-remap',keyframeId:'start'}],0)).toThrow(/端点/);
 });
+
+it('samples signed source and parameter rates through reversed, frozen and stretched clocks',()=>{
+ let {document,id}=fixture();
+ document=editCompositionTimeRemap(document,schema,{instanceId:id,expectedRevision:0,remap:{keyframes:[{time:0,value:0},{time:1,value:2},{time:2,value:2},{time:4,value:0}]}});
+ const curves=valueCurves(document,schema).filter(c=>c.instanceId===id);
+ expect(curves.find(c=>c.label==='X')!.rates!([0.4,1.5,2.25,3.25,4.5])).toEqual([40,0,-20,-20,0]);
+ expect(curves.find(c=>c.retime)!.rates!([0.4,1.5,2.25,3.25,4.5])).toEqual([2,0,-1,-1,0]);
+});

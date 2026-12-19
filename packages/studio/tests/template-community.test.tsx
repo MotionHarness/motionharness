@@ -1,5 +1,5 @@
 import {useState, type ComponentProps, type ReactNode} from 'react';
-import {act, fireEvent, render, screen, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {createTemplateExperience, type TemplatePreviewState} from '@motionharness/core/template-preview';
 import {createNetworkBall} from '@motionharness/ui/network-ball';
@@ -413,6 +413,7 @@ it('autoplays detail preview video once on entry, shows start experience after e
   expect(screen.queryByRole('button', {name: '开始体验'})).toBeNull();
   expect(experienceRuntime).not.toHaveBeenCalled();
 
+  await waitFor(() => expect(media.play).toHaveBeenCalledTimes(1));
   fireEvent.loadedData(video);
   await act(async () => { resolvePlay(); });
   expect(video.className).toContain('hub-experience-intro-video--ready');
@@ -428,6 +429,7 @@ it('autoplays detail preview video once on entry, shows start experience after e
   expect(replayed).not.toBeNull();
   expect(screen.queryByRole('button', {name: '开始体验'})).toBeNull();
   expect(screen.queryByRole('button', {name: '重播预览'})).toBeNull();
+  await waitFor(() => expect(media.play).toHaveBeenCalledTimes(2));
   fireEvent.loadedData(replayed);
   await act(async () => { resolvePlay(); });
   expect(replayed.className).toContain('hub-experience-intro-video--ready');

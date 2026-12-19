@@ -2,7 +2,7 @@ import { timelineOverlayOpen } from "./useTimelineNavigation.js";
 import {useEffect,useRef} from "react";
 import {useStudioScope,inStudioScope} from './scope.js';
 import {isNativeHistory, matchingShortcut, studioShortcutAction, studioShortcutKey, timelineStepShortcut, timelineZoomShortcut, useStudioShortcutBindings} from './shortcut-bindings.js';
-export interface StudioShortcuts {locked:boolean;copy?():void;cut?():void;paste?():void;addMarker?():void;undo?():void;redo?():void;draftUndo?():boolean|void;draftRedo?():boolean|void;hasMarkerDraft?():boolean;remove?():void;toggle():void;step(direction:-1|1):void;zoom?(direction:'in'|'out'|'fit'):void}
+export interface StudioShortcuts {locked:boolean;copy?():void;cut?():void;paste?():void;pasteEasing?():void;addMarker?():void;undo?():void;redo?():void;draftUndo?():boolean|void;draftRedo?():boolean|void;hasMarkerDraft?():boolean;remove?():void;toggle():void;step(direction:-1|1):void;zoom?(direction:'in'|'out'|'fit'):void}
 
 const popover='[data-slot="popover-content"]';
 const keyboardOverlay=`[role="menu"],[role="listbox"],[role="alertdialog"],[role="dialog"]:not(${popover})`;
@@ -98,7 +98,7 @@ export function useStudioShortcuts(commands:StudioShortcuts){
    if(action==='playback'){playbackKey(event,context);return;}
    if(!action&&!nativeHistory)return;
    if(target?.closest(keyboardOverlay)||timelineOverlayOpen(root))return;
-   const history=action==='undo'||action==='redo', clipboard=action==='copyKeys'||action==='cutKeys'||action==='pasteKeys';
+   const history=action==='undo'||action==='redo', clipboard=action==='copyKeys'||action==='cutKeys'||action==='pasteKeys'||action==='pasteEasing';
    const sketchNotesField=target?.closest('[data-sketch-notes]');
    if((history||nativeHistory)&&sketchNotesField){
     if(event.isComposing)return;
@@ -161,7 +161,7 @@ export function useStudioShortcuts(commands:StudioShortcuts){
    if(target?.closest(fieldControl)||nonTimelineSlider(target))return;
    const invoke=action==='pointMarker'?handlers.addMarker:action==='removeSelection'?handlers.remove
     :clipboard&&target?.closest('.studio-timeline-panel,[data-keyframe-interaction]')
-      ?action==='copyKeys'?handlers.copy:action==='cutKeys'?handlers.cut:handlers.paste:undefined;
+      ?action==='copyKeys'?handlers.copy:action==='cutKeys'?handlers.cut:action==='pasteEasing'?handlers.pasteEasing:handlers.paste:undefined;
    if(invoke){event.preventDefault();if(!event.repeat)invoke();return;}
    const direction=timelineStepShortcut(chord,bindings);
    if(direction&&target?.closest('.studio-timeline-panel')){event.preventDefault();handlers.step(direction);}

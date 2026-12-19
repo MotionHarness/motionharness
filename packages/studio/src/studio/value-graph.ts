@@ -3,7 +3,7 @@ import { studioKeyframes,studioKeyframeIndex } from "./keyframe-index.js";
 import { mapAnimationTime, type CompositionSchema, type CubicBezierEasing, type EditableValue, type ParameterEasing } from '@motionharness/sdk';
 import { cubicBezier, evaluateEasing } from '@motionharness/sdk/easing';
 import { effectParameter, type EffectInstance } from '@motionharness/sdk/effects';
-import {instanceLocalTime,instanceTimeBreakpoints,compositionInstanceOwners,projectTimeIntervals,compositionRetimeModel,type CompositionDocument,type ProjectTimeInterval,type RetimeModel} from '@motionharness/core/composition';
+import {sampleCurveRates,instanceLocalTime,instanceTimeBreakpoints,compositionInstanceOwners,projectTimeIntervals,compositionRetimeModel,type CompositionDocument,type ProjectTimeInterval,type RetimeModel} from '@motionharness/core/composition';
 import {evaluateTimeRemap} from '@motionharness/sdk';
 import {listCompositionKeyframes,resolveCompositionKeyframeSelection} from '@motionharness/core/composition-keyframes';
 import {applyCompositionBatch,type CompositionOperation} from '@motionharness/core/composition-commands';
@@ -13,6 +13,7 @@ type ListedKey = ReturnType<typeof studioKeyframes>[number];
 export type GraphKey = ListedKey & { scalar: number };
 export interface ValueCurve {
  id: string; instanceId: string; label: string; axis?: string; color: string;
+ rates?(times:readonly number[]): (number|null)[]; unit?:string;
  keys: GraphKey[]; sourceKeys?:GraphKey[]; sample?(time:number):number; clock?(time:number):number;clockBreaks?():readonly number[];
  project?(start:number,end?:number):ProjectTimeInterval[];projected?:boolean;retime?:RetimeModel;move?(key:KeyframeReference,time:number):CompositionOperation[];min?: number; max?: number;
 }
@@ -78,7 +79,17 @@ export function valueCurves(document:CompositionDocument,schema:CompositionSchem
    };
    const sample=first.channel==='time-remap'?(time:number)=>evaluateTimeRemap(clock(time),document.instances[first.instanceId].timeRemap):projected||!keys.length?(time:number)=>graphValue(source,clock(time)):undefined;
    const clockId=first.channel==='time-remap'?owners.get(first.instanceId):first.instanceId;
-   curves.push({id:curveId,instanceId:first.instanceId,sourceKeys:raw,clock,clockBreaks:()=>{
+   const rates=(times:readonly number[])=>{
+    const clocks:Parameters<typeof sampleCurveRates>[0]['clocks'][number][]=[];
+    for(let id:string|undefined=first.instanceId;id;id=owners.get(id)){
+     const {timing,timeRemap}=document.instances[id];
+     clocks.push({offset:id===document.cameraInstanceId?0:timing.start-(timing.offset??0),timeRemap:id===first.instanceId&&first.channel==='time-remap'?undefined:timeRemap});
+    }
+    return sampleCurveRates({clocks:clocks.reverse(),keys:raw.map(k=>({time:k.localTime,value:k.scalar,easing:k.easing,curveSlice:k.curveSlice})),loop:first.loop,times});
+   };
+   const unit=first.channel==='time-remap'?'s':axis==='rotation'?'°':axis==='scaleX'||axis==='scaleY'?'×':
+    axis&&['x','y','width','height','anchorX','anchorY'].includes(axis)?(['x','y','width','height'].includes(axis)&&(first.value as {unit?:string}).unit==='composition-percent'?'%':'px'):'';
+   curves.push({id:curveId,instanceId:first.instanceId,sourceKeys:raw,clock,rates,unit,clockBreaks:()=>{
     if(!clockId)return [];
     let points=clockBreaks.get(clockId);if(!points){points=instanceTimeBreakpoints(document,schema,clockId);clockBreaks.set(clockId,points);}return points;
    },project:(start,end=start)=>projectTimeIntervals(document,schema,first.instanceId,start,end,first.channel==='time-remap',true),projected,sample,
@@ -130,6 +141,7 @@ export function graphBezier(easing:ParameterEasing|undefined):CubicBezierEasing 
  if(easing==='quad-out')return cubicBezier(1/3,2/3,2/3,1);
  if(easing==='sine-in-out')return cubicBezier(.364,0,.636,1);
  if(easing==='power2-in-out')return cubicBezier(.445,0,.555,1);
+ if(easing==='power4-in')return cubicBezier(.496,0,.75,0);
  if(easing==='power4-out')return cubicBezier(.25,1,.504,1);
  if(easing==='power4-in-out')return cubicBezier(.7685,0,.2315,1);
  if(easing==='expo-in-out')return cubicBezier(.899,0,.101,1);
@@ -155,11 +167,26 @@ export function graphBezierSegment(curve:ValueCurve,left:GraphKey,right:GraphKey
    if(Math.abs(actual-expected)>1e-7*Math.max(1,Math.abs(expected)))return undefined;
   }
  }
- return {start,end,startTime:a.time,endTime:b.time,controls:graphBezier(start.easing),approximate:typeof start.easing==='string'&&['sine-in-out','power2-in-out','power4-out','power4-in-out','expo-in-out'].includes(start.easing)};
+ return {start,end,startTime:a.time,endTime:b.time,controls:graphBezier(start.easing),approximate:typeof start.easing==='string'&&['sine-in-out','power2-in-out','power4-in','power4-out','power4-in-out','expo-in-out'].includes(start.easing)};
 }
 export function graphEasingOperation(key:GraphKey,easing:ParameterEasing):CompositionOperation {
  const ref=graphReference(key);
  return ref.effectId?{type:'effects',...ref,operation:'keyframe-edit',easing}:{type:'keyframe/edit',...ref,easing};
+}
+export function graphGroupOperations(curve:ValueCurve,keys:readonly GraphKey[],delta:number,valueDelta:number):CompositionOperation[]{
+ if(curve.retime){
+  const movable=new Set(curve.retime.points.filter(p=>p.movable).map(p=>p.keyId));
+  if(keys.some(k=>!movable.has(k.keyframeId)))delta=0;
+ }
+ const lower=keys.reduce((bound,k)=>Math.max(bound,(curve.min??-Infinity)-k.scalar),-Infinity);
+ const upper=keys.reduce((bound,k)=>Math.min(bound,(curve.max??Infinity)-k.scalar),Infinity);
+ const dv=Math.max(lower,Math.min(upper,valueDelta));
+ if(Math.abs(delta)<1e-9&&Math.abs(dv)<1e-9)return [];
+ const refs=keys.map(graphReference);
+ if(curve.axis===undefined)return [{type:'keyframes/selection',operation:'move',keys:refs,delta,valueDelta:dv}];
+ const operations:CompositionOperation[]=delta?[{type:'keyframes/selection',operation:'move',keys:refs,delta}]:[];
+ if(dv)for(const k of keys)operations.push(...graphKeyOperations(curve,k,k.occurrenceTime??k.time,k.scalar+dv));
+ return operations;
 }
 export function graphKeyOperations(curve:ValueCurve,key:GraphKey,time:number,value:number):CompositionOperation[]{
  const operations:CompositionOperation[]=[];

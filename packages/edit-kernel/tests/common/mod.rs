@@ -28,7 +28,12 @@ pub fn fixture_with_duration(duration: u64) -> (Value, Value, String) {
     (schema, document, root)
 }
 
-pub fn try_apply(doc: &Value, schema: &Value, command: &str, mut input: Value) -> anyhow::Result<Value> {
+pub fn try_apply(
+    doc: &Value,
+    schema: &Value,
+    command: &str,
+    mut input: Value,
+) -> anyhow::Result<Value> {
     input["expectedRevision"] = doc["revision"].clone();
     commands::apply(doc, schema, command, &input)
 }

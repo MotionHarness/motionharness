@@ -1,3 +1,4 @@
+import {audioUnit} from '../lib/parameter-labels.js';
 import { randomUuid } from '@motionharness/core/browser-crypto';
 import {readWorkspaceLayout,writeWorkspaceLayout} from './workspace-layout-storage.js';
 import type { ProjectRecoveryState } from './project-recovery.js';
@@ -940,14 +941,30 @@ function StudioView({
       }catch(cause){setError(cause instanceof Error?cause.message:String(cause));}})();
     };
   const canRemoveSelection=useMemo(()=>{if(studioView.selection.markers.length)return true;if(studioView.selection.keys.length)return true;try{return deleteSelectedInstances(state.document,schema,studioView.selection.instances).length>0;}catch{return false;}},[state.document,schema,studioView.selection]);
-  const clipboardAction=(action:'copy'|'cut'|'paste')=>{
-    if(editingLocked)return;const current=studioSession.read();
+  const graphPasteTarget=useRef<KeyframeReference|undefined>(undefined);
+  const clipboardAction=(action:'copy'|'cut'|'paste'|'pasteEasing')=>{
+    if(editingLocked)return;
+    const current=studioSession.read();
+    const {keys}=current.selection;
+    const {time}=current.playback;
+    const {document}=state;
     try{
-      if(action==='paste'){const operations=keyframeClipboard.pasteOperations(state.document,schema,current.playback.time);setPlaying(false);void commands.batch(operations,{expectedRevision:state.document.revision,expectedBuildId:buildId}).catch(cause=>setError(String(cause)));}
-      else if(current.selection.keys.length){keyframeClipboard.copy(state.document,schema,current.selection.keys);if(action==='cut'){setPlaying(false);void commands.batch(projectKeyframeRemoveOperations(state.document,schema,resolveClipboardKeys(state.document,schema,current.selection.keys),current.playback.time),{expectedRevision:state.document.revision,expectedBuildId:buildId}).catch(cause=>setError(String(cause)));}}
-    }catch(cause){setError(String(cause));}
+      if(action==='copy'||action==='cut'){
+        if(!keys.length)return;
+        keyframeClipboard.copy(document,schema,keys);
+        if(action==='copy')return;
+      }
+      const target=graphPasteTarget.current;
+      const operations=action==='cut'
+        ?projectKeyframeRemoveOperations(document,schema,resolveClipboardKeys(document,schema,keys),time)
+        :action==='pasteEasing'
+          ?keyframeClipboard.pasteEasing(document,schema,keys)
+          :keyframeClipboard.pasteOperations(document,schema,time,undefined,keys.length?keys:target?[target]:[]);
+      setPlaying(false);
+      void commands.batch(operations,{expectedRevision:document.revision,expectedBuildId:buildId}).catch(cause=>setError(String(cause)));
+    }catch(cause){setError(cause instanceof Error?cause.message:String(cause));}
   };
-  useStudioShortcuts({copy:features.editing?()=>clipboardAction('copy'):undefined,cut:features.editing?()=>clipboardAction('cut'):undefined,paste:features.editing?()=>clipboardAction('paste'):undefined,locked:sessionLocked,addMarker:()=>{if(proMarking||!markersOn)return;if(aiMarkerActive)markerSketch.requestExit(()=>setAiMarkerActive(false));else setAiMarkerActive(true);},undo:features.editing&&state.undoHistory?.undo?()=>void undoRedo("undo"):undefined,redo:features.editing&&state.undoHistory?.redo?()=>void undoRedo("redo"):undefined,
+  useStudioShortcuts({copy:features.editing?()=>clipboardAction('copy'):undefined,cut:features.editing?()=>clipboardAction('cut'):undefined,pasteEasing:features.editing?()=>clipboardAction('pasteEasing'):undefined,paste:features.editing?()=>clipboardAction('paste'):undefined,locked:sessionLocked,addMarker:()=>{if(proMarking||!markersOn)return;if(aiMarkerActive)markerSketch.requestExit(()=>setAiMarkerActive(false));else setAiMarkerActive(true);},undo:features.editing&&state.undoHistory?.undo?()=>void undoRedo("undo"):undefined,redo:features.editing&&state.undoHistory?.redo?()=>void undoRedo("redo"):undefined,
     draftUndo:()=>sketchUndoRef.current.undo(),draftRedo:()=>sketchUndoRef.current.redo(),hasMarkerDraft:()=>sketchUndoRef.current.hasDraft(),
     remove:features.editing||studioView.selection.markers.length?removeSelection:undefined,
     zoom:direction=>studioSession.dispatch({type:"timeline",operation:timelineKeyZoom(studioSession.read().timeline,direction)}),
@@ -1337,10 +1354,11 @@ function StudioView({
             disclosure={timelineDisclosure} headingSize={timelineHeading}
             commitKeys={commitLayerOperations}
             editKeys={()=>setKeyEditorOpen(true)}
-            curveMode={curveOpen} renderGraph={model=>(<ValueGraphEditor seekTimeline={seekTimeline} focus={graphFocus} active={active&&curveOpen} document={state.document} schema={schema} contextKey={editEpoch} time={time} view={model.view} embedded preparedCurves={model.curves} curveSelection={model.selection} snapFrames={model.snapFrames} snapTargets={model.snapTargets} locked={editingLocked}
+            curveMode={curveOpen} renderGraph={model=>(<ValueGraphEditor pasteTarget={graphPasteTarget} seekTimeline={seekTimeline} focus={graphFocus} active={active&&curveOpen} document={state.document} schema={schema} contextKey={editEpoch} time={time} view={model.view} embedded preparedCurves={model.curves} curveSelection={model.selection} snapFrames={model.snapFrames} snapTargets={model.snapTargets} locked={editingLocked}
           selectedInstances={studioView.selection.instances} selectedKeys={studioView.selection.keys} editKeys={()=>setKeyEditorOpen(true)}
           operation={operation=>{if(operation.type!=="configure")studioSession.dispatch({type:"timeline",operation});}}
           seek={value=>{setPlaying(false);setTime(value);}} pause={()=>setPlaying(false)} toggle={()=>setCurveActivation(state=>({open:!state.open}))}
+          selectKeys={keys=>studioSession.dispatch({type:"select",keyframes:{keys}})}
           select={key=>{studioSession.dispatch({type:"select",keyframes:{keys:resolveCompositionKeyframeSelection(state.document,{keys:[key]},schema)}});inspectTimelineKey(key);model.revealKey(key);}}
           preview={operations=>{
             if(!operations?.length){setCurveDraft(null);return;}
@@ -1405,7 +1423,7 @@ function StudioView({
                 const operations=basicTransformEdits(id,basicBindings(state.document,schema,id)!,origin,value,time,offset);
                 if(operations.length){setPlaying(false);await commands.batch(operations,{expectedRevision:state.document.revision,expectedBuildId:buildId});}
               }}/>}
-              timeControls={id!==state.document.rootInstanceId&&!instance.linkedVideo&&<TimeRemapPanel retimeOpen={retimeInstances.has(id)} openRetime={()=>openRetime(id)} document={state.document} schema={schema} instanceId={id} locked={editingLocked}
+              timeControls={id!==state.document.rootInstanceId&&!instance.linkedVideo&&<TimeRemapPanel time={time} retimeOpen={retimeInstances.has(id)} openRetime={()=>openRetime(id)} document={state.document} schema={schema} instanceId={id} locked={editingLocked}
                 commit={async(operations,expectedRevision)=>{setPlaying(false);await commands.batch(operations,{expectedRevision,expectedBuildId:buildId});}}/>}
               disabled={editingLocked}
               onResetParameters={async names=>{if(!names.length)return;setPlaying(false);await commands.mutate("reset",{parameters:names.map(parameter=>({instanceId:id,parameter}))});}}
@@ -1510,7 +1528,7 @@ function StudioView({
                     keyframeTracks={[{instanceId:id,parameter:name}]}
                     parameterName={name}
                     markerTarget={{kind:'parameter',instanceId:id,parameter:name}}
-                    unit={schema.components[instance.componentId].audio?.volume === name ? 'dB' : [schema.components[instance.componentId].audio?.fadeIn,schema.components[instance.componentId].audio?.fadeOut,schema.components[instance.componentId].audio?.startFrom,schema.components[instance.componentId].audio?.holdAt].includes(name) ? 's' : undefined}
+                    unit={audioUnit(schema.components[instance.componentId],name)}
                     previewValue={parameterPreview?.instances[id] ? evaluateInstanceValues(parameterPreview.instances[id], schema, instanceLocalTime(parameterPreview,schema,id,time))[name] : undefined}
                     geometryReference={state.document.settings}
                     onGeometrySettings={async (edit) => {

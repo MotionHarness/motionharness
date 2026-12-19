@@ -104,7 +104,8 @@ export type ComponentCommand =
    {readonly operation:'paste';readonly keyframes:readonly CopiedKeyframe[];readonly time:number;readonly keys?:never} |
    ({readonly keys:readonly ({instanceId:string;keyframeId:string;occurrenceTime?:number}&({channel?:'parameter';parameter:string;effectId?:string;name?:string}|{channel:'time-remap'}))[]} & (
      {readonly operation:'scale';readonly anchor:number;readonly factor:number;readonly scaleLoopRanges?:boolean} |
-     {readonly operation:'move'|'copy'|'easing'|'remove';readonly delta?:number;readonly easing?:ParameterEasing}
+     {readonly operation:'move';readonly delta:number;readonly valueDelta?:number} |
+     {readonly operation:'copy'|'easing'|'remove'|'reverse';readonly delta?:number;readonly easing?:ParameterEasing}
    ))
  ));
 export interface ComponentActionContext {

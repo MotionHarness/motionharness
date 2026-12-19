@@ -1,5 +1,5 @@
 import type { CubicBezierEasing, ParameterEasing } from "./authoring-types.js";
-export const NAMED_EASINGS = Object.freeze(["linear", "ease", "quad-in", "quad-out", "ease-in", "ease-out", "ease-in-out", "smooth", "sine-in-out", "power2-in-out", "power4-out", "power4-in-out", "expo-in-out", "step-start", "step-end"] as const);
+export const NAMED_EASINGS = Object.freeze(["linear", "ease", "quad-in", "quad-out", "ease-in", "ease-out", "ease-in-out", "smooth", "sine-in-out", "power2-in-out", "power4-in", "power4-out", "power4-in-out", "expo-in-out", "step-start", "step-end"] as const);
 export function isParameterEasing(value: unknown): value is ParameterEasing {
   if (typeof value === "string") return (NAMED_EASINGS as readonly string[]).includes(value);
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -60,6 +60,7 @@ export function evaluateEasing(easing: ParameterEasing, progress: number): numbe
   }
   if (easing === "sine-in-out") return -(Math.cos(Math.PI * t) - 1) / 2;
   if (easing === "power2-in-out") return t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  if (easing === "power4-in") return Math.pow(t, 4);
   if (easing === "power4-out") return 1 - Math.pow(1 - t, 4);
   if (easing === "power4-in-out") return t < .5 ? 8 * Math.pow(t, 4) : 1 - Math.pow(-2 * t + 2, 4) / 2;
   if (easing === "expo-in-out") {

@@ -94,6 +94,7 @@ pub fn execute(input: &Value) -> Result<Value> {
             string(&input["instanceId"])?,
             number(&input["time"])?
         )?)),
+        "curveRates" => crate::time_curve::rates(input),
         "timeBreakpoints" => Ok(json!(crate::time_remap::project_breaks(document,schema,string(&input["instanceId"])?)?)),
         "timeRemapInputRange" => Ok(crate::time_remap::input_domain(document,schema,string(&input["instanceId"])?)?.map(|r|json!({"start":r.start,"end":r.end})).unwrap_or(Value::Null)),
         "audioReparentCapabilities" => crate::audio::reparent_capabilities(document,schema,string(&input["instanceId"])?),

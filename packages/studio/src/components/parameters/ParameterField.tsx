@@ -1,6 +1,6 @@
 import {Field,FieldHeader,FieldLabel,FieldActions,FieldControl,FieldDescription,FieldMessage} from '@motionharness/ui/field';
 import { ParameterKeyframeNavigation, type KeyframeTrackReference } from './ParameterKeyframeNavigation.js';
-import {parameterPresentation} from "../../lib/parameter-labels.js";
+import {numberPresentation,parameterPresentation} from "../../lib/parameter-labels.js";
 import { useStudioI18n } from "../../lib/i18n.js";
 import {
   GeometryControls,
@@ -126,8 +126,7 @@ export function ParameterField({
     onPreview,
     onCommit,
   };
-  const percent=basic&&['scaleX','scaleY','opacity'].includes(basic),factor=percent?100:1;
-  const displayUnit=unit??(percent?'%':basic==='rotation'||basic==='skew'?'°':basic?'px':undefined);
+  const {factor,displayUnit}=numberPresentation(basic,unit);
   let control: ReactNode;
   if (parameter.kind === "number")
     control = (

@@ -16,7 +16,8 @@ export function editCompositionKeyframeSelection(document: CompositionDocument, 
   { operation: 'paste'; keyframes: readonly CopiedKeyframe[]; time: number; keys?:never } |
   (KeyframeSelection & (
     { operation: 'scale'; anchor: number; factor: number; scaleLoopRanges?: boolean } |
-    { operation: 'move' | 'copy' | 'easing' | 'remove'; delta?: number; easing?: ParameterEasing }
+    { operation: 'move'; delta: number; valueDelta?: number } |
+    { operation: 'copy' | 'easing' | 'remove' | 'reverse'; delta?: number; easing?: ParameterEasing }
   ))
 )): CompositionDocument {
   return kernelEdit('keyframes/selection', document, schema, request);

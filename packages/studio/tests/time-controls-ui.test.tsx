@@ -43,3 +43,15 @@ it('does not offer curve edits as a workaround for a locked timing contract',()=
  expect(screen.getByRole('spinbutton',{name:'播放速度'}).hasAttribute('disabled')).toBe(true);
  expect(screen.getByText('片段时间由组件固定，无法编辑时间或变速。')).toBeTruthy();
 });
+
+it('links speed and duration, keeps speed positive on reverse and freezes the playhead',async()=>{
+ const doc=createCompositionDocument(schema),id=doc.rootInstanceId,commit=vi.fn();
+ const ui=render(<StudioThemeProvider><TimeRemapPanel time={1.25} document={doc} schema={schema} instanceId={id} locked={false} commit={commit}/></StudioThemeProvider>);
+ const duration=screen.getByRole('spinbutton',{name:'变速后时长'});fireEvent.focus(duration);fireEvent.change(duration,{target:{value:'6'}});fireEvent.blur(duration);
+ await waitFor(()=>expect(commit).toHaveBeenCalledWith([expect.objectContaining({factor:2})],0));
+ fireEvent.click(screen.getByRole('button',{name:'倒放'}));await waitFor(()=>expect(commit).toHaveBeenCalledTimes(2));
+ const reversed=applyCompositionBatch(doc,schema,{operations:commit.mock.calls[1][0],expectedRevision:0});
+ ui.rerender(<StudioThemeProvider><TimeRemapPanel time={1.25} document={reversed} schema={schema} instanceId={id} locked={false} commit={commit}/></StudioThemeProvider>);
+ expect(screen.getByRole('button',{name:'倒放'}).getAttribute('aria-pressed')).toBe('true');expect((screen.getByRole('spinbutton',{name:'播放速度'}) as HTMLInputElement).value).toBe('100');
+ fireEvent.click(screen.getByRole('button',{name:'定格'}));await waitFor(()=>expect(commit).toHaveBeenLastCalledWith([expect.objectContaining({operation:'freeze',time:1.25,duration:1})],reversed.revision));
+});

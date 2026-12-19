@@ -250,9 +250,9 @@ fn segment_value(instance: &Value, middle: f64, time: f64) -> Result<f64> {
     let keys = instance["timeRemap"]["keyframes"]
         .as_array()
         .context("Invalid time curve")?;
-    if let Some(pair) = keys.windows(2).find(|pair| {
-        middle >= pair[0]["time"].as_f64().unwrap() && middle < pair[1]["time"].as_f64().unwrap()
-    }) {
+    let i = keys.partition_point(|key| key["time"].as_f64().unwrap() <= middle);
+    if i > 0 && i < keys.len() {
+        let pair = &keys[i - 1..=i];
         let amount = (time - number(&pair[0]["time"])?)
             / (number(&pair[1]["time"])? - number(&pair[0]["time"])?).max(f64::EPSILON);
         crate::time_curve::sample(
@@ -265,100 +265,122 @@ fn segment_value(instance: &Value, middle: f64, time: f64) -> Result<f64> {
         evaluate(instance, middle)
     }
 }
-fn inverse(instance: &Value, target: Projection, domain: Projection) -> Result<Vec<Projection>> {
-    if instance.get("timeRemap").is_none() {
-        return Ok(domain.intersect(target).into_iter().collect());
+struct InverseMap {
+    points: Vec<(f64, f64)>,
+    spans: Vec<(f64, f64, f64, f64)>,
+}
+
+impl InverseMap {
+    fn new(instance: &Value, domain: Projection) -> Result<Self> {
+        let times = knots(instance, domain.start, domain.end)?;
+        let mut points = Vec::with_capacity(times.len());
+        let mut spans = Vec::with_capacity(times.len());
+        for &time in &times {
+            if domain.contains(time) {
+                points.push((time, evaluate(instance, time)?));
+            }
+        }
+        for pair in times.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let middle = (a + b) / 2.;
+            spans.push((
+                a,
+                b,
+                segment_value(instance, middle, a)?,
+                segment_value(instance, middle, b)?,
+            ));
+        }
+        Ok(Self { points, spans })
     }
-    let points = knots(instance, domain.start, domain.end)?;
-    let mut result = Vec::new();
-    for &point in &points {
-        if domain.contains(point) && target.contains(evaluate(instance, point)?) {
-            result.push(Projection::closed(point, point));
+
+    fn inverse(
+        &self,
+        instance: &Value,
+        target: Projection,
+        domain: Projection,
+    ) -> Result<Vec<Projection>> {
+        let mut result = Vec::new();
+        for &(point, value) in &self.points {
+            if target.contains(value) {
+                result.push(Projection::closed(point, point));
+            }
         }
+        for &(a, b, va, vb) in &self.spans {
+            let middle = (a + b) / 2.;
+            if va == vb {
+                if target.contains(va) {
+                    if let Some(range) = (Projection {
+                        start: a,
+                        end: b,
+                        start_open: true,
+                        end_open: true,
+                    })
+                    .intersect(domain)
+                    {
+                        result.push(range);
+                    }
+                }
+                continue;
+            }
+            let values = Projection {
+                start: va.min(vb),
+                end: va.max(vb),
+                start_open: true,
+                end_open: true,
+            };
+            let Some(overlap) = values.intersect(target) else {
+                continue;
+            };
+            let solve = |wanted: f64| -> Result<f64> {
+                if wanted == va {
+                    return Ok(a);
+                }
+                if wanted == vb {
+                    return Ok(b);
+                }
+                let (left, right) = crate::curve::bracket_time(
+                    a, b, vb > va, wanted,
+                    |l, r| (l + r) / 2.0,
+                    |at| segment_value(instance, middle, at),
+                )?;
+                let mut best = left;
+                let mut error = (segment_value(instance, middle, left)? - wanted).abs();
+                for candidate in [right, (left + right) / 2.0] {
+                    let residual = (segment_value(instance, middle, candidate)? - wanted).abs();
+                    if residual < error {
+                        best = candidate;
+                        error = residual;
+                    }
+                }
+                Ok(best)
+            };
+            let x = solve(overlap.start)?;
+            let y = if overlap.start == overlap.end {
+                x
+            } else {
+                solve(overlap.end)?
+            };
+            let range = if vb > va {
+                Projection {
+                    start: x,
+                    end: y,
+                    start_open: overlap.start_open,
+                    end_open: overlap.end_open,
+                }
+            } else {
+                Projection {
+                    start: y,
+                    end: x,
+                    start_open: overlap.end_open,
+                    end_open: overlap.start_open,
+                }
+            };
+            if let Some(range) = range.intersect(domain) {
+                result.push(range);
+            }
+        }
+        Ok(merge(result))
     }
-    for pair in points.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
-        if b <= a {
-            continue;
-        }
-        let middle = (a + b) / 2.0;
-        let (va, vb) = (
-            segment_value(instance, middle, a)?,
-            segment_value(instance, middle, b)?,
-        );
-        if va == vb {
-            if target.contains(va) {
-                if let Some(range) = (Projection {
-                    start: a,
-                    end: b,
-                    start_open: true,
-                    end_open: true,
-                })
-                .intersect(domain)
-                {
-                    result.push(range);
-                }
-            }
-            continue;
-        }
-        let values = Projection {
-            start: va.min(vb),
-            end: va.max(vb),
-            start_open: true,
-            end_open: true,
-        };
-        let Some(overlap) = values.intersect(target) else {
-            continue;
-        };
-        let solve = |wanted: f64| -> Result<f64> {
-            if wanted == va {
-                return Ok(a);
-            }
-            if wanted == vb {
-                return Ok(b);
-            }
-            let (mut left, mut right) = (a, b);
-            for _ in 0..55 {
-                let at = (left + right) / 2.0;
-                let value = segment_value(instance, middle, at)?;
-                if (value < wanted) == (vb > va) {
-                    left = at;
-                } else {
-                    right = at;
-                }
-            }
-            let mut best = left;
-            let mut error = (segment_value(instance, middle, left)? - wanted).abs();
-            for candidate in [right, (left + right) / 2.0] {
-                let residual = (segment_value(instance, middle, candidate)? - wanted).abs();
-                if residual < error {
-                    best = candidate;
-                    error = residual;
-                }
-            }
-            Ok(best)
-        };
-        let (x, y) = (solve(overlap.start)?, solve(overlap.end)?);
-        let range = if vb > va {
-            Projection {
-                start: x,
-                end: y,
-                start_open: overlap.start_open,
-                end_open: overlap.end_open,
-            }
-        } else {
-            Projection {
-                start: y,
-                end: x,
-                start_open: overlap.end_open,
-                end_open: overlap.start_open,
-            }
-        };
-        if let Some(range) = range.intersect(domain) {
-            result.push(range);
-        }
-    }
-    Ok(merge(result))
 }
 
 type ProjectionKey = (u64, u64, bool, bool);
@@ -368,21 +390,47 @@ fn projection_key(range: Projection) -> ProjectionKey {
 #[derive(Default)]
 pub(crate) struct ProjectionCache {
     bounds: HashMap<(*const Value, u64, u64), Interval>,
+    maps: HashMap<(*const Value, ProjectionKey), InverseMap>,
     inverses: HashMap<(*const Value, ProjectionKey, ProjectionKey), Vec<Projection>>,
 }
 impl ProjectionCache {
     fn bounds(&mut self, instance: &Value, domain: Interval) -> Result<Interval> {
-        let key = (instance as *const Value, domain.start.to_bits(), domain.end.to_bits());
-        if let Some(result) = self.bounds.get(&key) { return Ok(*result); }
+        let key = (
+            instance as *const Value,
+            domain.start.to_bits(),
+            domain.end.to_bits(),
+        );
+        if let Some(result) = self.bounds.get(&key) {
+            return Ok(*result);
+        }
         let result = bounds(instance, domain)?;
         self.bounds.insert(key, result);
         Ok(result)
     }
-    fn inverse(&mut self, instance: &Value, target: Projection, domain: Projection) -> Result<Vec<Projection>> {
-        if instance.get("timeRemap").is_none() { return inverse(instance, target, domain); }
-        let key = (instance as *const Value, projection_key(target), projection_key(domain));
-        if let Some(result) = self.inverses.get(&key) { return Ok(result.clone()); }
-        let result = inverse(instance, target, domain)?;
+    fn inverse(
+        &mut self,
+        instance: &Value,
+        target: Projection,
+        domain: Projection,
+    ) -> Result<Vec<Projection>> {
+        if instance.get("timeRemap").is_none() {
+            return Ok(domain.intersect(target).into_iter().collect());
+        }
+        let key = (
+            instance as *const Value,
+            projection_key(target),
+            projection_key(domain),
+        );
+        if let Some(result) = self.inverses.get(&key) {
+            return Ok(result.clone());
+        }
+        let map = match self.maps.entry((key.0, key.2)) {
+            std::collections::hash_map::Entry::Occupied(item) => item.into_mut(),
+            std::collections::hash_map::Entry::Vacant(item) => {
+                item.insert(InverseMap::new(instance, domain)?)
+            }
+        };
+        let result = map.inverse(instance, target, domain)?;
         self.inverses.insert(key, result.clone());
         Ok(result)
     }
@@ -431,6 +479,30 @@ pub(crate) fn path_with_owners<'a>(document: &'a Value, id: &str, owners: &std::
     }
     result.reverse();
     Ok(result)
+}
+
+pub fn project_key_times(
+    document: &Value,
+    schema: &Value,
+    id: &str,
+    times: &[f64],
+    input_space: bool,
+) -> Result<Vec<Vec<Projection>>> {
+    let chain = path(document, schema, id)?;
+    let mut cache = ProjectionCache::default();
+    times
+        .iter()
+        .map(|&time| {
+            project_projection_from_path(
+                document,
+                &chain,
+                Projection::closed(time, time),
+                input_space,
+                true,
+                &mut cache,
+            )
+        })
+        .collect()
 }
 
 pub fn project_intervals(

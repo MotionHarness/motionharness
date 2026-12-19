@@ -2,6 +2,7 @@ pub mod project;
 pub mod standard;
 pub mod standard_audio;
 pub mod animation;
+pub mod curve;
 pub mod attached;
 pub mod elements;
 pub mod bake;

@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(generated["definitions"]["instances.delete"]["requestSchema"]["properties"]["instanceIds"]["minItems"], 1);
         let retime=&generated["definitions"]["time-retime"];
         assert_eq!(retime["route"],"time-remap/retime");
-        assert_eq!(retime["requestSchema"]["properties"]["operation"]["enum"],json!(["ensure","add","move","remove","speed","easing","reset"]));
+        assert_eq!(retime["requestSchema"]["properties"]["operation"]["enum"],json!(["ensure","add","move","remove","speed","easing","reset","freeze","reverse","replay","align","roll","transition","range-speed"]));
         assert_eq!(generated["definitions"]["elements"]["route"], "elements");
         assert_eq!(generated["definitions"]["elements"]["requestSchema"]["properties"]["operation"]["enum"],json!(["add","duplicate","remove"]));
         let standard_audio=&generated["definitions"]["audio.config"];
@@ -242,7 +242,8 @@ mod tests {
         let effect = &generated["definitions"]["effects"]["requestSchema"]["properties"]["effect"];
         assert_eq!(effect["allOf"][0]["then"]["not"]["required"], json!(["intensity"]));
         let keys = &generated["definitions"]["keyframes.selection"]["requestSchema"]["properties"];
-        assert_eq!(keys["operation"]["enum"], json!(["move", "scale", "easing", "remove", "copy", "paste"]));
+        assert_eq!(keys["operation"]["enum"], json!(["move", "scale", "reverse", "easing", "remove", "copy", "paste"]));
+        assert_eq!(keys["valueDelta"]["type"], "number");
         assert!(keys.get("groupIds").is_none());
         assert!(keys["keyframes"]["items"]["properties"].get("groupId").is_none());
         assert_eq!(keys["keyframes"]["items"]["additionalProperties"], false);
@@ -257,7 +258,7 @@ mod tests {
         let bytes = serde_json::to_vec(&definitions).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(bytes)),
-            "ffe6c8c9de45a3bf404be2bf7823d3538b1a4699679e4515d5587b3df11783af"
+            "5498272743330ffffc77f46c53cfade19af88f9a73ab23e7cbbde7a6b2c44dda"
         );
     }
 }

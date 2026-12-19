@@ -129,3 +129,59 @@ it('does not cancel another embedded Studio gesture when Escape belongs to an ou
  fireEvent.keyDown(screen.getByText('Outside Studio'),{key:'Escape'});expect(preview).toHaveBeenCalledTimes(count);
  expect(document.activeElement).toBe(lane);fireEvent.keyDown(lane,{key:'Escape'});expect(preview).toHaveBeenLastCalledWith(undefined);expect(props.commit).not.toHaveBeenCalled();
 });
+
+it('selects an interval horizontally and applies the range speed once',async()=>{
+ const props=base();render(ui(props));
+ const line=screen.getByRole('button',{name:'上下拖动调整区间 1 的速度'}),lane=screen.getByLabelText('片段速度');
+ pointer(line,'pointerdown',330);pointer(lane,'pointermove',130);pointer(lane,'pointerup',130);
+ expect(props.commit).not.toHaveBeenCalled();fireEvent.click(await screen.findByRole('menuitem',{name:'50%'}));
+ await waitFor(()=>expect(props.commit).toHaveBeenCalledExactlyOnceWith([{type:'time-remap/retime',instanceId:props.instanceId,operation:'range-speed',time:1,end:3,timeSpace:'project',percent:50}],0));
+});
+
+it('uses the lower handle to redistribute content while keeping both speeds',async()=>{
+ const doc=fixture(),id=doc.rootInstanceId,split=apply(doc,id,{operation:'add',time:2});
+ const keyframeId=split.instances[id].timeRemap!.keyframes[1].id;
+ const props=base(apply(split,id,{operation:'speed',keyframeId,percent:50}));render(ui(props));
+ const lane=screen.getByLabelText('片段速度');pointer(screen.getByRole('button',{name:'速度点 · 2 秒'}),'pointerdown',230,34);pointer(lane,'pointermove',330,34);pointer(lane,'pointerup',330,34);
+ await waitFor(()=>expect(props.commit).toHaveBeenCalledExactlyOnceWith([{type:'time-remap/retime',instanceId:id,operation:'roll',keyframeId,time:3,timeSpace:'project'}],props.document.revision));
+ const next=applyCompositionBatch(props.document,schema,{expectedRevision:props.document.revision,operations:vi.mocked(props.commit).mock.calls[0][0]});
+ expect(next.settings.duration).toBe(5);expect(next.instances[id].timeRemap!.keyframes.map(k=>k.value)).toEqual([0,3,4]);
+});
+
+it.each([['倒放此段','reverse'],['回放并重播','replay'],['定格 1 秒','freeze']])('runs %s on the implicit strip without preparing a separate map',async(label,operation)=>{
+ const props=base();render(ui(props));fireEvent.click(screen.getByRole('button',{name:'区间 1 的速度菜单'}));
+ fireEvent.click(await screen.findByRole('menuitem',{name:label}));
+ await waitFor(()=>expect(props.commit).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({operation})],0));
+ const next=applyCompositionBatch(props.document,schema,{expectedRevision:0,operations:vi.mocked(props.commit).mock.calls[0][0]});
+ expect(next.settings.duration).toBe(operation==='freeze'?5:operation==='replay'?12:4);
+});
+
+it('adds a bounded speed transition, then reopens and clears it',async()=>{
+ const doc=fixture(),id=doc.rootInstanceId,split=apply(doc,id,{operation:'add',time:2});
+ const keyframeId=split.instances[id].timeRemap!.keyframes[1].id;
+ const props=base(apply(split,id,{operation:'speed',keyframeId,percent:50}));const view=render(ui(props));
+ for(const [label,duration] of [['添加速度过渡',.5],['移除速度过渡',0]] as const){
+  fireEvent.contextMenu(screen.getByRole('button',{name:'速度点 · 2 秒'}));
+  fireEvent.click(await screen.findByRole('menuitem',{name:label}));
+  await waitFor(()=>expect(props.commit).toHaveBeenLastCalledWith([expect.objectContaining({operation:'transition',duration,keyframeId})],props.document.revision));
+  props.document=apply(props.document,id,{operation:'transition',keyframeId,duration});view.rerender(ui({...props}));
+  expect(screen.getAllByRole('button',{name:/^速度点 ·/})).toHaveLength(2);
+ }
+ expect(props.document.instances[id].timeRemap!.keyframes).toHaveLength(3);
+});
+
+it('drags a speed transition without moving the center and commits only the final span',async()=>{
+ const doc=fixture(),id=doc.rootInstanceId,split=apply(doc,id,{operation:'add',time:2});
+ const keyframeId=split.instances[id].timeRemap!.keyframes[1].id;
+ const props=base(apply(split,id,{operation:'speed',keyframeId,percent:50}));render(ui(props));
+ const lane=screen.getByLabelText('片段速度'),handle=screen.getByRole('button',{name:'速度点 · 2 秒'}).querySelector('[data-transition]')!;
+ pointer(handle,'pointerdown',230);pointer(lane,'pointermove',240);pointer(lane,'pointermove',255);expect(props.commit).not.toHaveBeenCalled();pointer(lane,'pointerup',255);
+ await waitFor(()=>expect(props.commit).toHaveBeenCalledExactlyOnceWith([{type:'time-remap/retime',instanceId:id,operation:'transition',duration:.5,keyframeId}],props.document.revision));
+});
+
+it('edits the freeze duration using the resume point in the input clock',async()=>{
+ const doc=fixture(),id=doc.rootInstanceId,held=apply(doc,id,{operation:'freeze',time:1,duration:1});
+ const props=base(held);render(ui(props));const input=screen.getByRole('spinbutton',{name:'定格时长'});
+ fireEvent.focus(input);fireEvent.change(input,{target:{value:'0.5'}});fireEvent.blur(input);
+ await waitFor(()=>expect(props.commit).toHaveBeenCalledExactlyOnceWith([{type:'time-remap/retime',instanceId:id,operation:'move',keyframeId:held.instances[id].timeRemap!.keyframes[2].id,time:1.5,timeSpace:'local'}],held.revision));
+});

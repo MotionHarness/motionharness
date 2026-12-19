@@ -405,7 +405,8 @@ it('focuses a requested time-remap point on the main project ruler and exposes i
  const {props,container,rerender}=setup();const document=editCompositionTimeRemap(props.document,schema,{instanceId:props.document.rootInstanceId,remap:{keyframes:[{id:'speed-a',time:0,value:0},{id:'speed-b',time:2,value:4}]},expectedRevision:props.document.revision});
  rerender(<ValueGraphEditor {...props} document={document} focus={{instanceId:document.rootInstanceId,channel:'time-remap',keyframeId:'speed-b',occurrenceTime:2}}/>);
  await waitFor(()=>expect(props.seek).toHaveBeenLastCalledWith(2));expect(props.select).toHaveBeenLastCalledWith({instanceId:document.rootInstanceId,channel:'time-remap',keyframeId:'speed-b'});
- expect(container.querySelectorAll('[data-graph-channel="parameter"]')).toHaveLength(0);expect(screen.getByText('时间映射 (s)')).toBeTruthy();
+ expect(container.querySelectorAll('[data-graph-channel="parameter"]')).toHaveLength(1);
+ expect(screen.getByRole('button',{name:'速度曲线'}).getAttribute('aria-pressed')).toBe('true');
  fireEvent.click(container.querySelector('[aria-label="曲线：时间重映射"]')!,{clientX:44+props.view.pixelsPerSecond,clientY:100});
  const speed=await screen.findByRole('spinbutton',{name:'区间平均速度'});expect((speed as HTMLInputElement).value).toBe('200');
  fireEvent.focus(speed);fireEvent.change(speed,{target:{value:'50'}});fireEvent.blur(speed);
@@ -458,4 +459,108 @@ it('pastes copied keys at the clicked curve-background time',async()=>{
  fireEvent.contextMenu(container.querySelector('svg[role="img"]')!,{clientX:618,clientY:60});
  fireEvent.click(await screen.findByRole('menuitem',{name:'在此处粘贴关键帧'}));
  await waitFor(()=>expect(props.commit).toHaveBeenCalledWith([expect.objectContaining({operation:'paste',time:3.5,keyframes:[expect.objectContaining({parameter:'x',value:0})]})],0));
+});
+
+it('switches views without editing or moving the playhead, and drags only the rate handle',async()=>{
+ const {props,container}=setup(),before=structuredClone(props.document);
+ const key=container.querySelector('[data-graph-key]')!,svg=container.querySelector('.studio-graph-plot svg')!;
+ fireEvent.keyDown(key,{key:'Enter'});
+ const keyX=key.getAttribute('x'),keyId=key.getAttribute('data-graph-key');
+ props.seek.mockClear(); props.select.mockClear();
+ fireEvent.click(screen.getByRole('button',{name:'变化率'}));
+ expect(container.querySelector('[data-graph-mode="rate"]')).toBeTruthy();
+ expect(key.getAttribute('x')).toBe(keyX);
+ expect(container.querySelector('[data-graph-handle]')?.getAttribute('data-graph-handle-key')).toBe(keyId);
+ expect(props.commit).not.toHaveBeenCalled();expect(props.operation).not.toHaveBeenCalled();expect(props.seek).not.toHaveBeenCalled();expect(props.select).not.toHaveBeenCalled();
+ const handle=container.querySelector('[data-graph-handle="1"]')!;
+ fireEvent.pointerDown(handle,{button:0,clientX:165,clientY:90});fireEvent.pointerUp(svg,{clientX:190,clientY:65});
+ await waitFor(()=>expect(props.commit).toHaveBeenCalledOnce());
+ const {next}=applyCommit(props.commit,props.document),keys=next.instances[next.rootInstanceId].tracks.x.keyframes;
+ expect(keys[0].easing).toMatchObject({type:'cubic-bezier',x1:1/3,x2:2/3});
+ expect((keys[0].easing as {y1:number}).y1).toBeGreaterThan(1/3);
+ expect(keys.map(k=>[k.time,k.value])).toEqual([[1,0],[2,100],[3,50]]);
+ expect(props.document).toEqual(before);
+});
+
+it('shares one mode control and retains each checked curve’s view when focusing another',()=>{
+ const {props,container,rerender}=setup();const id=props.document.rootInstanceId;
+ fireEvent.click(screen.getByRole('button',{name:'变化率'}));
+ const document=editCompositionTimeRemap(props.document,schema,{instanceId:id,expectedRevision:0,remap:{keyframes:[{id:'a',time:0,value:0},{id:'b',time:4,value:4}]}});
+ rerender(<ValueGraphEditor {...props} document={document} focus={{instanceId:id,channel:'time-remap',keyframeId:'a'}}/>);
+ expect(container.querySelectorAll('[data-graph-mode="rate"]')).toHaveLength(2);
+ fireEvent.click(screen.getByRole('button',{name:'时间映射'}));
+ expect(container.querySelector('[data-graph-channel="time-remap"]')?.getAttribute('data-graph-mode')).toBe('value');
+ fireEvent.keyDown(container.querySelector('[data-graph-channel="parameter"] [data-graph-key]')!,{key:'Enter'});
+ expect(screen.getByRole('button',{name:'变化率'}).getAttribute('aria-pressed')).toBe('true');
+ expect(screen.queryByRole('button',{name:'时间映射'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'数值'}));
+ expect(container.querySelectorAll('[data-graph-mode="value"]')).toHaveLength(2);
+ expect(props.commit).not.toHaveBeenCalled();expect(props.preview).not.toHaveBeenCalled();
+});
+
+it('changes a speed segment through the native retime operation when dragging its rate graph',async()=>{
+ const doc=createCompositionDocument(schema),id=doc.rootInstanceId;
+ const document=editCompositionTimeRemap(doc,schema,{instanceId:id,expectedRevision:0,remap:{keyframes:[{id:'a',time:0,value:0},{id:'b',time:4,value:4}]}});
+ const props=makeProps(document,schema,{focus:{instanceId:id,channel:'time-remap',keyframeId:'a'}});
+ const {container}=renderWithStudio(<ValueGraphEditor {...props}/>);
+ const hit=container.querySelector('[data-graph-channel="time-remap"] .studio-graph-hit')!;
+ fireEvent.pointerDown(hit,{button:0,clientX:144,clientY:80});fireEvent.pointerMove(hit,{clientX:144,clientY:40});fireEvent.pointerUp(hit,{clientX:144,clientY:40});
+ await waitFor(()=>expect(props.commit).toHaveBeenCalledOnce());
+ const {operations,next}=applyCommit(props.commit,document);
+ expect(operations[0]).toMatchObject({type:'time-remap/retime',operation:'speed',keyframeId:'a'});
+ const points=next.instances[id].timeRemap!.keyframes;
+ expect(points[1].value).toBe(4);expect(points[1].time).toBeLessThan(4);
+});
+
+it('retains signed units and a separate vertical viewport per graph unit',()=>{
+ const {props,container,rerender}=setup();
+ fireEvent.click(screen.getByRole('button',{name:'放大纵轴'}));
+ const old=valueAxisRange(container);
+ fireEvent.click(screen.getByRole('button',{name:'变化率'}));
+ expect(container.querySelector('[data-graph-unit="1/s"]')).toBeTruthy();
+ expect(valueAxisRange(container).min).toBeLessThan(0);
+ fireEvent.click(screen.getByRole('button',{name:'数值'}));
+ expect(valueAxisRange(container)).toEqual(old);
+ const document=editCompositionTimeRemap(props.document,schema,{instanceId:props.document.rootInstanceId,expectedRevision:0,remap:{keyframes:[{id:'a',time:0,value:4},{id:'b',time:4,value:0}]}});
+ rerender(<ValueGraphEditor {...props} document={document} focus={{instanceId:document.rootInstanceId,channel:'time-remap'}}/>);
+ expect(container.querySelectorAll('[data-graph-unit]')).toHaveLength(2);
+ expect(container.querySelector('[data-graph-unit="%"]')).toBeTruthy();
+ expect(container.querySelector('[data-graph-channel="time-remap"] [data-graph-key]')?.getAttribute('aria-label')).toContain('-100');
+ fireEvent.click(screen.getByRole('button',{name:'时间映射'}));
+ expect(container.querySelector('[data-graph-unit="s"]')).toBeTruthy();
+ expect(props.commit).not.toHaveBeenCalled();
+});
+
+it('samples a checked rate graph only once across playhead updates and allows cancel',()=>{
+ const props=makeProps(),preparedCurves=valueGraph.valueCurves(props.document,schema);
+ const rates=vi.spyOn(preparedCurves[0],'rates');
+ const {container,rerender}=renderWithStudio(<ValueGraphEditor {...props} preparedCurves={preparedCurves}/>);
+ fireEvent.click(screen.getByRole('button',{name:'变化率'}));
+ rerender(<ValueGraphEditor {...props} preparedCurves={preparedCurves} time={1.125}/>);
+ rerender(<ValueGraphEditor {...props} preparedCurves={preparedCurves} time={2.281}/>);
+ expect(rates).toHaveBeenCalledTimes(1);
+ const handle=container.querySelector('[data-graph-handle="1"]')!,svg=container.querySelector('.studio-graph-plot svg')!;
+ fireEvent.pointerDown(handle,{button:0,clientX:160,clientY:100});fireEvent.pointerMove(svg,{clientX:160,clientY:80});fireEvent.keyDown(window,{key:'Escape'});fireEvent.pointerUp(svg,{clientX:160,clientY:50});
+ expect(props.preview).toHaveBeenLastCalledWith(undefined);expect(props.commit).not.toHaveBeenCalled();
+});
+
+it('moves selected numeric points together and leaves unselected keys alone',()=>{
+ const doc=createCompositionDocument(schema),id=doc.rootInstanceId,keys=doc.instances[id].tracks.x.keyframes;
+ const selectedKeys=keys.slice(0,2).map(k=>({instanceId:id,parameter:'x',keyframeId:k.id}));
+ const props=makeProps(doc,schema,{selectedKeys});
+ const {container}=renderWithStudio(<ValueGraphEditor {...props}/>);
+ const svg=container.querySelector('.studio-graph-plot svg')!,point=container.querySelector('[data-graph-key]')!;
+ fireEvent.pointerDown(point,{button:0,clientX:144,clientY:155});
+ fireEvent.pointerMove(svg,{clientX:185,clientY:135,altKey:true});
+ fireEvent.pointerUp(svg,{clientX:185,clientY:135,altKey:true});
+ expect(props.select).not.toHaveBeenCalled();
+ expect(props.commit).toHaveBeenCalledOnce();
+ const {operations,next}=applyCommit(props.commit,doc);
+ expect(operations).toHaveLength(1);
+ const changed=next.instances[id].tracks.x.keyframes;
+ expect(changed[0].time).toBeCloseTo(1.25);
+ expect(changed[1].time).toBeCloseTo(2.25);
+ expect(Number(changed[0].value)).toBeGreaterThan(0);
+ expect(Number(changed[1].value)-Number(changed[0].value)).toBeCloseTo(100);
+ expect(changed[2]).toEqual(keys[2]);
 });

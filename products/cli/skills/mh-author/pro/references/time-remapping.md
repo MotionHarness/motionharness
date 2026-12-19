@@ -39,7 +39,19 @@ indices. Window fields and edge placement are covered by [Time editing](editing.
 
 ## Speed segments
 
-Use `mh time retime` for ensure, add, move, remove, speed, easing or reset.
+Use `mh time retime` for atomic speed edits. The same actions work in batches.
+Use ensure, add, move, remove, speed, easing or reset for routine changes.
+
+- freeze inserts duration seconds at time, then resumes the original curve.
+- reverse flips a segment’s direction. replay appends a rewind and forward repeat.
+- align places a speed point at time without shifting neighbors. roll reallocates
+  content between adjacent constant speeds, moving the tail as needed.
+- transition softens a speed junction over duration seconds. Use 0 to remove it.
+- range-speed uses time, end and signed percent within one segment.
+
+Choose a segment by its left keyframeId (omit for the first). Align, roll and
+transition require an interior keyframeId. Durations are input seconds.
+
 Add/move accept a project `time`; point edits use `keyframeId`. Move ripples later
 speed points and the clip tail, preserving later interval speeds. Use boundary=start/end
 to move an implicit clip edge without first creating a curve. Moving the start edge

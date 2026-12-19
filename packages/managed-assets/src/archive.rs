@@ -1,7 +1,7 @@
 use crate::engine::AssetError;
 use anyhow::{bail, Context, Result};
 use flate2::read::GzDecoder;
-use sha2::{Digest, Sha256};
+use ring::digest::{self, SHA256};
 use std::{
     fs::{self, File, OpenOptions},
     io::{Cursor, Read, Seek, Write},
@@ -40,7 +40,7 @@ pub struct ExtractedFile {
 }
 
 pub fn sha256_bytes(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
+    hex::encode(digest::digest(&SHA256, bytes))
 }
 
 pub fn sha256_file(path: &Path) -> Result<String> {
@@ -49,7 +49,7 @@ pub fn sha256_file(path: &Path) -> Result<String> {
 
 pub fn sha256_file_cancellable(path: &Path, cancel: &AtomicBool) -> Result<String, AssetError> {
     let mut file = File::open(path)?;
-    let mut hash = Sha256::new();
+    let mut hash = digest::Context::new(&SHA256);
     let mut buffer = vec![0u8; IO_CHUNK_BYTES];
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -61,7 +61,7 @@ pub fn sha256_file_cancellable(path: &Path, cancel: &AtomicBool) -> Result<Strin
         }
         hash.update(&buffer[..count]);
     }
-    Ok(hex::encode(hash.finalize()))
+    Ok(hex::encode(hash.finish()))
 }
 
 pub fn parse_checksums(text: &str, filename: &str) -> Option<String> {
@@ -138,7 +138,7 @@ fn copy_and_hash(
     cancel: &AtomicBool,
     buffer: &mut [u8],
 ) -> Result<(u64, String), AssetError> {
-    let mut hasher = Sha256::new();
+    let mut hasher = digest::Context::new(&SHA256);
     let mut written = 0u64;
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -154,7 +154,7 @@ fn copy_and_hash(
     }
     writer.flush()?;
     let _ = writer.sync_data();
-    Ok((written, hex::encode(hasher.finalize())))
+    Ok((written, hex::encode(hasher.finish())))
 }
 
 #[allow(clippy::too_many_arguments)]

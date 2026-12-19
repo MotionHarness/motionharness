@@ -106,3 +106,126 @@ fn removed_grouping_requests_and_metadata_are_rejected() {
     doc["instances"][&root]["tracks"]["x"]["keyframes"][0]["groupId"] = json!("old");
     assert!(document::validate(&doc, &schema).unwrap_err().to_string().contains("Unknown keyframe field"));
 }
+
+#[test]
+fn numeric_selection_moves_in_both_axes_once_and_keeps_offsets() {
+    let (schema, document, root) = fixture();
+    let snapshots = json!([
+        {"instanceId":root,"parameter":"x","offset":0,"value":10,"easing":"ease-in"},
+        {"instanceId":root,"parameter":"x","offset":1,"value":17,"easing":"linear"},
+        {"instanceId":root,"parameter":"x","offset":3,"value":31,"easing":"linear"},
+        {"instanceId":root,"parameter":"progress","offset":2,"value":0.4,"easing":"linear"}
+    ]);
+    let doc = paste(&document,&schema,snapshots,0.).unwrap();
+    let frames = &doc["instances"][&root]["tracks"]["x"]["keyframes"];
+    let keys = [0usize,1].map(|i|json!({"instanceId":root,"parameter":"x","keyframeId":frames[i]["id"]}));
+    let edit = |delta:f64| common::try_apply(&doc,&schema,"keyframes/selection",json!({"operation":"move","keys":keys,"delta":delta,"valueDelta":-2.5}));
+    for delta in [0.,1.] {
+        let moved = edit(delta).unwrap();
+        let next = &moved["instances"][&root]["tracks"]["x"]["keyframes"];
+        for i in [0usize,1] {
+            assert_eq!(next[i]["time"].as_f64(),Some(i as f64+delta));
+            assert_eq!(next[i]["value"].as_f64(),Some([7.5,14.5][i]));
+            assert_eq!(next[i]["id"], frames[i]["id"]);
+            assert_eq!(next[i]["easing"], frames[i]["easing"]);
+        }
+        assert_eq!(next[2],frames[2]);
+    }
+    assert!(edit(2.).unwrap_err().to_string().contains("collide"));
+    let other = &doc["instances"][&root]["tracks"]["progress"]["keyframes"][0];
+    let mixed=json!([keys[0],{"instanceId":root,"parameter":"progress","keyframeId":other["id"]}]);
+    assert!(common::try_apply(&doc,&schema,"keyframes/selection",json!({"operation":"move","keys":mixed,"delta":0,"valueDelta":1})).is_err());
+    assert_eq!(frames[0]["value"],10);
+}
+
+#[test]
+fn move_two_occurrences_on_reverse_pass_and_preserve_the_forward_pass() {
+    let (schema, doc, root) = fixture();
+    let keys = json!([
+        {"instanceId":root,"parameter":"x","offset":0,"value":20,"easing":"linear"},
+        {"instanceId":root,"parameter":"x","offset":0.5,"value":30,"easing":"ease-out"}
+    ]);
+    let doc = paste(&doc, &schema, keys, 0.5).unwrap();
+    let doc = common::remap(&doc, &schema, &root, json!([
+        {"id":"a","time":0,"value":0}, {"id":"b","time":2,"value":2}, {"id":"c","time":4,"value":0}
+    ]));
+    let track = &doc["instances"][&root]["tracks"]["x"];
+    let keys = [0usize,1].map(|i|json!({"instanceId":root,"parameter":"x","keyframeId":track["keyframes"][i]["id"],"occurrenceTime":3.5-i as f64*0.5}));
+    let request=json!({"operation":"move","keys":keys,"delta":0.25,"valueDelta":4});
+    let next=common::apply(&doc,&schema,"keyframes/selection",request.clone());
+    let selected = keys.iter().map(|k| (
+        k["keyframeId"].as_str().unwrap().to_owned(), k["occurrenceTime"].as_f64().unwrap()
+    )).collect();
+    let times: Vec<_> = (0..=480).map(|i| i as f64 / 120.).collect();
+    for derivative in [false, true] {
+        use mh_edit_kernel::time_curve::{preview_plot, project_plot, PlotMove};
+        let preview = preview_plot(&doc, &schema, &root, Some("x"), &times, derivative,
+            PlotMove { selected: &selected, delta: 0.25, value_delta: 4. }).unwrap();
+        let (saved, _) = project_plot(&next, &schema, &root, Some("x"), &times, derivative).unwrap();
+        assert_eq!(preview, saved);
+    }
+    let frames=&next["instances"][&root]["tracks"]["x"]["keyframes"];
+    let hits=mh_edit_kernel::time_remap::project_key_times(&next,&schema,&root,&[0.25,0.75],false).unwrap();
+    for i in 0..2 {
+        let local=0.25+i as f64*0.5;
+        assert_eq!(frames[i]["time"].as_f64(),Some(local));
+        assert_eq!(frames[i]["value"].as_f64(),Some(24.+i as f64*10.));
+        assert_eq!(hits[i].len(),2);
+        assert!((hits[i][0].start-local).abs()<1e-8);
+        assert!((hits[i][1].start-(4.-local)).abs()<1e-8);
+    }
+    let mut stale=request;
+    stale["keys"][0]["occurrenceTime"]=json!(0.9);
+    for delta in [0.25, 0.] {
+        stale["delta"] = json!(delta);
+        assert!(common::try_apply(&doc,&schema,"keyframes/selection",stale.clone()).is_err());
+    }
+}
+
+#[test]
+fn reverse_keeps_adjacent_curves_and_tracks_ids_through_uneven_spacing() {
+    let (schema, document, root) = fixture();
+    let snapshots = json!([
+        {"instanceId":root,"parameter":"x","offset":0,"value":2,"easing":"ease"},
+        {"instanceId":root,"parameter":"x","offset":1,"value":10,"easing":"quad-in"},
+        {"instanceId":root,"parameter":"x","offset":1.25,"value":22,"easing":"power4-out"},
+        {"instanceId":root,"parameter":"x","offset":3,"value":15,"easing":"smooth"},
+        {"instanceId":root,"parameter":"x","offset":4,"value":5,"easing":"linear"}
+    ]);
+    let before = paste(&document,&schema,snapshots,0.).unwrap();
+    let original = before["instances"][&root]["tracks"]["x"]["keyframes"].as_array().unwrap();
+    let ids: Vec<_> = original[1..4].iter().rev().map(|k|json!({"instanceId":root,"parameter":"x","keyframeId":k["id"]})).collect();
+    let reverse = |doc:&Value, keys:Value| common::try_apply(doc,&schema,"keyframes/selection",json!({"operation":"reverse","keys":keys,"timeSpace":"local"}));
+    assert!(reverse(&before,json!([ids[0],ids[2]])).is_err());
+    let next = reverse(&before,json!(ids)).unwrap();
+    let keys = next["instances"][&root]["tracks"]["x"]["keyframes"].as_array().unwrap();
+    assert_eq!(keys[0],original[0]);
+    assert_eq!(keys[4],original[4]);
+    assert_eq!(keys[1]["id"],original[3]["id"]);
+    assert_eq!(keys[2]["time"],2.75);
+    assert_eq!(keys[3]["easing"],"smooth");
+    for i in 0..=200 {
+        let t=1.+i as f64/100.;
+        let sample=|frames:&[Value],t| mh_edit_kernel::animation::keyframes(frames,t).unwrap().as_f64().unwrap();
+        assert!((sample(keys,t)-sample(original,4.-t)).abs()<1e-8);
+    }
+    let twice=reverse(&next,json!(ids)).unwrap();
+    assert_eq!(twice["instances"],before["instances"]);
+}
+
+#[test]
+fn reversed_time_slice_mirrors_source_without_rebuilding_its_handles() {
+    let (schema, document, root) = fixture();
+    let before = common::remap(&document,&schema,&root,json!([
+        {"id":"a","time":0,"value":0,"easing":"linear","curveSlice":{"from":0.15,"to":0.65,"scale":0.7,"easing":"ease-in"}},
+        {"id":"b","time":1,"value":2,"easing":"ease"},
+        {"id":"c","time":4,"value":3,"easing":"smooth"}
+    ]));
+    let keys: Vec<_> = ["a","b","c"].iter().map(|id|json!({"instanceId":root,"channel":"time-remap","keyframeId":id})).collect();
+    let next = common::apply(&before,&schema,"keyframes/selection",json!({"operation":"reverse","keys":keys}));
+    for i in 0..=400 {
+        let t=i as f64/100.;
+        let read=|doc:&Value,t|mh_edit_kernel::time_remap::evaluate(&doc["instances"][&root],t).unwrap();
+        assert!((read(&next,t)-read(&before,4.-t)).abs()<1e-6,"{t}");
+    }
+}

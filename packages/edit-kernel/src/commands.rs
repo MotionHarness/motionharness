@@ -481,7 +481,7 @@ pub fn apply_with_marker_policy(document: &Value, schema: &Value, operation: &st
     if request["timeSpace"] != "local"
         && (operation == "keyframe/edit"
             || operation == "effects" && request["operation"] == "keyframe-edit"
-            || operation == "time-remap/retime" && request["operation"] == "move")
+            || operation == "time-remap/retime" && matches!(request["operation"].as_str(), Some("move" | "align" | "roll")))
         && request.get("keyframeId").is_some()
         && request.get("time").is_some()
     {

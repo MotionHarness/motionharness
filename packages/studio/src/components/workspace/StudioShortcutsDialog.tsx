@@ -45,6 +45,7 @@ const groups: readonly Group[] = [
   { title: "图层与关键帧", pro: true, entries: [
     { id: "copyKeys", context: "焦点在时间线或关键帧控件。" },
     { id: "cutKeys", context: "焦点在时间线或关键帧控件。" },
+    { id: "pasteEasing", context: "焦点在时间线或关键帧控件。" },
     { id: "pasteKeys", context: "焦点在时间线或关键帧控件。" },
     { id: "removeSelection" },
     { action: "定位并查看当前关键帧", keys: ["Enter", "Space"] },

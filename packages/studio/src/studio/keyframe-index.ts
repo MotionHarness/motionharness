@@ -9,7 +9,7 @@ export interface StudioKeyframeTrack {sourceKeys:ListedKeyframe[];keys:DisplayKe
 export interface StudioKeyframeIndex {sourceKeys:ListedKeyframe[];keys:DisplayKeyframe[];tracks:ReadonlyMap<string,StudioKeyframeTrack>}
 const cache = new WeakMap<CompositionDocument, WeakMap<CompositionSchema, { revision: number; index: StudioKeyframeIndex }>>();
 const latest = new WeakMap<CompositionSchema, { signature: string; index: StudioKeyframeIndex }>();
-export function keyframeTrackIdentity(key:KeyframeReference):string{return JSON.stringify([key.instanceId,key.channel??'parameter',key.parameter,key.effectId,key.name]);}
+export function keyframeTrackIdentity(key:Omit<KeyframeReference,'keyframeId'>):string{return JSON.stringify([key.instanceId,key.channel??'parameter',key.parameter,key.effectId,key.name]);}
 export function studioKeyframeIndex(document: CompositionDocument, schema: CompositionSchema):StudioKeyframeIndex {
   document=animationDocument(document,schema);
   let schemas = cache.get(document);

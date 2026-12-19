@@ -227,70 +227,41 @@ pub(crate) fn local_clock(
         animation::local_time(document, schema, id, time)
     }
 }
-fn position(document: &Value, schema: &Value, reference: &Value, local: f64) -> Result<Value> {
-    let id = string(&reference["instanceId"])?;
-    let input = reference["channel"] == "time-remap";
-    if !crate::time_remap::mapped_path(document, schema, id, input)? {
-        return Ok(json!({"time":local-local_clock(document,schema,reference,0.0)?}));
-    }
-    let ranges = crate::time_remap::project_intervals_window(
-        document,
-        schema,
-        id,
-        crate::time_remap::Interval {
-            start: local,
-            end: local,
-        },
-        input,
-        false,
-    )?;
-    let time = if ranges.len() == 1 && ranges[0].start == ranges[0].end {
-        json!(ranges[0].start)
-    } else {
-        Value::Null
-    };
-    Ok(json!({"time":time,"occurrences":crate::time_remap::intervals_json(ranges)}))
-}
-pub(crate) fn selected_time(
-    document: &Value,
-    schema: &Value,
-    reference: &Value,
-    local: bool,
-) -> Result<f64> {
-    let value = number(&frame(document, reference)?["time"])?;
-    if local {
-        return Ok(value);
-    }
-    let projected = position(document, schema, reference, value)?;
-    if let Some(at) = reference.get("occurrenceTime") {
-        let at = number(at)?;
-        if let Some(ranges) = projected["occurrences"].as_array() {
-            if !ranges.iter().any(|range| {
-                at >= range["start"].as_f64().unwrap() - 1e-9
-                    && at <= range["end"].as_f64().unwrap() + 1e-9
-                    && (range["startInclusive"] != false || at > range["start"].as_f64().unwrap())
-                    && (range["endInclusive"] != false || at < range["end"].as_f64().unwrap())
-            }) {
-                bail!("The selected occurrence is no longer present; refresh the timeline");
-            }
-            return Ok(at);
-        }
-    }
-    projected["time"].as_f64().context("This key has multiple, held or hidden occurrences; specify occurrenceTime or edit in timeSpace=local")
-}
 enum ListingClock<'a> {
     Linear(f64),
     Mapped { chain: Vec<&'a Value>, input: bool },
 }
-struct ListingPositions<'a> {
+struct KeyPositions<'a> {
     document: &'a Value,
     owners: std::collections::HashMap<String, &'a str>,
     clocks: std::collections::HashMap<(String, bool), ListingClock<'a>>,
     projections: crate::time_remap::ProjectionCache,
 }
-impl<'a> ListingPositions<'a> {
+impl<'a> KeyPositions<'a> {
     fn new(document: &'a Value, schema: &Value) -> Result<Self> {
         Ok(Self { document, owners: crate::time_remap::projection_owners(document, schema)?, clocks: std::collections::HashMap::new(), projections: crate::time_remap::ProjectionCache::default() })
+    }
+    fn selected_time(&mut self, reference: &Value, local: bool) -> Result<f64> {
+        let value = number(&frame(self.document, reference)?["time"])?;
+        if local {
+            return Ok(value);
+        }
+        let projected = self.position(reference, value)?;
+        if let Some(at) = reference.get("occurrenceTime") {
+            let at = number(at)?;
+            if let Some(ranges) = projected["occurrences"].as_array() {
+                if !ranges.iter().any(|range| {
+                    at >= range["start"].as_f64().unwrap() - 1e-9
+                        && at <= range["end"].as_f64().unwrap() + 1e-9
+                        && (range["startInclusive"] != false || at > range["start"].as_f64().unwrap())
+                        && (range["endInclusive"] != false || at < range["end"].as_f64().unwrap())
+                }) {
+                    bail!("The selected occurrence is no longer present; refresh the timeline");
+                }
+                return Ok(at);
+            }
+        }
+        projected["time"].as_f64().context("This key has multiple, held or hidden occurrences; specify occurrenceTime or edit in timeSpace=local")
     }
     fn position(&mut self, reference: &Value, local: f64) -> Result<Value> {
         let id = string(&reference["instanceId"])?;
@@ -327,7 +298,7 @@ impl<'a> ListingPositions<'a> {
 }
 pub fn list(document: &Value, schema: &Value) -> Result<Value> {
     super::document::validate(document, schema)?;
-    let mut positions = ListingPositions::new(document, schema)?;
+    let mut positions = KeyPositions::new(document, schema)?;
     let mut keys = Vec::new();
     for reference in tracks(document, schema)? {
         let track = track(document, &reference)?;
@@ -649,11 +620,92 @@ fn paste(document: &mut Value, schema: &Value, request: &Value) -> Result<()> {
     Ok(())
 }
 
+fn offset_values(document: &mut Value, selected: &[Value], delta: f64) -> Result<()> {
+    let target = &selected[0];
+    for key in selected {
+        for field in ["instanceId", "channel", "parameter", "effectId", "name"] {
+            if key[field] != target[field] {
+                bail!("A value offset requires one numeric track");
+            }
+        }
+    }
+    let id = string(&target["instanceId"])?;
+    if document["instances"][id]["linkedVideo"] == true
+        && target["parameter"].as_str().is_some_and(|p| crate::audio::LINKED_MEDIA_ROLES.contains(&p))
+    {
+        bail!("Source timing follows the linked video");
+    }
+    let ids = selected.iter().map(|key| string(&key["keyframeId"])).collect::<Result<HashSet<_>>>()?;
+    let frames = track_mut(document, target)?["keyframes"].as_array_mut().context("Expected keyframes")?;
+    offset_numeric_keys(frames, &ids, delta, target["channel"] == "time-remap")
+}
+
+pub(crate) fn offset_numeric_keys(frames: &mut [Value], ids: &HashSet<&str>, delta: f64, remap: bool) -> Result<()> {
+    if delta == 0.0 { return Ok(()); }
+    for frame in frames.iter_mut() {
+        if !ids.contains(string(&frame["id"])?) { continue; }
+        let value = number(&frame["value"])? + delta;
+        if !value.is_finite() { bail!("Invalid keyframe value after offset"); }
+        frame["value"] = json!(value);
+    }
+    if remap {
+        for i in 0..frames.len().saturating_sub(1) {
+            let left = ids.contains(string(&frames[i]["id"])?);
+            let right = ids.contains(string(&frames[i + 1]["id"])?);
+            if left != right {
+                frames[i].as_object_mut().unwrap().shift_remove("curveSlice");
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn edit(document: &mut Value, schema: &Value, request: &Value) -> Result<()> {
     edit_with_occurrences(document, schema, request, &mut Vec::new())
 }
 
+fn reverse(document: &mut Value, selected: &[Value]) -> Result<()> {
+    let first = &selected[0];
+    if selected.len() < 2 || selected.iter().any(|key| {
+        ["instanceId", "parameter", "effectId", "name"].iter().any(|field| key[*field] != first[*field])
+    }) {
+        bail!("Select at least two consecutive keys on one curve");
+    }
+    let ids = selected.iter().map(|key| string(&key["keyframeId"])).collect::<Result<HashSet<_>>>()?;
+    let keys = track_mut(document, first)?["keyframes"].as_array_mut().context("Invalid keyframe track")?;
+    let start = keys.iter().position(|k| k["id"].as_str().is_some_and(|id| ids.contains(id))).context("Missing selected key")?;
+    let part = keys.get_mut(start..start + ids.len()).context("Invalid selection range")?;
+    if part.iter().any(|k| !k["id"].as_str().is_some_and(|id| ids.contains(id))) {
+        bail!("Select consecutive keys without gaps");
+    }
+    let from = number(&part[0]["time"])?;
+    let to = number(&part.last().unwrap()["time"])?;
+    let last = part.len() - 1;
+    part.reverse();
+    let tail_easing = part[0]["easing"].take();
+    let tail_slice = part[0].as_object_mut().unwrap().shift_remove("curveSlice");
+    for i in 0..last {
+        let time = if i == 0 { from } else { from + (to - number(&part[i]["time"])?) };
+        part[i]["time"] = json!(time);
+        part[i]["easing"] = animation::reverse_easing(&part[i + 1]["easing"])?;
+        if let Some(slice) = part[i + 1].as_object_mut().unwrap().shift_remove("curveSlice") {
+            part[i]["curveSlice"] = json!({
+                "easing": animation::reverse_easing(&slice["easing"])?,
+                "from": 1. - number(&slice["to"])?, "to": 1. - number(&slice["from"])?,
+                "scale": -number(&slice["scale"])?
+            });
+        }
+    }
+    part[last]["time"] = json!(to);
+    part[last]["easing"] = tail_easing;
+    if let Some(slice) = tail_slice { part[last]["curveSlice"] = slice; }
+    Ok(())
+}
+
 pub(crate) fn edit_with_occurrences(document: &mut Value, schema: &Value, request: &Value, occurrences: &mut Vec<Value>) -> Result<()> {
+    if request.get("valueDelta").is_some() && request["operation"] != "move" {
+        bail!("valueDelta is only valid for move");
+    }
     if request["operation"] == "paste" {
         return paste(document, schema, request);
     }
@@ -670,6 +722,7 @@ pub(crate) fn edit_with_occurrences(document: &mut Value, schema: &Value, reques
     let before = document.clone();
     let local = parse_local_space(request, &selected)?;
     match crate::string_field(request, "operation")? {
+        "reverse" => reverse(document, &selected)?,
         "scale" => {
             let anchor = crate::number_field(request, "anchor")?;
             let factor = crate::number_field(request, "factor")?;
@@ -687,8 +740,9 @@ pub(crate) fn edit_with_occurrences(document: &mut Value, schema: &Value, reques
             let mut affected = serde_json::Map::new();
             let mut candidate = before.clone();
             let mut targets = Vec::new();
+            let mut positions = KeyPositions::new(&before, schema)?;
             for reference in &selected {
-                let time = selected_time(document, schema, reference, local)?;
+                let time = positions.selected_time(reference, local)?;
                 let target = anchor + (time - anchor) * factor;
                 if !target.is_finite() || !local && (target < 0.0 || target > duration) {
                     bail!("Time scale leaves the project interval [0, {duration}]: key {reference}, target project time {target}; adjust anchor/factor or extend the composition explicitly");
@@ -774,11 +828,22 @@ pub(crate) fn edit_with_occurrences(document: &mut Value, schema: &Value, reques
             }
         }
         "move" | "copy" => {
+            let requested = crate::number_field(request, "delta")?;
+            let mut positions = KeyPositions::new(&before, schema)?;
+            if let Some(value) = request.get("valueDelta") {
+                let delta = number(value)?;
+                if requested == 0.0 && !local {
+                    for reference in selected.iter().filter(|key| key.get("occurrenceTime").is_some()) {
+                        positions.selected_time(reference, false)?;
+                    }
+                }
+                if delta != 0.0 { offset_values(document, &selected, delta)?; }
+                if requested == 0.0 { return Ok(()); }
+            }
             let times = selected
                 .iter()
-                .map(|reference| selected_time(&before, schema, reference, local))
+                .map(|reference| positions.selected_time(reference, local))
                 .collect::<Result<Vec<_>>>()?;
-            let requested = crate::number_field(request, "delta")?;
             let delta = if local {
                 requested
             } else {

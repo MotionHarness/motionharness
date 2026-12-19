@@ -13,6 +13,7 @@ pub const NAMED_EASINGS: &[&str] = &[
     "smooth",
     "sine-in-out",
     "power2-in-out",
+    "power4-in",
     "power4-out",
     "power4-in-out",
     "expo-in-out",
@@ -24,155 +25,166 @@ pub fn is_easing(value: &Value) -> bool {
     if let Some(name) = value.as_str() {
         return NAMED_EASINGS.contains(&name);
     }
-    value.as_object().is_some_and(|value| {
-        value.get("type").and_then(Value::as_str) == Some("cubic-bezier")
-            && value
-                .keys()
-                .all(|key| ["type", "x1", "y1", "x2", "y2"].contains(&key.as_str()))
-            && ["x1", "y1", "x2", "y2"]
-                .iter()
-                .all(|key| value.get(*key).is_some_and(|n| number(n).is_ok()))
-            && ["x1", "x2"].iter().all(|key| {
-                value
-                    .get(*key)
-                    .and_then(Value::as_f64)
-                    .is_some_and(|n| (0.0..=1.0).contains(&n))
-            })
+    bezier(value).is_some()
+}
+
+pub(crate) fn bezier(ease: &Value) -> Option<[f64; 4]> {
+    match ease.as_str() {
+        Some("ease") => Some([0.25, 0.1, 0.25, 1.0]),
+        Some("ease-in") => Some([0.42, 0.0, 1.0, 1.0]),
+        Some("ease-out") => Some([0.0, 0.0, 0.58, 1.0]),
+        Some("ease-in-out") => Some([0.42, 0.0, 0.58, 1.0]),
+        None if ease.as_object()?.len() == 5 && ease["type"] == "cubic-bezier" => {
+            let handles = [
+                ease["x1"].as_f64()?,
+                ease["y1"].as_f64()?,
+                ease["x2"].as_f64()?,
+                ease["y2"].as_f64()?,
+            ];
+            crate::curve::Curve::CubicBezier(handles)
+                .is_valid()
+                .then_some(handles)
+        }
+        _ => None,
+    }
+}
+
+pub fn reverse_easing(ease: &Value) -> Result<Value> {
+    Ok(match ease.as_str() {
+        Some("ease-in") => json!("ease-out"),
+        Some("ease-out") => json!("ease-in"),
+        Some("quad-in") => json!("quad-out"),
+        Some("quad-out") => json!("quad-in"),
+        Some("power4-in") => json!("power4-out"),
+        Some("power4-out") => json!("power4-in"),
+        Some("step-start") => json!("step-end"),
+        Some("step-end") => json!("step-start"),
+        Some(name) if name != "ease" && NAMED_EASINGS.contains(&name) => ease.clone(),
+        _ => {
+            let handles = bezier(ease).context("Invalid easing")?;
+            let [x1, y1, x2, y2] = crate::curve::Curve::CubicBezier(handles).reversed().controls().unwrap();
+            json!({"type":"cubic-bezier","x1":x1,"y1":y1,"x2":x2,"y2":y2})
+        }
     })
 }
 
+pub fn editable_curve(ease: &Value) -> Option<crate::curve::Curve> {
+    use crate::curve::Curve;
+    match ease.as_str() {
+        Some("linear") => Some(Curve::Linear),
+        Some("smooth") => Some(Curve::Smooth),
+        Some("quad-in") => Some(Curve::CubicBezier([1. / 3., 0., 2. / 3., 1. / 3.])),
+        Some("quad-out") => Some(Curve::CubicBezier([1. / 3., 2. / 3., 2. / 3., 1.])),
+        _ => bezier(ease).map(Curve::CubicBezier),
+    }
+}
+
 pub fn easing(curve: &Value, progress: f64) -> Result<f64> {
-    if !is_easing(curve) || !progress.is_finite() {
+    if !progress.is_finite() {
         bail!("Invalid easing or progress");
     }
+    if let Some(handles) = bezier(curve) {
+        return Ok(crate::curve::bezier_sample::<true>(handles, progress));
+    }
     let t = progress.clamp(0.0, 1.0);
-    if let Some(name) = curve.as_str() {
-        return Ok(match name {
-            "linear" => progress,
-            "ease" => easing(
-                &json!({"type":"cubic-bezier","x1":0.25,"y1":0.1,"x2":0.25,"y2":1}),
-                progress,
-            )?,
-            "ease-in" => easing(
-                &json!({"type":"cubic-bezier","x1":0.42,"y1":0,"x2":1,"y2":1}),
-                progress,
-            )?,
-            "ease-out" => easing(
-                &json!({"type":"cubic-bezier","x1":0,"y1":0,"x2":0.58,"y2":1}),
-                progress,
-            )?,
-            "ease-in-out" => easing(
-                &json!({"type":"cubic-bezier","x1":0.42,"y1":0,"x2":0.58,"y2":1}),
-                progress,
-            )?,
-            "quad-in" => t * t,
-            "quad-out" => 1.0 - (1.0 - t) * (1.0 - t),
-            "step-start" | "step-end" => {
-                let mut step = progress.floor() + if name == "step-start" { 1.0 } else { 0.0 };
-                if progress >= 0.0 {
-                    step = step.max(0.0);
-                }
-                if progress <= 1.0 {
-                    step = step.min(1.0);
-                }
-                step
+    Ok(match curve.as_str().context("Invalid easing")? {
+        "linear" => progress,
+        "quad-in" => t * t,
+        "quad-out" => 1.0 - (1.0 - t) * (1.0 - t),
+        name @ ("step-start" | "step-end") => {
+            let mut step = progress.floor() + if name == "step-start" { 1.0 } else { 0.0 };
+            if progress >= 0.0 {
+                step = step.max(0.0);
             }
-            "sine-in-out" => -((std::f64::consts::PI * t).cos() - 1.0) / 2.0,
-            "power2-in-out" => {
-                if t < 0.5 {
-                    2.0 * t * t
-                } else {
-                    1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
-                }
+            if progress <= 1.0 {
+                step = step.min(1.0);
             }
-            "power4-out" => 1.0 - (1.0 - t).powi(4),
-            "power4-in-out" => {
-                if t < 0.5 {
-                    8.0 * t.powi(4)
-                } else {
-                    1.0 - (-2.0 * t + 2.0).powi(4) / 2.0
-                }
+            step
+        }
+        "sine-in-out" => -((std::f64::consts::PI * t).cos() - 1.0) / 2.0,
+        "power2-in-out" => {
+            if t < 0.5 {
+                2.0 * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
             }
-            "expo-in-out" => {
-                if t == 0.0 || t == 1.0 {
-                    t
-                } else if t < 0.5 {
-                    2.0_f64.powf(20.0 * t - 10.0) / 2.0
-                } else {
-                    (2.0 - 2.0_f64.powf(-20.0 * t + 10.0)) / 2.0
-                }
+        }
+        "power4-in" => t.powi(4),
+        "power4-out" => 1.0 - (1.0 - t).powi(4),
+        "power4-in-out" => {
+            if t < 0.5 {
+                8.0 * t.powi(4)
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(4) / 2.0
             }
-            _ => t * t * (3.0 - 2.0 * t),
-        });
-    }
+        }
+        "expo-in-out" => {
+            if t == 0.0 || t == 1.0 {
+                t
+            } else if t < 0.5 {
+                2.0_f64.powf(20.0 * t - 10.0) / 2.0
+            } else {
+                (2.0 - 2.0_f64.powf(-20.0 * t + 10.0)) / 2.0
+            }
+        }
+        "smooth" => crate::curve::Curve::Smooth.sample(t),
+        _ => bail!("Invalid easing"),
+    })
+}
 
-    let sample = |a: f64, b: f64, t: f64| {
-        ((1.0 - 3.0 * b + 3.0 * a) * t + (3.0 * b - 6.0 * a)) * t * t + 3.0 * a * t
-    };
-    let slope = |a: f64, b: f64, t: f64| {
-        3.0 * (1.0 - 3.0 * b + 3.0 * a) * t * t + 2.0 * (3.0 * b - 6.0 * a) * t + 3.0 * a
-    };
-    let (x1, y1, x2, y2) = (
-        number(&curve["x1"])?,
-        number(&curve["y1"])?,
-        number(&curve["x2"])?,
-        number(&curve["y2"])?,
-    );
-    if progress < 0.0 {
-        let slope = if x1 > 0.0 {
-            y1 / x1
-        } else if x2 > 0.0 {
-            y2 / x2
-        } else {
-            0.0
-        };
-        return Ok(progress * slope);
-    }
-    if progress > 1.0 {
-        let slope = if x2 < 1.0 {
-            (1.0 - y2) / (1.0 - x2)
-        } else if x1 < 1.0 {
-            (1.0 - y1) / (1.0 - x1)
-        } else {
-            0.0
-        };
-        return Ok(1.0 + (progress - 1.0) * slope);
-    }
-    let x = progress;
-    if x == 0.0 || x == 1.0 {
-        return Ok(x);
-    }
-    let mut t = x;
-    for _ in 0..8 {
-        let delta = sample(x1, x2, t) - x;
-        let derivative = slope(x1, x2, t);
-        if delta.abs() < 1e-7 {
-            return Ok(sample(y1, y2, t));
+pub(crate) fn derivative(name: &str, t: f64) -> f64 {
+    match name {
+        "linear" => 1.0,
+        "quad-in" => 2.0 * t,
+        "quad-out" => 2.0 * (1.0 - t),
+        "smooth" => 6.0 * t * (1.0 - t),
+        "sine-in-out" => std::f64::consts::PI / 2.0 * (std::f64::consts::PI * t).sin(),
+        "power2-in-out" => {
+            if t < 0.5 {
+                4.0 * t
+            } else {
+                4.0 * (1.0 - t)
+            }
         }
-        if derivative.abs() < 1e-7 {
-            break;
+        "power4-in" => 4.0 * t.powi(3),
+        "power4-out" => 4.0 * (1.0 - t).powi(3),
+        "power4-in-out" => {
+            if t < 0.5 {
+                32.0 * t.powi(3)
+            } else {
+                32.0 * (1.0 - t).powi(3)
+            }
         }
-        let next = t - delta / derivative;
-        if !(0.0..=1.0).contains(&next) {
-            break;
+        "expo-in-out" => {
+            10.0 * std::f64::consts::LN_2
+                * 2.0_f64.powf(if t < 0.5 {
+                    20.0 * t - 10.0
+                } else {
+                    -20.0 * t + 10.0
+                })
         }
-        t = next;
+        _ => 0.0,
     }
-    let (mut lower, mut upper) = (0.0, 1.0);
-    t = x;
-    for _ in 0..24 {
-        let current = sample(x1, x2, t);
-        if (current - x).abs() < 1e-7 {
-            break;
-        }
-        if current < x {
-            lower = t;
-        } else {
-            upper = t;
-        }
-        t = (lower + upper) / 2.0;
+}
+
+pub fn easing_rate(ease: &Value, p: f64) -> Result<Option<f64>> {
+    if !(0.0..=1.0).contains(&p) {
+        bail!("Expected a valid easing and position in [0, 1]");
     }
-    Ok(sample(y1, y2, t))
+    if let Some(handles) = bezier(ease) {
+        return Ok(crate::curve::Curve::CubicBezier(handles).rate(p));
+    }
+    let name = ease
+        .as_str()
+        .filter(|n| NAMED_EASINGS.contains(n))
+        .context("Invalid easing")?;
+    if (name == "step-start" && p == 0.0)
+        || (name == "step-end" && p == 1.0)
+        || (name == "expo-in-out" && (p == 0.0 || p == 1.0))
+    {
+        return Ok(None);
+    }
+    Ok(Some(derivative(name, p)))
 }
 
 pub fn is_loop(value: &Value) -> bool {
@@ -187,16 +199,20 @@ pub fn is_loop(value: &Value) -> bool {
 }
 
 pub fn map_time(time: f64, repeat: Option<&Value>) -> Result<f64> {
+    Ok(loop_position(time, repeat)?.0)
+}
+
+pub(crate) fn loop_position(time: f64, repeat: Option<&Value>) -> Result<(f64, f64)> {
     if !time.is_finite() || repeat.is_some_and(|value| !is_loop(value)) {
         bail!("Invalid animation time or loop range");
     }
     let Some(repeat) = repeat else {
-        return Ok(time);
+        return Ok((time, 1.0));
     };
     let start = number(&repeat["start"])?;
     let end = number(&repeat["end"])?;
     if time <= end {
-        return Ok(time);
+        return Ok((time, 1.0));
     }
     let duration = end - start;
     let mut cycles = (time - start) / duration;
@@ -210,9 +226,9 @@ pub fn map_time(time: f64, repeat: Option<&Value>) -> Result<f64> {
     let cycle = cycles.floor();
     let offset = (cycles - cycle) * duration;
     Ok(if repeat["mode"] == "ping-pong" && cycle % 2.0 != 0.0 {
-        end - offset
+        (end - offset, -1.0)
     } else {
-        start + offset
+        (start + offset, 1.0)
     })
 }
 

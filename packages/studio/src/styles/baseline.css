@@ -364,7 +364,8 @@
  .studio-graph-key[data-selected]{fill:var(--studio-key-active);stroke:var(--studio-key-active-edge);stroke-width:2}
  .studio-graph-axis-title{position:absolute;left:10px;top:10px;color:var(--studio-muted);font-size:9px}
  .studio-graph-tick{position:absolute;top:7px;height:25px;border-left:1px solid var(--studio-track-edge);padding-left:4px;white-space:nowrap;color:var(--studio-muted);font:9px "Courier New",monospace}
- .studio-graph-plot{position:relative;min-width:0;min-height:0;overflow:hidden;touch-action:none;outline:none}
+ .studio-graph-plot{position:relative;min-width:0;min-height:0;overflow:hidden auto;scrollbar-width:none;touch-action:none;outline:none}
+ .studio-graph-axis-unit{fill:var(--studio-muted);font:10px monospace;pointer-events:none}
  .studio-graph-plot>svg{display:block;width:100%;height:100%;overflow:hidden;touch-action:none}
  .studio-graph-grid{fill:none;stroke:var(--studio-track-edge);stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none}
  .studio-graph-axis{fill:var(--studio-muted);font:9px "Courier New",monospace;pointer-events:none}
@@ -382,8 +383,13 @@
  .studio-graph-handle:hover .studio-graph-handle-dot,.studio-graph-handle:focus-visible .studio-graph-handle-dot{fill:currentColor;filter:drop-shadow(0 0 3px var(--studio-adjust-glow))}
  .studio-graph-playhead{stroke:var(--studio-primary);stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none}
  .studio-graph-empty{position:absolute;inset:0;margin:0;display:grid;place-content:center;padding:20px;color:var(--studio-muted);font-size:12px;pointer-events:none}
- .studio-graph-footer{display:flex;align-items:center;gap:10px;min-width:0;padding:0 8px;border-top:1px solid var(--studio-track-edge);color:var(--studio-muted);font-size:9px}
+ .studio-graph-footer{overflow-x:auto;scrollbar-width:none;display:flex;align-items:center;gap:10px;min-width:0;padding:0 8px;border-top:1px solid var(--studio-track-edge);color:var(--studio-muted);font-size:9px}
  .studio-graph-footer>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+ .studio-graph-mode{display:flex;flex:none;align-items:center;gap:2px;white-space:nowrap}
+ .studio-graph-mode button[aria-pressed="true"]{background:var(--studio-recess);color:var(--studio-focus)}
+ .studio-graph-mode>span{font-variant-numeric:tabular-nums;padding-inline:3px}
+ .studio-graph-handle[data-rate],.studio-graph-editor [data-graph-mode="rate"][data-graph-channel="time-remap"] .studio-graph-hit{cursor:ns-resize}
+ .studio-graph-editor [data-graph-mode="rate"][data-graph-channel="parameter"] .studio-graph-key{cursor:pointer}
  .studio-graph-value-controls{display:flex;flex:none;align-items:center;gap:2px;margin-left:auto;white-space:nowrap}
  .studio-graph-value-controls>span{margin-right:4px}
  .studio-graph-value-controls button[aria-pressed="true"]{color:var(--studio-focus);background:var(--studio-recess)}
@@ -702,6 +708,7 @@
  .studio-time-controls .studio-time-speed-state{padding:6px 0;color:var(--studio-muted)}
  .studio-time-controls [data-slot="panel-body"]{display:grid;gap:10px}
  .studio-time-controls .studio-field-description{margin:0;font-size:10px;line-height:1.5}
+ .studio-time-controls .studio-speed-duration{grid-template-columns:auto repeat(2,minmax(0,1fr));gap:6px}
  .studio-time-control-actions{display:flex;flex-wrap:wrap;gap:6px;padding-top:3px}
  .studio-time-control-actions>[data-slot=button]{font-size:11px;height:29px;min-height:29px;padding:0 8px}
  .studio-time-control-actions>[data-slot=button]>svg{width:13px;height:13px}

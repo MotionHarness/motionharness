@@ -53,3 +53,13 @@ it('offers only the three basic easings in the submenu and closes both menus aft
  await waitFor(()=>expect(closed).toHaveBeenCalled());expect(screen.queryByRole('menu')).toBeNull();
  expect(commit).toHaveBeenCalledExactlyOnceWith([{type:'keyframes/selection',operation:'easing',keys:[key],easing:'ease-out'}]);
 });
+
+it('offers easing-only paste in the key menu and preserves the target point',async()=>{
+ const {document,key,commit,closed}=setup();
+ const paste=await screen.findByRole('menuitem',{name:'仅粘贴缓动'});
+ expect(paste.getAttribute('data-disabled')).not.toBeNull();
+ act(()=>keyframeClipboard.copy(document,schema,[key]));
+ fireEvent.click(paste);
+ await waitFor(()=>expect(closed).toHaveBeenCalled());
+ expect(commit).toHaveBeenCalledExactlyOnceWith([{type:'keyframes/selection',operation:'easing',keys:[key],easing:'ease-in'}]);
+});

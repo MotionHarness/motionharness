@@ -2,6 +2,10 @@
  .studio-retime-controls{overflow:hidden;position:relative;height:42px;min-height:42px;isolation:isolate;touch-action:none;user-select:none;outline:none}
  .studio-retime-window{position:absolute;inset-block:1px 2px;overflow:hidden;border:1px solid color-mix(in srgb,var(--studio-primary) 48%,var(--studio-border));border-radius:3px;background:color-mix(in srgb,var(--studio-primary) 15%,var(--studio-panel));pointer-events:none}
  .studio-retime-segment{position:absolute;inset-block:2px 3px;min-width:0}
+ .studio-retime-selection{position:absolute;inset-block:1px 2px;background:color-mix(in srgb,var(--studio-primary) 22%,transparent);border-inline:1px solid var(--studio-primary);pointer-events:none;z-index:3}
+ .studio-retime-presets{display:flex;justify-content:space-between}
+ .studio-retime-ticks{position:absolute;inset:9px 7px auto;height:8px;opacity:.5;pointer-events:none;background-repeat:repeat-x;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M2 1l3 3-3 3' fill='none' stroke='%23bbb'/%3E%3C/svg%3E")}
+ .studio-retime-ticks[data-held]{background-image:linear-gradient(90deg,currentColor 1px,transparent 1px 4px,currentColor 4px 5px,transparent 5px)}
  .studio-retime-line{position:absolute;inset:0;width:100%;padding:0;border:0;background:transparent;color:var(--studio-primary);cursor:ns-resize;outline-offset:-3px}
  .studio-retime-line::before{content:"";position:absolute;left:0;right:0;top:24px;height:2px;background:currentColor;opacity:.65}
  .studio-retime-line:hover::before,.studio-retime-line:focus-visible::before{height:3px;opacity:1}
@@ -20,9 +24,10 @@
  .studio-retime-rate>.studio-retime-average{padding:0 0 0 2px;font-size:10px}
  .studio-retime-point{position:absolute;top:0;z-index:3;display:grid;place-items:center;width:14px;height:40px;transform:translateX(-50%);padding:0;border:0;background:transparent;color:var(--studio-primary);cursor:ew-resize;touch-action:none}
  .studio-retime-point>svg{width:12px;height:40px;overflow:visible;filter:drop-shadow(0 0 1px var(--studio-panel))}
- .studio-retime-point>svg>path{fill:var(--studio-panel);stroke:currentColor;stroke-width:1.3;stroke-linejoin:round}
+ .studio-retime-point>svg>circle{fill:var(--studio-primary);stroke:var(--studio-panel);stroke-width:1}
+ .studio-retime-point>svg>rect{fill:currentColor;stroke:var(--studio-panel);stroke-width:1}
  .studio-retime-point>svg>line{stroke:currentColor;stroke-width:1.3}
- .studio-retime-point:hover>svg>path,.studio-retime-point[aria-pressed=true]>svg>path{fill:color-mix(in srgb,var(--studio-primary) 30%,var(--studio-panel))}
+ .studio-retime-point:not(:hover,:focus-visible,[aria-pressed=true]){color:var(--studio-foreground)}
  .studio-retime-point[data-implicit]{color:var(--studio-muted)}
  .studio-retime-point[data-held]{cursor:default}
  .studio-retime-point:disabled{cursor:default;opacity:.65}

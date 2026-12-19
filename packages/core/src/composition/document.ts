@@ -20,6 +20,15 @@ export { changeCompositionTimeRange,compositionTimeRanges,type InstanceTimeRange
 
 import { TRANSFORM_AXES } from "@motionharness/sdk/values";
 
+export function sampleCurveRates(input: {
+  clocks: readonly { offset: number; timeRemap?: TimeRemap }[];
+  keys: readonly { time: number; value: number; easing: ParameterEasing; curveSlice?: TimeRemapCurveSlice }[];
+  loop?: AnimationLoop;
+  times: readonly number[];
+}): (number | null)[] {
+  return kernelCall({ ...input, operation: 'curveRates' });
+}
+
 export type ParameterValue = EditableValue | InstanceReference | InstanceReference[];
 export interface CompositionInstance {
   componentId: string;
@@ -130,7 +139,7 @@ export interface AudioReparentCapabilities {reason:null|'video-binding'|'source-
 export function compositionAudioReparentCapabilities(document:CompositionDocument,schema:CompositionSchema,instanceId:string):AudioReparentCapabilities {
   return kernelCall({operation:'audioReparentCapabilities',document,schema,instanceId});
 }
-export interface RetimePoint {keyId?:string;inputTime:number;contentTime:number;occurrences:ProjectTimeInterval[];boundary:boolean;movable:boolean;removable:boolean}
+export interface RetimePoint {keyId?:string;transitionDuration?:number;inputTime:number;contentTime:number;occurrences:ProjectTimeInterval[];boundary:boolean;movable:boolean;removable:boolean}
 export interface RetimeSegment {startKeyId?:string;endKeyId?:string;inputStart:number;inputEnd:number;contentStart:number;contentEnd:number;projectDuration:number;percent:number;constant:boolean;easing:ParameterEasing;curveSlice?:TimeRemapCurveSlice;occurrences:ProjectTimeInterval[];editable:boolean;readOnlyReason?:string}
 export interface RetimeModel {points:RetimePoint[];segments:RetimeSegment[];ranges:ProjectTimeInterval[];readOnlyReason?:string}
 export function compositionRetimeModel(document:CompositionDocument,schema:CompositionSchema,instanceId:string):RetimeModel{

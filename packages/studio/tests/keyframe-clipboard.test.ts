@@ -72,3 +72,42 @@ it('leaves the saved document and clipboard unchanged when paste collides',()=>{
  expect(()=>applyCompositionBatch(document,schema,{expectedRevision:document.revision,operations:clipboard.pasteOperations(document,schema,2)})).toThrow(/collide/);
  expect(document).toEqual(before);expect(clipboard.read()).toEqual(snapshot);
 });
+
+it('copies the incoming interval of a final key and rejects project overflow without clamping',()=>{
+ const clipboard=createKeyframeClipboard(),document=createCompositionDocument(schema);
+ clipboard.copy(document,schema,[reference(document,'x'),reference(document,'x',1)]);
+ expect(()=>clipboard.pasteOperations(document,schema,7.5)).toThrow(/超出/);
+ clipboard.copy(document,schema,[reference(document,'x',1)]);
+ const operations=clipboard.pasteEasing(document,schema,[reference(document,'x',1)]);
+ expect(operations).toEqual([{type:'keyframes/selection',operation:'easing',keys:[reference(document,'x')],easing:'ease-in'}]);
+ expect(()=>clipboard.pasteEasing(document,schema,[reference(document,'x'),reference(document,'y')])).toThrow(/单条曲线/);
+});
+
+it('retargets one numeric track without carrying loop settings into an existing track',()=>{
+ const clipboard=createKeyframeClipboard(),document=createCompositionDocument(schema);
+ clipboard.copy(document,schema,[reference(document,'x'),reference(document,'x',1)]);
+ const operations=clipboard.pasteOperations(document,schema,3,undefined,[reference(document,'y')]);
+ const next=applyCompositionBatch(document,schema,{expectedRevision:0,operations});
+ const tracks=next.instances[next.rootInstanceId].tracks;
+ expect(tracks.x).toEqual(document.instances[document.rootInstanceId].tracks.x);
+ expect(tracks.y.loop).toBeUndefined();
+ expect(tracks.y.keyframes.map(k=>[k.time,k.value,k.easing])).toEqual([[1,40,'linear'],[3,10,'ease-in'],[4,20,'linear']]);
+ expect(clipboard.read()!.keyframes[0].parameter).toBe('x');
+ expect(()=>clipboard.pasteOperations(document,schema,3,undefined,[reference(document,'x'),reference(document,'y')])).toThrow(/目标曲线/);
+ const other=structuredClone(schema);
+ const fields=other.components[document.instances[document.rootInstanceId].componentId].parameters;
+ Object.assign(fields.x,{basicProperty:'x'});Object.assign(fields.y,{basicProperty:'opacity'});
+ expect(()=>clipboard.pasteOperations(document,other,3,undefined,[reference(document,'y')])).toThrow(/单位不同/);
+});
+
+it('rejects seconds into decibels and refuses a collision in a different target track atomically',()=>{
+ const clipboard=createKeyframeClipboard(),document=createCompositionDocument(schema);
+ clipboard.copy(document,schema,[reference(document,'x')]);
+ const y=reference(document,'y'),original=structuredClone(document);
+ const operations=clipboard.pasteOperations(document,schema,1,undefined,[y]);
+ expect(()=>applyCompositionBatch(document,schema,{expectedRevision:0,operations})).toThrow(/collide/);
+ expect(document).toEqual(original);
+ const other=structuredClone(schema);
+ Object.assign(other.components[document.instances[document.rootInstanceId].componentId],{audio:{volume:'y',startFrom:'x'}});
+ expect(()=>clipboard.pasteOperations(document,other,4,undefined,[y])).toThrow(/单位不同/);
+});

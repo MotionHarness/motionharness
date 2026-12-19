@@ -95,3 +95,59 @@ it('retains the selected layer while jumping across its interleaved property tra
   const context=f.ref.current!.getContext();expect(context.playback.time).toBe(time);expect(context.selection.instances).toEqual([f.id]);expect(context.selection.keys[0].parameter).toBe(parameter);
  }
 });
+
+it('pastes easing only across tracks and leaves text-field paste alone',async()=>{
+ const f=await setup(),user=userEvent.setup();
+ const key=f.ui.getByRole('button',{name:'Timeline keyframe '+f.key.id});
+ fireEvent.contextMenu(key,{clientX:100,clientY:100});
+ const trigger=await f.ui.findByRole('menuitem',{name:'缓动'});trigger.focus();await user.keyboard('{ArrowRight}');
+ await user.click(await f.ui.findByRole('menuitem',{name:'缓入缓出'}));
+ await waitFor(()=>expect(f.read().document.revision).toBe(1));
+ f.select();
+ const before=structuredClone(f.read().document.instances[f.id].tracks);
+ fireEvent.keyDown(f.ui.getByRole('button',{name:'Timeline keyframe '+f.key.id}),{key:'c',metaKey:true});
+ const last=before.y.keyframes[1];
+ act(()=>f.ref.current!.dispatch({type:'select',keyframes:{keys:[{instanceId:f.id,parameter:'y',keyframeId:last.id}]}}));
+ const timeline=f.ui.getByRole('button',{name:'Timeline keyframe '+last.id});
+ const input=document.createElement('input');timeline.parentElement!.append(input);
+ const chord={key:'v',ctrlKey:true,shiftKey:true};
+ expect(fireEvent.keyDown(input,chord)).toBe(true);input.remove();
+ expect(f.read().document.revision).toBe(1);
+ fireEvent.keyDown(timeline,chord);
+ await waitFor(()=>expect(f.read().document.revision).toBe(2));
+ const after=f.read().document.instances[f.id].tracks;
+ expect(after.x).toEqual(before.x);
+ expect(after.y.keyframes).toEqual([{...before.y.keyframes[0],easing:'ease-in-out'},last]);
+});
+
+it('keeps the selected graph as paste destination when scrubbing clears the key selection',async()=>{
+ const f=await setup();
+ const before=structuredClone(f.read().document.instances[f.id].tracks);
+ fireEvent.keyDown(f.ui.getByRole('button',{name:'Timeline keyframe '+f.key.id}),{key:'c',metaKey:true});
+ fireEvent.click(f.ui.getByRole('button',{name:'运动曲线'}));
+ const target=before.y.keyframes[0];
+ act(()=>f.ref.current!.dispatch({type:'select',keyframes:{keys:[{instanceId:f.id,parameter:'y',keyframeId:target.id}]}}));
+ act(()=>f.ref.current!.dispatch({type:'timeline',operation:{type:'seek',time:3}}));
+ const ruler=f.ui.getByRole('slider',{name:'Timeline position'});
+ fireEvent.pointerDown(ruler,{button:0});
+ expect(f.ref.current!.getContext().selection.keys).toHaveLength(0);
+ fireEvent.keyDown(ruler,{key:'v',metaKey:true});
+ await waitFor(()=>expect(f.read().document.revision).toBe(1));
+ const tracks=f.read().document.instances[f.id].tracks;
+ expect(tracks.x).toEqual(before.x);
+ expect(tracks.y.keyframes).toEqual([...before.y.keyframes,expect.objectContaining({value:100,time:3})]);
+});
+
+it('reverses contiguous keys from the curve menu in one revision without touching adjacent tracks',async()=>{
+ const f=await setup(),before=structuredClone(f.read().document.instances[f.id].tracks);
+ const keys=before.x.keyframes.map(k=>({instanceId:f.id,parameter:'x',keyframeId:k.id}));
+ act(()=>f.ref.current!.dispatch({type:'select',keyframes:{keys}}));
+ fireEvent.click(f.ui.getByRole('button',{name:'运动曲线'}));
+ const key=f.container.querySelector('[data-graph-key="'+f.key.id+'"]')!;
+ fireEvent.contextMenu(key,{clientX:100,clientY:100});
+ fireEvent.click(await f.ui.findByRole('menuitem',{name:'反转所选关键帧'}));
+ await waitFor(()=>expect(f.read().document.revision).toBe(1));
+ const after=f.read().document.instances[f.id].tracks;
+ expect(after.x.keyframes.map(k=>[k.id,k.value,k.time])).toEqual(before.x.keyframes.slice().reverse().map(k=>[k.id,k.value,2-k.time]));
+ expect(after.y).toEqual(before.y);
+});
