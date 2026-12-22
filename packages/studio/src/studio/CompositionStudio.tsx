@@ -163,6 +163,8 @@ import { lazyFeature } from './lazy-feature.js';
 import { StudioFeaturesProvider, markersEnabled, studioFeatures, useStudioFeatures, type StudioFeatures } from "./studio-features.js";
 import type { StudioTopbarActions } from '../components/workspace/WorkspaceTopbar.js';
 import { CanvasStage } from "./CanvasStage.js";
+import {defaultView3DPose,formatPoseNote,poseFromCamera,recordCameraTrail,snapAxisPose,type CameraTrailSample} from './viewport-3d.js';
+import type {Viewport3DCameraReport,Viewport3DPose} from '@motionharness/sdk/standard';
 import { timelineWaveformShift, type TimelineRangeMove } from './timeline-range-preview.js';
 import { timelineKeyZoom } from './useTimelineNavigation.js';
 import { CompositionTimeline } from "./CompositionTimeline.js";
@@ -479,6 +481,18 @@ function StudioView({
   const [timingSelectionSuspended,setTimingSelectionSuspended]=useState(false);
   useEffect(()=>setTimingDraft(null),[editEpoch,state.document.revision,time]);
   const [displayed, setDisplayed] = useState<DisplayedFrame>();
+  const [view3dSupported, setView3dSupported] = useState(false);
+  const [view3dActive, setView3dActive] = useState(false);
+  const [view3dPose, setView3dPose] = useState<Viewport3DPose>();
+  const [view3dAuthored, setView3dAuthored] = useState<Viewport3DCameraReport>();
+  const [view3dTrail, setView3dTrail] = useState<CameraTrailSample[]>([]);
+  const [view3dShowTrajectory, setView3dShowTrajectory] = useState(true);
+  const view3dTrailGen = useRef(state.generation);
+  const withView3dNote = <T extends { notes: string }>(note: T): T => {
+    if (!view3dActive || !view3dPose) return note;
+    const prefix = formatPoseNote(view3dPose, studioSession.read().playback.time);
+    return { ...note, notes: note.notes ? `${prefix}\n${note.notes}` : prefix };
+  };
   useEffect(()=>{
     if(timingSelectionSuspended&&!timingPreview&&displayed&&!displayed.draft&&displayed.buildId===buildId&&displayed.generation===state.generation&&displayed.revision===state.document.revision&&displayed.time===time)setTimingSelectionSuspended(false);
   },[timingSelectionSuspended,timingPreview,displayed,buildId,state.generation,state.document.revision,time]);
@@ -1688,8 +1702,8 @@ function StudioView({
         pending={agentDraft} upcoming={{number:nextMarkerNumber(),color:creationColor}} types={markerData.types}
         onTypeChange={setMarkerType}
         onActivate={()=>{if(editingLocked||agentDraft)return;setPlaying(false);setAgentDraft({time:studioSession.read().playback.time,number:nextMarkerNumber(),color:creationColor});}}
-        onCancelPending={()=>{setAgentDraft(undefined);if(!proMarking)setAiMarkerActive(false);}} submit={submitAgentNote} timeLabel={timecode(time)} currentTime={time}
-        sketch={markerSketch} sketchTime={markerSketch.startedAt===undefined?undefined:timecode(markerSketch.startedAt)} proSplit={proMarking} onSubmitSketch={submitMarkerSketch} onCancelSketch={cancelMarkerSketch}/>:undefined}
+        onCancelPending={()=>{setAgentDraft(undefined);if(!proMarking)setAiMarkerActive(false);}} submit={note=>submitAgentNote(withView3dNote(note))} timeLabel={timecode(time)} currentTime={time}
+        sketch={markerSketch} sketchTime={markerSketch.startedAt===undefined?undefined:timecode(markerSketch.startedAt)} proSplit={proMarking} onSubmitSketch={note=>submitMarkerSketch(withView3dNote(note))} onCancelSketch={cancelMarkerSketch}/>:undefined}
       onRename={editingLocked?undefined:async title=>{await commands.mutate("rename",{title,expectedRevision:state.document.revision,expectedBuildId:buildId});}}
       markerToolActive={aiMarkerActive}
       onToolChange={tool=>{const apply=()=>{setProMarking(false);setAiMarkerActive(tool==='markers');};if(tool!=='markers'&&(aiMarkerActive||proMarking))markerSketch.requestExit(apply);else apply();}}
@@ -1771,6 +1785,29 @@ function StudioView({
           }}
         >
           <CanvasStage playing={playing} markerDraft={agentDraft?{anchor:markerAnchorFrom(agentDraft),color:agentDraft.color}:undefined} locked={sessionLocked} transforms={features.editing} selectionSuspended={timingSelectionSuspended} annotationTime={!displayed?.nativeVideoPlaying&&displayed?.buildId===buildId&&displayed.generation===state.generation&&displayed.revision===state.document.revision&&!displayed.draft?displayed.time:undefined}
+            view3d={{
+              supported: view3dSupported,
+              active: view3dActive,
+              pose: view3dPose,
+              authored: view3dAuthored,
+              trail: view3dTrail,
+              showTrajectory: view3dShowTrajectory,
+              onEnter: () => {
+                if (!view3dSupported) return;
+                setView3dActive(true);
+                setView3dPose(current => current ?? (view3dAuthored ? poseFromCamera(view3dAuthored) : defaultView3DPose()));
+              },
+              onReset: () => { setView3dActive(false); setView3dPose(undefined); },
+              onChange: pose => setView3dPose(pose),
+              onToggleTrajectory: () => setView3dShowTrajectory(value => !value),
+              onSnapAxis: axis => setView3dPose(current => current ? snapAxisPose(current, axis) : current),
+              onSendToAgent: markersOn ? () => {
+                if (editingLocked) return;
+                setPlaying(false);
+                if (!agentDraft) setAgentDraft({ time: studioSession.read().playback.time, number: nextMarkerNumber(), color: creationColor });
+                focusAgentInput();
+              } : undefined,
+            }}
             previewSettings={<PreviewSettingsMenu settings={previewSettings} change={changePreviewSettings} project={state.document.settings}
               sequential={framePlayback} changeSequential={changeFramePlayback} locked={sessionLocked} canMuteAudio={Boolean(audio)} showLoopPlayback />}
             onRevealInstance={id=>{void openPro({instanceId:id}).catch(cause=>setError(String(cause)));}}
@@ -1821,6 +1858,7 @@ function StudioView({
                   preparing={()=>setDisplayed(undefined)}
                   drawingPixelRatio={previewSettings.resolution}
                   doubleBuffered={previewSettings.doubleBuffered}
+                  view3d={view3dActive && view3dPose ? view3dPose : null}
                   draft={
                     draft || Boolean(parameterDraft) || Boolean(curvePreview) || Boolean(timingPreview)
                   }
@@ -1843,6 +1881,15 @@ function StudioView({
                   ready={(receipt) => {
                     if (Boolean(receipt.nativeVideoPlaying) !== Boolean(nativeVideoPlaying && !draft)) return;
                     if(!receipt.draft&&!previewTelemetry.current.ready){previewTelemetry.current.ready=true;emitStudioTelemetry(studioScope.root.current,'preview.ready',{duration_ms:Math.round(performance.now()-previewTelemetry.current.started)});}
+                    if(view3dTrailGen.current!==receipt.generation){view3dTrailGen.current=receipt.generation;setView3dTrail([]);}
+                    if(receipt.view3d?.supported){
+                      setView3dSupported(true);
+                      if(receipt.view3d.camera){
+                        const reported=receipt.view3d.camera;
+                        setView3dAuthored(reported);
+                        setView3dTrail(current=>recordCameraTrail(current,receipt.time,reported));
+                      }
+                    }
                     if(previewTelemetry.current.failed){previewTelemetry.current.failed=false;emitStudioTelemetry(studioScope.root.current,'preview.recovery_completed');}
                     displayedAtRef.current = performance.now();
                     setError((current) =>

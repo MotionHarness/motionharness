@@ -63,9 +63,55 @@ export type StandardParameter = StandardScalarParameter | StandardTableParameter
 export type StandardParameterKind = StandardParameter['kind'];
 export type StandardScalarKind = StandardScalarParameter['kind'];
 
+export type Vec3 = readonly [number, number, number];
+
+export interface Viewport3DPose {
+  readonly position: Vec3;
+  readonly target: Vec3;
+  readonly up?: Vec3;
+  readonly fov?: number;
+  readonly near?: number;
+  readonly far?: number;
+}
+
+export interface Viewport3DCameraReport {
+  readonly position: Vec3;
+  readonly target: Vec3;
+  readonly up: Vec3;
+  readonly fov: number;
+  readonly aspect: number;
+  readonly near: number;
+  readonly far: number;
+}
+
+export interface ThreeLikeCamera {
+  readonly isCamera?: boolean;
+  readonly isPerspectiveCamera?: boolean;
+  readonly position: { x: number; y: number; z: number; set(x: number, y: number, z: number): unknown };
+  readonly up: { x: number; y: number; z: number; set(x: number, y: number, z: number): unknown };
+  readonly quaternion?: { x: number; y: number; z: number; w: number; set(x: number, y: number, z: number, w: number): unknown };
+  fov?: number;
+  aspect?: number;
+  near?: number;
+  far?: number;
+  lookAt(x: number, y: number, z: number): void;
+  updateMatrixWorld?(force?: boolean): void;
+  updateProjectionMatrix?(): void;
+  getWorldDirection?(target: { x: number; y: number; z: number }): { x: number; y: number; z: number };
+}
+
+export interface StandardView3D {
+  readCamera?(): Viewport3DCameraReport | null;
+  applyView?(pose: Viewport3DPose | null): void;
+}
+
 export interface StandardScene<V = StandardValues> {
-  prepareFrame(time: number, values: Readonly<V>): void | Promise<void>;
+  prepareFrame(time: number, values: Readonly<V>, view?: Viewport3DPose | null): void | Promise<void>;
+  render?(): void | Promise<void>;
   dispose(): void | Promise<void>;
+  readonly camera?: ThreeLikeCamera;
+  readonly cameraTarget?: Vec3 | (() => Vec3);
+  readonly view3d?: boolean | StandardView3D;
 }
 
 export interface StandardSceneContext<V = StandardValues> {

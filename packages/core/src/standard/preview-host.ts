@@ -32,9 +32,10 @@ export function mountStandardPreview(options: { config: StandardConfig; buildId:
     const scene = viewport = createStandardViewport(document.getElementById('root')!, base, state, undefined, data.doubleBuffered===true, data.drawingPixelRatio);
     server = servePreviewTargets(event.ports[0], { buildId: options.buildId, generation, duration: options.config.duration,
       ...(initialValues !== undefined ? { initialValues } : {}),
-      prepareFrame: (time, current, nativeVideoPlaying, values) => values !== undefined
-        ? scene.prepareFrame(time, current, nativeVideoPlaying, values)
-        : scene.prepareFrame(time, current, nativeVideoPlaying),
+      prepareFrame: (time, current, nativeVideoPlaying, values, view3d) => values !== undefined
+        ? scene.prepareFrame(time, current, nativeVideoPlaying, values, view3d)
+        : scene.prepareFrame(time, current, nativeVideoPlaying, undefined, view3d),
+      readView3D: () => scene.readView3D?.(),
       stopNativeVideo: () => scene.stopNativeVideo?.(),
       dispose: () => { closed = true; window.removeEventListener('message', connect); void scene.dispose(); },
     });

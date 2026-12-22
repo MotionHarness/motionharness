@@ -29,19 +29,25 @@ export function mountStandardStudioRuntime(options: SceneOptions & { audio?: rea
       : mountScene(options, root, data.drawingPixelRatio ?? devicePixelRatio);
     mounted.catch(() => {});
     let syncedValues = initialValues;
+    let lastView3D: ReturnType<Awaited<ReturnType<typeof mountScene>>['view3d']>;
     server = servePreviewTargets(event.ports[0], { buildId: options.buildId, generation: data.generation, duration: options.config.duration,
       ...(initialValues !== undefined ? { initialValues } : {}),
-      async prepareFrame(time, current, _nativeVideoPlaying, values) {
+      async prepareFrame(time, current, _nativeVideoPlaying, values, view3d) {
         const value = await mounted;
         if (!current()) return false;
         if (values !== undefined && values !== syncedValues) {
-          await value.prepareFrame(time, false, values);
+          if (view3d !== undefined) await value.prepareFrame(time, false, values, view3d);
+          else await value.prepareFrame(time, false, values);
           syncedValues = values;
+        } else if (view3d !== undefined) {
+          await value.prepareFrame(time, false, undefined, view3d);
         } else {
           await value.prepareFrame(time);
         }
+        lastView3D = value.view3d?.();
         return current();
       },
+      readView3D: () => lastView3D,
       dispose: () => { closed = true; release(); },
     });
   };

@@ -8,6 +8,8 @@ import { CompositionView } from "./runtime.js";
 import { animationDocument } from './animation-document.js';
 import { MhRenderResolutionProvider } from '../graphics/resolution.js';
 import { prepareSurfaceFrame } from './surface-ready.js';
+import type { Viewport3DCameraReport, Viewport3DPose } from '@motionharness/sdk/host';
+import type { Viewport3DReceipt } from '../standard/preview-protocol.js';
 
 export interface DisplayedFrame {
   buildId: string;
@@ -17,6 +19,7 @@ export interface DisplayedFrame {
   draft: boolean;
   requestId?: number;
   nativeVideoPlaying?: boolean;
+  view3d?: Viewport3DReceipt;
 }
 type Frame = ComponentProps<typeof CompositionView>;
 class FrameBoundary extends Component<
@@ -98,6 +101,7 @@ interface CompositionSurfaceProps {
   drawingPixelRatio?: number;
   transparent?: boolean;
   doubleBuffered?: boolean;
+  view3d?: Viewport3DPose | null;
   retainedDocuments?(documents: Frame['document'][]): void;
 }
 export function CompositionSurface(props: CompositionSurfaceProps) {
@@ -115,6 +119,7 @@ function PreviewSurface({
   retainedDocuments,
   transparent = false,
   doubleBuffered = false,
+  view3d,
 }: CompositionSurfaceProps) {
   const logical = frame.document.settings;
   const pixelRatio = drawingPixelRatio ?? 1;
@@ -133,18 +138,27 @@ function PreviewSurface({
     });
   }, [backScope, frame.frames]);
   const drawingDocument=animationDocument(frame.document,frame.schema);
-  const content = useMemo(() => ({}), [frame.composition, frame.schema, drawingDocument, frame.resources, frame.frames, buildId, generation, draft, pixelRatio, frame.nativeVideoPlaying]);
+  const content = useMemo(() => ({}), [frame.composition, frame.schema, drawingDocument, frame.resources, frame.frames, buildId, generation, draft, pixelRatio, frame.nativeVideoPlaying, view3d]);
   const request = useMemo(() => ({
-    frame, content,
+    frame, content, view3d,
     plan: { width: logical?.width, height: logical?.height, pixelRatio },
-    receipt: { buildId, generation, revision: frame.document.revision, time: frame.time, draft, requestId, ...(frame.nativeVideoPlaying ? {nativeVideoPlaying:true} : {}) },
+    receipt: { buildId, generation, revision: frame.document.revision, time: frame.time, draft, requestId, ...(frame.nativeVideoPlaying ? {nativeVideoPlaying:true} : {}) } as DisplayedFrame,
     version: randomUuid(),
   }), [content, frame.time, frame.document.revision, requestId]);
-  type Candidate = { request: typeof request; frame: Frame };
+  type Candidate = { request: typeof request; frame: Frame; reportedView3D: { camera?: Viewport3DCameraReport } };
   type Buffers = { request: typeof request; visible: number | null; preparing: number | null; failure?: typeof request; slots: [Candidate | undefined, Candidate | undefined] };
-  const candidate = (input: typeof request, index: number): Candidate => ({
-    request: input, frame: { ...input.frame, frames: index === 0 ? input.frame.frames : backScope! },
-  });
+  const candidate = (input: typeof request, index: number): Candidate => {
+    const reportedView3D: { camera?: Viewport3DCameraReport } = {};
+    const viewport3d = {
+      override: input.view3d ?? null,
+      report(camera: Viewport3DCameraReport) { reportedView3D.camera = camera; },
+    };
+    return {
+      request: input,
+      reportedView3D,
+      frame: { ...input.frame, frames: index === 0 ? input.frame.frames : backScope!, viewport3d },
+    };
+  };
   const [buffers, setBuffers] = useState<Buffers>(() => ({ request, visible: null, preparing: 0, slots: [candidate(request, 0), undefined] }));
   if (buffers.request !== request) {
     const displayed=buffers.visible===null?undefined:buffers.slots[buffers.visible];
@@ -171,7 +185,8 @@ function PreviewSurface({
     if (!presented) return;
     if (typeof __MH_PERF__ !== "undefined" && __MH_PERF__)
       recordPreviewMetric("ready", presented.frame.document, presented.frame.time);
-    callbacks.current.ready(presented.request.receipt);
+    const camera = presented.reportedView3D.camera;
+    callbacks.current.ready(camera ? { ...presented.request.receipt, view3d: { supported: true, camera } } : presented.request.receipt);
   }, [presented]);
   useLayoutEffect(() => {
     if (buffers.preparing !== null || buffers.request === presented?.request || buffers.failure === buffers.request) return;

@@ -6,6 +6,9 @@ import { basicBindings, evaluatedBasicTransform, basicTransformEdits } from './b
 import { applyTransformOffset, basicTransformMatrix, changeBasicAnchor, type BasicTransformValue, type BasicProperty, type TransformOffset } from '@motionharness/sdk/basic-properties';
 import { applyCompositionBatch, type CompositionOperation } from '@motionharness/core/composition-commands';
 import { CanvasGate, ViewportControls } from "../components/canvas/ViewportControls.js";
+import { Viewport3DOverlay } from "../components/canvas/Viewport3DOverlay.js";
+import { dollyPose, movePose, orbitPose, panPose, type CameraTrailSample, type View3DAxis } from "./viewport-3d.js";
+import type { Viewport3DCameraReport, Viewport3DPose } from "@motionharness/sdk/standard";
 import { CanvasContextMenu } from '../components/canvas/CanvasContextMenu.js';
 import { canvasElementOwner, canvasHits, canvasHitInstances, canvasOwnerSelector, canvasTransformTarget, type CanvasHit, type CanvasMenuTarget } from './canvas-menu.js';
 import {useAiMarkers,type MarkerLocation} from './ai-markers.js';
@@ -113,6 +116,7 @@ export function CanvasStage({
   playing=false,
   markerDraft,
   previewSettings,
+  view3d,
 }: {
   document: CompositionDocument;
   schema: CompositionSchema;
@@ -129,6 +133,20 @@ export function CanvasStage({
   playing?:boolean;
   markerDraft?:{anchor?:MarkerAnchor;color:string};
   previewSettings?: ReactNode;
+  view3d?: {
+    supported: boolean;
+    active: boolean;
+    pose?: Viewport3DPose;
+    authored?: Viewport3DCameraReport;
+    trail: readonly CameraTrailSample[];
+    showTrajectory: boolean;
+    onEnter(): void;
+    onReset(): void;
+    onChange(pose: Viewport3DPose): void;
+    onToggleTrajectory(): void;
+    onSnapAxis(axis: View3DAxis): void;
+    onSendToAgent?(): void;
+  };
   stageSize?: { width: number; height: number; insets?: ViewInsets };
   onDraftChange?(active: boolean): void;
   selectedInstances?: readonly string[];
@@ -533,6 +551,71 @@ export function CanvasStage({
     enabled:()=>editable&&!locked&&!pending.current&&!hand&&!viewGestures.panning&&!aiMarkers?.active&&!proWorkflow?.active&&Boolean(onSelect),
     select:id=>{cancel();setMenu(undefined);setSelected(undefined);reportError('');selectFromMenu(id);},
   });
+  const view3dDrag = useRef<{ pointer: number; mode: 'orbit' | 'pan'; x: number; y: number; moved: boolean } | undefined>(undefined);
+  const suppressView3dMenu = useRef(false);
+  const view3dRef = useRef(view3d);
+  view3dRef.current = view3d;
+  useEffect(() => {
+    const element = stage.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      const current = view3dRef.current;
+      if (!current?.active || !current.pose || locked || hand || spacePan || aiMarkers?.active || isCanvasOverlay(event.target)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      current.onChange(dollyPose(current.pose, event.deltaY));
+    };
+    const keys = new Set<string>();
+    let flyFrame = 0;
+    const stopFly = () => { keys.clear(); if (flyFrame) { cancelAnimationFrame(flyFrame); flyFrame = 0; } };
+    const stepFly = () => {
+      flyFrame = 0;
+      const current = view3dRef.current;
+      if (!current?.active || !current.pose || !keys.size || locked) return;
+      const boost = keys.has('shift') ? 2.4 : 1;
+      const f = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0);
+      const r = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
+      const u = (keys.has('e') ? 1 : 0) - (keys.has('q') ? 1 : 0);
+      if (f || r || u) current.onChange(movePose(current.pose, f * 0.35 * boost, r * 0.35 * boost, u * 0.35 * boost));
+      flyFrame = requestAnimationFrame(stepFly);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || locked) return;
+      if (event.target instanceof Element && event.target.closest('dialog,[role="dialog"],[role="menu"],[role="listbox"],input,textarea,[contenteditable="true"]')) return;
+      if (event.key === 'Escape' && view3dRef.current?.active) {
+        event.preventDefault();
+        stopFly();
+        view3dRef.current.onReset();
+        return;
+      }
+      if (view3dRef.current?.active && view3dRef.current.pose) {
+        const key = event.key.toLowerCase();
+        if (key === 'w' || key === 'a' || key === 's' || key === 'd' || key === 'q' || key === 'e') {
+          event.preventDefault();
+          keys.add(key);
+          if (event.shiftKey) keys.add('shift');
+          if (!flyFrame) flyFrame = requestAnimationFrame(stepFly);
+        } else if (key === 'shift') {
+          keys.add('shift');
+        }
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase();
+      if (keys.delete(key) && !keys.size && flyFrame) { cancelAnimationFrame(flyFrame); flyFrame = 0; }
+    };
+    element.addEventListener('wheel', onWheel, { passive: false, capture: true });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', stopFly);
+    return () => {
+      stopFly();
+      element.removeEventListener('wheel', onWheel, true);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', stopFly);
+    };
+  }, [locked, hand, spacePan, aiMarkers?.active]);
   const viewControls = (
       <StudioChrome
         role="toolbar"
@@ -546,10 +629,21 @@ export function CanvasStage({
             hand={hand}
             onHand={() => {
               cancel();
-              setHand((value) => !value);
+              setHand((value) => {
+                const next = !value;
+                if (next && view3d?.active) view3d.onReset();
+                return next;
+              });
             }}
             onFit={fitView}
             onScale={scaleView}
+            view3dSupported={view3d?.supported}
+            view3dActive={view3d?.active}
+            onToggleView3D={view3d ? () => {
+              cancel();
+              if (view3d.active) view3d.onReset();
+              else { setHand(false); view3d.onEnter(); }
+            } : undefined}
             settings={previewSettings}
           />
         )}
@@ -569,16 +663,41 @@ export function CanvasStage({
         data-selected-layer={selected}
         onPointerDownCapture={event=>{
           if(isCanvasOverlay(event.target)||!scene.contains(event.currentTarget, event.target as Node))return;
+          const altOrbit=Boolean(view3d?.supported&&!locked&&(event.altKey&&event.button===0||event.button===1&&!hand&&!spacePan));
+          if(altOrbit&&!view3d?.active){setHand(false);view3d?.onEnter();}
+          if((view3d?.active||altOrbit)&&!aiMarkers?.active&&!hand&&!spacePan&&!locked){
+            if(event.button===0||event.button===1||event.button===2){
+              const mode=event.button===2||event.shiftKey?'pan':'orbit';
+              view3dDrag.current={pointer:event.pointerId,mode,x:event.clientX,y:event.clientY,moved:false};
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
+          }
           if(aiMarkers?.active){begin(event);return;}
           drillSelection.onPointerDownCapture(event);
           const root=event.currentTarget;
           viewGestures.handlers.onPointerDownCapture(event,()=>!selectedInstances?.length&&!pointerHit(root,event));
         }}
-        onPointerMoveCapture={event=>{drillSelection.onPointerMoveCapture(event);viewGestures.handlers.onPointerMoveCapture(event);}}
-        onPointerDown={(event) => begin(event)}
+        onPointerMoveCapture={event=>{
+          if(view3dDrag.current&&event.pointerId===view3dDrag.current.pointer&&view3d?.pose){
+            const dx=event.clientX-view3dDrag.current.x,dy=event.clientY-view3dDrag.current.y;
+            if(Math.hypot(dx,dy)>2)view3dDrag.current.moved=true;
+            view3dDrag.current.x=event.clientX;view3dDrag.current.y=event.clientY;
+            const width=(viewport?.scale??1)*document.settings.width;
+            const height=(viewport?.scale??1)*document.settings.height;
+            view3d.onChange(view3dDrag.current.mode==='pan'?panPose(view3d.pose,dx,dy,width,height):orbitPose(view3d.pose,dx,dy,width,height));
+            event.stopPropagation();
+            return;
+          }
+          drillSelection.onPointerMoveCapture(event);viewGestures.handlers.onPointerMoveCapture(event);
+        }}
+        onPointerDown={(event) => { if(!view3d?.active) begin(event); }}
         onClickCapture={event=>{if(isCanvasOverlay(event.target)||!scene.contains(event.currentTarget, event.target as Node))return;if((aiMarkers?.active||markerClick.current)&&!(event.target as Element).closest('[data-time-marker-id]')){markerClick.current=false;drillSelection.reset();event.preventDefault();event.stopPropagation();return;}drillSelection.onClickCapture(event);}}
         onDoubleClick={drillSelection.onDoubleClick}
         onContextMenu={event=>{
+          if(suppressView3dMenu.current){suppressView3dMenu.current=false;event.preventDefault();event.stopPropagation();return;}
           if(isCanvasOverlay(event.target))return;
           if(proWorkflow?.active){event.preventDefault();return;}
           drillSelection.reset();
@@ -590,9 +709,18 @@ export function CanvasStage({
           setMenu({x:event.clientX,y:event.clientY,hits,selection,marker:markerLocation(event.clientX,event.clientY,event.target,hits)});
         }}
         onPointerMove={move}
-        onPointerUp={(event) => void finish(event)}
-        onPointerCancel={()=>{markerPicker.cancel();drillSelection.reset();cancel();}}
+        onPointerUp={(event) => {
+          if(view3dDrag.current&&event.pointerId===view3dDrag.current.pointer){
+            if(event.button===2&&view3dDrag.current.moved)suppressView3dMenu.current=true;
+            if(event.currentTarget.hasPointerCapture?.(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
+            view3dDrag.current=undefined;
+            return;
+          }
+          void finish(event);
+        }}
+        onPointerCancel={()=>{view3dDrag.current=undefined;markerPicker.cancel();drillSelection.reset();cancel();}}
         onLostPointerCapture={() => {
+          view3dDrag.current=undefined;
           if(markerPicker.active)markerPicker.cancel();
           viewGestures.handlers.onLostPointerCapture();
           if (gesture.current) {drillSelection.reset();cancel();}
@@ -650,7 +778,26 @@ export function CanvasStage({
         />
         {aiMarkers&&<CanvasMarkers document={document} time={annotationTime} playing={playing} viewport={viewport??{x:0,y:0,scale:1}}/>}
         <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={markerSelection??markerDraft?.anchor} viewport={viewport??{x:0,y:0,scale:1}} color={markerSelection?aiMarkers?.creationColor??'#169cff':markerDraft?.color??'#169cff'}/></StudioChrome>
-        {viewport && <CanvasGate viewport={viewport} settings={document.settings} />}
+        {viewport && <CanvasGate viewport={viewport} settings={document.settings} freeView={Boolean(view3d?.active)} />}
+        {viewport && view3d?.active && view3d.pose && (
+          <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay="">
+            <Viewport3DOverlay
+              viewport={viewport}
+              settings={document.settings}
+              time={time}
+              freePose={view3d.pose}
+              authoredCamera={view3d.authored}
+              trail={view3d.trail}
+              showTrajectory={view3d.showTrajectory}
+              onToggleTrajectory={view3d.onToggleTrajectory}
+              onReset={view3d.onReset}
+              onSendToAgent={view3d.onSendToAgent}
+              onSnapAxis={view3d.onSnapAxis}
+              onMove={(f, r, u) => { if (view3d.pose) view3d.onChange(movePose(view3d.pose, f, r, u)); }}
+              onChangePose={view3d.onChange}
+            />
+          </StudioChrome>
+        )}
       </div>
       <CanvasContextMenu target={locked?undefined:menu} close={()=>setMenu(undefined)} document={document} schema={schema}
         annotate={aiMarkers&&menu?.marker?()=>{void aiMarkers.add(menu.marker!,new DOMRect(menu.x,menu.y,1,1));}:undefined}
