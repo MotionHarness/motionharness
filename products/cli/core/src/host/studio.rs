@@ -140,8 +140,16 @@ impl Studios {
             }
         }
     }
-    pub fn update_clients(&self, time: u64) -> Result<Vec<String>> {
+    pub fn update_clients(&mut self, time: u64) -> Result<Vec<String>> {
         self.active()?;
+        let stale = self.views.values()
+            .filter(|view| !self.capture_clients.contains(&view.id) && time.saturating_sub(view.seen) > 15_000)
+            .map(|view| view.id.clone())
+            .collect::<Vec<_>>();
+        for id in stale {
+            self.release(&id);
+            self.attachments.remove(&id);
+        }
         let mut clients = Vec::new();
         for view in self.views.values().filter(|view| view.attachment_id.is_some() || view.state.is_some()) {
             if view.state.is_none() || time.saturating_sub(view.seen) > 15000 { bail!("Activate all open Studio tabs before updating, or close tabs that are no longer needed"); }
@@ -666,7 +674,8 @@ mod tests {
         assert!(studios.update_clients(1).is_err());
         report_ok(&mut studios, &json!({"clientId":"first","attachmentId":attached["attachmentId"],"state":{"revision":0}}), 1)?;
         assert_eq!(studios.update_clients(2)?, vec!["first"]);
-        assert!(studios.update_clients(16000).is_err());
+        assert!(studios.update_clients(16000)?.is_empty());
+        assert!(!studios.views.contains_key("first"));
         studios.release_request(&attached)?;
         assert!(studios.update_clients(16000)?.is_empty());
         Ok(())

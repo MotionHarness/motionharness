@@ -46,5 +46,5 @@ it('keeps the update worker Chinese text identical to the shared catalog',()=>{
  for(const english of Object.keys(WORKER_MESSAGES_ZH)){
   expect(chineseMessage(sample(english)),english).toBe(localizeMessage(sample(english),'zh-CN'));
  }
- expect(chineseMessage('Activate all open Studio tabs before updating, or close tabs that are no longer needed')).toBe('更新前请先切换到每个打开的 Studio 标签页，或关闭不再需要的标签页');
+ expect(chineseMessage('Activate all open Studio tabs before updating, or close tabs that are no longer needed')).toBe(localizeMessage('Activate all open Studio tabs before updating, or close tabs that are no longer needed','zh-CN'));
 });

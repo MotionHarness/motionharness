@@ -21,7 +21,7 @@ function guidance(problem:MonitorProblem,local:boolean,assets:boolean,hostStoppe
    command:retryCommand,diagnostic,retry,busyLabel,
   };
   if(errorCode==='PROJECT_REOPEN_BLOCKED')return {title:'暂时无法重新打开工程',
-   advice:'请先确认或取消当前编辑，再再次检测。',diagnostic,retry,busyLabel};
+   advice:'请先确认或取消当前编辑，再检查一次。',diagnostic,retry,busyLabel};
   if(errorCode==='SESSION_UNAVAILABLE')return {title:'工程会话已失效',
    advice:'点击「再次检测」可重新连接并恢复会话。',diagnostic,retry,busyLabel};
   const steps=[

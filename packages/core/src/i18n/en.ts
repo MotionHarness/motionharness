@@ -2356,7 +2356,7 @@ export default {
   "本机服务启动被权限拦截": "Permission denied when starting the local service",
   "请允许 Agent 在本机启动 MotionHarness，或在自己的终端打开工程。": "Allow your agent to start MotionHarness on your computer, or open the project from your own terminal.",
   "暂时无法重新打开工程": "Unable to reopen the project",
-  "请先确认或取消当前编辑，再再次检测。": "Confirm or cancel the current edit before checking again.",
+  "请先确认或取消当前编辑，再检查一次。": "Confirm or cancel the current edit before checking again.",
   "工程会话已失效": "The project session has expired",
   "点击「再次检测」可重新连接并恢复会话。": "Click “Check again” to reconnect and restore the session.",
   "Studio 连不上本机工程": "Studio could not connect to the local project",
