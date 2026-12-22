@@ -1,6 +1,7 @@
 import type {CanvasDraw,TextureOptions,TextureFrame,GpuGraphSource,GpuGraph} from './authoring-types.js';
 export {RuntimeProvider,DefinitionBoundary,useAuthoringRuntime} from './authoring-runtime.js';
-export type {AuthoringRuntime} from './authoring-runtime.js';
+export type {AuthoringRuntime,Viewport3DHost} from './authoring-runtime.js';
+export type {Vec3,Viewport3DPose,Viewport3DCameraReport} from './standard.js';
 export interface CanvasFrameSession {
   draw(time: number, callback: CanvasDraw, signal: AbortSignal): Promise<void>;
   dispose(): Promise<void>;

@@ -53,6 +53,12 @@ Promise for unfinished drawing; MotionHarness waits. Use `pixelRatio` for Canvas
 and logical `width`/`height` for layout. Keep the scene mounted and release resources
 in `dispose`. No layers required.
 
+For 3D Standard scenes (e.g. Three.js), optionally return `camera` and `render`
+(e.g. `return { camera, prepareFrame(time) { ... }, render() { renderer.render(scene, camera); }, dispose() { ... } }`)
+to enable Studio's 3D free-view orbit, authored camera frustum/trail overlay, and pose-aware markers
+without affecting export. For non-Three.js 3D engines, return `view3d: { readCamera }` and read the
+optional third `view` argument in `prepareFrame(time, values, view)`.
+
 Optionally expose a few likely edits (titles, colors, chart data) in `mh.json`.
 For `"parameters":{"title":{"kind":"text","default":"Hello"}}`, read `values.title`
 in `prepareFrame(time, values)`. Other kinds include `number`, `color`, `boolean`,

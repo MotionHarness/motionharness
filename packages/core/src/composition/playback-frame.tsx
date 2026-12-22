@@ -47,7 +47,7 @@ export function createCompositionPlaybackFrame<Parameters extends ParameterMap>(
             if (latestSubmitted && documents.includes(latestSubmitted)) submitted.clear();
             retain();
           }}
-          transparent={next.transparent} drawingPixelRatio={next.pixelRatio} doubleBuffered={next.doubleBuffered} ready={receipt => {if (!receipt.nativeVideoPlaying || input?.nativeVideoPlaying) options.ready(receipt);}} failed={options.failed} />);
+          transparent={next.transparent} drawingPixelRatio={next.pixelRatio} doubleBuffered={next.doubleBuffered} view3d={next.view3d} ready={receipt => {if (!receipt.nativeVideoPlaying || input?.nativeVideoPlaying) options.ready(receipt);}} failed={options.failed} />);
       })().catch(error => {if (!controller.signal.aborted && ticket === serial) options.failed(String(error));}).finally(() => {preparing.delete(next); retain();});
     },
     async dispose() {

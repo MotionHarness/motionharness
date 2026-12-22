@@ -8,6 +8,12 @@ import type { GpuGraph, GpuGraphTexture, TextureOptions, AssetReference, CanvasD
 
 import { resolveVideoTime, type VideoTimeOptions } from "./video-time.js";
 import { sequenceItemProgress, validateSequenceTiming, type SequenceTiming } from "./sequence.js";
+import type { Viewport3DCameraReport, Viewport3DPose } from "./standard.js";
+
+export interface Viewport3DHost {
+  readonly override?: Viewport3DPose | null;
+  report?(camera: Viewport3DCameraReport): void;
+}
 
 export interface AuthoringRuntime {
   time: number;
@@ -22,6 +28,7 @@ export interface AuthoringRuntime {
   numericAnimations?: Readonly<Record<string, { value: number; animated: boolean }>>;
   resources?: { url(reference: AssetReference): string; fontFamily(reference: AssetReference | FontDefinition): string; isAnimatedImage?(reference:AssetReference):boolean; imageFrame?(image:HTMLImageElement,reference:AssetReference,time:number,loop:boolean,signal:AbortSignal):Promise<void>; releaseImage?(image:HTMLImageElement):void };
   frames?: FrameScopePort;
+  viewport3d?: Viewport3DHost;
   settings?: { width: number; height: number; fps: number; duration: number };
   pixelRatio?: number;
   readInstance?(reference:InstanceReference):import("./authoring-types.js").InstanceSnapshot;

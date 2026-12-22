@@ -1,6 +1,7 @@
 import type { StandardConfig, StandardAudioLayout, AudioLayout } from '@motionharness/project-format';
-import type { StandardValues } from '@motionharness/sdk/standard';
+import type { StandardValues, Viewport3DPose } from '@motionharness/sdk/standard';
 import { equalStandardValues, snapshotStandardValues } from './values.js';
+import type { Viewport3DReceipt } from './preview-protocol.js';
 export interface StandardState {
   standardAudioMutable?:boolean;
   audioLayout?:AudioLayout|null;
@@ -11,7 +12,7 @@ export interface StandardState {
   [key: string]: any;
 }
 type StandardFrameElement = HTMLIFrameElement & { __mhInitialValues?: StandardValues };
-type FrameWindow = Window & { __mhMount?: Promise<unknown>; __mhStandard?: {prepareFrame(time:number,nativeVideoPlaying?:boolean,values?:StandardValues):Promise<void>;stopNativeVideo():void;dispose():Promise<void>} };
+type FrameWindow = Window & { __mhMount?: Promise<unknown>; __mhStandard?: {prepareFrame(time:number,nativeVideoPlaying?:boolean,values?:StandardValues,view3d?:Viewport3DPose|null):Promise<void>;view3d?():Viewport3DReceipt|undefined;stopNativeVideo():void;dispose():Promise<void>} };
 function bounded<T>(work:Promise<T>,milliseconds:number,message:string):Promise<T> {
   let timer:ReturnType<typeof setTimeout>;
   return Promise.race([work,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),milliseconds);})]).finally(()=>clearTimeout(timer));
@@ -25,6 +26,7 @@ export function createStandardViewport(container: HTMLElement, base: string, sta
   Object.assign(surface.style, {position:'relative',width:`${target?.width??width}px`,height:`${target?.height??height}px`,overflow:'hidden'});
   container.append(surface);
   let front = -1, disposed = false, busy = false;
+  let latestView3D: Viewport3DReceipt | undefined;
   let latestValues: StandardValues | undefined = state.document.values !== undefined ? snapshotStandardValues(state.document.values) : undefined;
   const buffers: Array<{element:StandardFrameElement;ready:Promise<FrameWindow>;cancelReady():void;syncedValues:StandardValues|undefined}|undefined> = [];
   const ratio = target ? target.pixelRatio??Math.max(target.width/width,target.height/height) : drawingPixelRatio??devicePixelRatio;
@@ -56,7 +58,10 @@ export function createStandardViewport(container: HTMLElement, base: string, sta
     stopNativeVideo() {
       for (const buffer of buffers) (buffer?.element.contentWindow as FrameWindow | null)?.__mhStandard?.stopNativeVideo?.();
     },
-    async prepareFrame(time:number, current:()=>boolean = ()=>true, nativeVideoPlaying = false, values?:StandardValues) {
+    readView3D() {
+      return latestView3D;
+    },
+    async prepareFrame(time:number, current:()=>boolean = ()=>true, nativeVideoPlaying = false, values?:StandardValues, view3d?:Viewport3DPose|null) {
       if(disposed) throw new Error('Viewport was disposed');
       if(busy) throw new Error('Viewport preparation must be serialized');
       if (values !== undefined) {
@@ -75,13 +80,14 @@ export function createStandardViewport(container: HTMLElement, base: string, sta
         const needsValues = frameValues !== undefined && frameValues !== buffer.syncedValues;
         await bounded(
           needsValues
-            ? frame.__mhStandard!.prepareFrame(time, playNative, frameValues)
-            : frame.__mhStandard!.prepareFrame(time, playNative),
+            ? frame.__mhStandard!.prepareFrame(time, playNative, frameValues, view3d)
+            : frame.__mhStandard!.prepareFrame(time, playNative, undefined, view3d),
           20000,
           'Scene frame preparation timed out',
         );
         if (needsValues) buffer.syncedValues = frameValues;
         if(disposed || !current()) return false;
+        latestView3D = frame.__mhStandard!.view3d?.();
         buffer.element.style.opacity='1';
         if(front>=0 && buffers[front]!==buffer) buffers[front]!.element.style.opacity='0';
         front=back;

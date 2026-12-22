@@ -11,14 +11,14 @@ import { compositionDefinitions } from "./definitions.js";
 import { RuntimeProvider } from "@motionharness/sdk/host";
 import { evaluateTimeRemap } from "@motionharness/sdk";
 import type { ComponentDefinition, Composition, CompositionSchema, InstanceSnapshot, InstanceReference, TransformValue } from "@motionharness/sdk";
-import type { AuthoringRuntime } from '@motionharness/sdk/host';
+import type { AuthoringRuntime, Viewport3DHost } from '@motionharness/sdk/host';
 import { isComputedParameter, validateCompositionDocument, type CompositionDocument } from "./document.js";
 import type { CompositionFrameScope } from "./frames.js";
 import { useMhRenderPixelRatio } from "../graphics/resolution.js";
 import type { CompositionResources } from "./resources.js";
 
-function CompositionViewImpl({ composition, schema, document, time, resources, frames, nativeVideoPlaying }: {
-  composition: Composition<any>; schema: CompositionSchema; document: CompositionDocument; time: number; resources?: CompositionResources; frames?: CompositionFrameScope; nativeVideoPlaying?: boolean;
+function CompositionViewImpl({ composition, schema, document, time, resources, frames, nativeVideoPlaying, viewport3d }: {
+  composition: Composition<any>; schema: CompositionSchema; document: CompositionDocument; time: number; resources?: CompositionResources; frames?: CompositionFrameScope; nativeVideoPlaying?: boolean; viewport3d?: Viewport3DHost;
 }) {
   const pixelRatio = useMhRenderPixelRatio() ?? 1;
   const uninterruptedClock = useMemo(() => !Object.values(document.instances).some(instance => instance.timeRemap), [document]);
@@ -81,7 +81,7 @@ function CompositionViewImpl({ composition, schema, document, time, resources, f
     createElement('div',{'data-mh-canvas-elements':'',style:{position:'absolute',inset:0,zIndex:1,pointerEvents:'none'}},
       ...instance.elements.map(child=>renderInstance(child,localTime)))) : authored;
     const layerIndex = document.layerOrder?.indexOf(reference.$instance) ?? -1;
-    return createElement(RuntimeProvider, { value: { time: localTime, frameToken, renderInstance, readInstance, renderer:environment?.renderer, instanceId: reference.$instance, definitionId: instance.componentId, instanceEntry: true, readonlyParameters: Object.keys(schema.components[instance.componentId].parameters).filter(name=>isComputedParameter(instance,schema,name)), numericAnimations, parameterKinds:Object.fromEntries(Object.entries(schema.components[instance.componentId].parameters).map(([name,field])=>[name,field.kind])), sampleNumber, resources, frames:environment?.frames??frames, settings: document.settings, pixelRatio }, key: reference.$instance }, layerIndex < 0 || environment?.renderer==='three' ? content : createElement(CompositionStackingBoundary, {order: document.layerOrder!.length-layerIndex, children: content}));
+    return createElement(RuntimeProvider, { value: { time: localTime, frameToken, renderInstance, readInstance, renderer:environment?.renderer, instanceId: reference.$instance, definitionId: instance.componentId, instanceEntry: true, readonlyParameters: Object.keys(schema.components[instance.componentId].parameters).filter(name=>isComputedParameter(instance,schema,name)), numericAnimations, parameterKinds:Object.fromEntries(Object.entries(schema.components[instance.componentId].parameters).map(([name,field])=>[name,field.kind])), sampleNumber, resources, frames:environment?.frames??frames, viewport3d, settings: document.settings, pixelRatio }, key: reference.$instance }, layerIndex < 0 || environment?.renderer==='three' ? content : createElement(CompositionStackingBoundary, {order: document.layerOrder!.length-layerIndex, children: content}));
   }
   const authored = renderInstance({ $instance: document.rootInstanceId }, time);
   const content=document.cameraInstanceId?createElement('div',{'data-mh-output-frame':'',style:{position:'relative',width:document.settings.width,height:document.settings.height,overflow:'hidden'}},createElement('div',{'data-mh-camera':document.cameraInstanceId,style:{position:'absolute',inset:0,...cameraStyle(evaluateCompositionCamera(document,schema,time))}},authored)):authored;

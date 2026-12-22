@@ -130,7 +130,61 @@ function ThreeCanvasImpl(props:ThreeCanvasProps) {
       state.clock.autoStart=false;state.clock.running=false;
       state.clock.elapsedTime=owned.previousTime??time;
       state.gl.resetState?.();
-      state.advance(time,false);
+      const viewport3d=runtime.viewport3d;
+      if(viewport3d){
+        const originalRender=state.gl.render.bind(state.gl);
+        let handled=false;
+        state.gl.render=(scene:THREE.Object3D,cam:THREE.Camera)=>{
+          if(!handled&&state.gl.getRenderTarget()===null&&(cam as THREE.PerspectiveCamera).isPerspectiveCamera){
+            handled=true;
+            const perspective=cam as THREE.PerspectiveCamera;
+            perspective.updateMatrixWorld(true);
+            const direction=new THREE.Vector3();
+            perspective.getWorldDirection(direction);
+            const pos=new THREE.Vector3();
+            perspective.getWorldPosition(pos);
+            const dist=Math.max(1,pos.length());
+            const target=pos.clone().addScaledVector(direction,dist);
+            viewport3d.report?.({
+              position:[pos.x,pos.y,pos.z],
+              target:[target.x,target.y,target.z],
+              up:[perspective.up.x,perspective.up.y,perspective.up.z],
+              fov:perspective.fov,
+              aspect:perspective.aspect||width/height,
+              near:perspective.near,
+              far:perspective.far,
+            });
+            const override=viewport3d.override;
+            if(override){
+              const savedPos=perspective.position.clone();
+              const savedUp=perspective.up.clone();
+              const savedQuat=perspective.quaternion.clone();
+              const savedFov=perspective.fov,savedNear=perspective.near,savedFar=perspective.far;
+              perspective.position.set(override.position[0],override.position[1],override.position[2]);
+              if(override.up)perspective.up.set(override.up[0],override.up[1],override.up[2]);
+              perspective.lookAt(override.target[0],override.target[1],override.target[2]);
+              if(override.fov!==undefined)perspective.fov=override.fov;
+              if(override.near!==undefined)perspective.near=override.near;
+              if(override.far!==undefined)perspective.far=override.far;
+              perspective.updateProjectionMatrix();
+              perspective.updateMatrixWorld(true);
+              try{originalRender(scene,perspective);}finally{
+                perspective.position.copy(savedPos);
+                perspective.up.copy(savedUp);
+                perspective.quaternion.copy(savedQuat);
+                perspective.fov=savedFov;perspective.near=savedNear;perspective.far=savedFar;
+                perspective.updateProjectionMatrix();
+                perspective.updateMatrixWorld(true);
+              }
+              return;
+            }
+          }
+          originalRender(scene,cam);
+        };
+        try{state.advance(time,false);}finally{state.gl.render=originalRender;}
+      }else{
+        state.advance(time,false);
+      }
       bounded.throwIfAborted();
       if(gl.isContextLost())throw new Error('ThreeCanvas WebGL context was lost during rendering.');
       owned.previousTime=time;

@@ -53,6 +53,9 @@ import type {StandardWorkRuntime} from './runtime.js';
 import {AudioMonitor} from '../components/timeline/AudioMonitor.js';
 import {timecode} from '../lib/timecode.js';
 import {CanvasGate,ViewportControls} from '../components/canvas/ViewportControls.js';
+import {Viewport3DOverlay} from '../components/canvas/Viewport3DOverlay.js';
+import {formatPoseNote,type CameraTrailSample,type View3DAxis} from '../studio/viewport-3d.js';
+import type {Viewport3DCameraReport,Viewport3DPose} from '@motionharness/sdk/standard';
 import {PreviewSettingsMenu} from '../components/canvas/PreviewSettingsMenu.js';
 import {previewFramesPerSecond,type PreviewPlaybackMode,type PreviewSettings} from '../studio/preview-settings.js';
 import {CanvasDrawing} from '../components/common/Constructs.js';
@@ -88,6 +91,12 @@ export interface StandardWorkspaceView {
   player:ReturnType<typeof createCompositionAudioPlayer>; monitorMuted:boolean; pointMode:boolean; proMode:boolean;
   previewSettings:PreviewSettings;
   playbackMode:PreviewPlaybackMode;
+  view3dSupported?:boolean;
+  view3dActive?:boolean;
+  view3dPose?:Viewport3DPose;
+  view3dAuthored?:Viewport3DCameraReport;
+  view3dTrail?:readonly CameraTrailSample[];
+  view3dShowTrajectory?:boolean;
 }
 interface Actions {
   request:StudioRequest;
@@ -119,6 +128,12 @@ interface Actions {
   launch(value:{operation:ProjectLaunchMode;directory:string;packagePath?:string;projectType?:'standard'|'pro'}):Promise<{url:string;directory:string}>;
   downloadProject():Promise<Blob>; exportVideo():void; addMarker():void; reopen():Promise<void>;
   setZoom(value:number):void; fit():void; hand():void; fail(error:unknown):void;
+  toggleView3D?():void;
+  resetView3D?():void;
+  toggleView3DTrajectory?():void;
+  snapView3DAxis?(axis:View3DAxis):void;
+  moveView3D?(forward:number,right:number,up:number):void;
+  setView3DPose?(pose:Viewport3DPose):void;
   monitorMute(value:boolean):void;
   previewSettings(value:PreviewSettings):void;
   playbackMode(value:PreviewPlaybackMode):void;
@@ -357,12 +372,19 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
         saveDismissal={()=>actions.preferences({previewPerformanceNoticeDismissed:true})} onSaveError={actions.fail}/>}
       stageControls={<StudioChrome className="studio-view-controls" role="toolbar" aria-label="Canvas tools" data-studio-canvas-tools="">
         <ViewportControls scale={view.zoom} hand={view.hand} onHand={()=>void dialogs.sketch.requestExit(()=>actions.hand())} onFit={actions.fit} onScale={actions.setZoom}
+          view3dSupported={view.view3dSupported} view3dActive={view.view3dActive} onToggleView3D={()=>void dialogs.sketch.requestExit(()=>actions.toggleView3D?.())}
           settings={<PreviewSettingsMenu settings={view.previewSettings} change={actions.previewSettings} project={state.document.settings}
             sequential={sequential} changeSequential={changeSequential} locked={locked} canMuteAudio={Boolean(playbackAudio)}/>}/>
       </StudioChrome>}
       agentInput={!markersOn?undefined:<AgentInput locked={locked} pointing={view.pointMode} onPointingChange={actions.pointMarker} pending={dialogs.pending} onCancelPending={dialogs.cancelPending}
-        onActivate={dialogs.beginNote} upcoming={dialogs.upcoming} types={dialogs.types} onTypeChange={dialogs.setType} submit={dialogs.createNote} timeLabel={<TimeLabel/>} currentTime={readClock().time} focusRequest={dialogs.focusRequest} access={dialogs.access}
-        sketch={dialogs.sketch} proSplit={view.proMode} onSubmitSketch={dialogs.submitSketch} onCancelSketch={dialogs.cancelSketch}/>}
+        onActivate={dialogs.beginNote} upcoming={dialogs.upcoming} types={dialogs.types} onTypeChange={dialogs.setType} submit={note=>{
+          const prefix=view.view3dActive&&view.view3dPose?formatPoseNote(view.view3dPose,readClock().time):'';
+          return dialogs.createNote(prefix?{...note,notes:note.notes?`${prefix}\n${note.notes}`:prefix}:note);
+        }} timeLabel={<TimeLabel/>} currentTime={readClock().time} focusRequest={dialogs.focusRequest} access={dialogs.access}
+        sketch={dialogs.sketch} proSplit={view.proMode} onSubmitSketch={note=>{
+          const prefix=view.view3dActive&&view.view3dPose?formatPoseNote(view.view3dPose,readClock().time):'';
+          return dialogs.submitSketch(prefix?{...note,notes:note.notes?`${prefix}\n${note.notes}`:prefix}:note);
+        }} onCancelSketch={dialogs.cancelSketch}/>}
       transport={timelineOpen=><Transport view={view} audio={audio} editor={audioEditor} timelineOpen={timelineOpen}/>}
       standardTimeline={<Timeline view={view} dialogs={dialogs} audio={audio} editor={audioEditor}/>}
       timeline={null}
@@ -409,15 +431,26 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const draftViewport=value?.viewport??lastViewport.current;
     useLayoutEffect(()=>{if(value)lastViewport.current=value.viewport;},[value]);
     return createPortal(<>
-      {value&&<PresentedCanvas value={value} playing={playing} selection={selection??markerAnchorFrom(pending)} color={pending?.color??dialogs.creationColor} pointing={view.pointMode} dialogs={dialogs} locked={view.locked}/>}
+      {value&&<PresentedCanvas value={value} view={view} playing={playing} selection={selection??markerAnchorFrom(pending)} color={pending?.color??dialogs.creationColor} pointing={view.pointMode} dialogs={dialogs} locked={view.locked}/>}
       {draftViewport&&pending&&pending.x!==undefined&&<PendingPoint key={`${pending.x}:${pending.y}:${pending.time}`}
         viewport={draftViewport} locked={view.locked} pending={pending} types={dialogs.types} onTypeChange={dialogs.setType}
-        onCancelPending={dialogs.cancelPending} submit={dialogs.createNote} access={dialogs.access}/>}
+        onCancelPending={dialogs.cancelPending} submit={note=>{
+          const prefix=view.view3dActive&&view.view3dPose?formatPoseNote(view.view3dPose,pending.time):'';
+          return dialogs.createNote(prefix?{...note,notes:note.notes?`${prefix}\n${note.notes}`:prefix}:note);
+        }} access={dialogs.access}/>}
     </>,nodes.area);
   }
-  function PresentedCanvas({value,playing,selection,color,pointing,dialogs,locked}:{value:NonNullable<typeof canvas>;playing:boolean;selection?:MarkerAnchor;color:string;pointing:boolean;dialogs:ReturnType<typeof useStandardDialogs>;locked:boolean}){
+  function PresentedCanvas({value,view,playing,selection,color,pointing,dialogs,locked}:{value:NonNullable<typeof canvas>;view:StandardWorkspaceView;playing:boolean;selection?:MarkerAnchor;color:string;pointing:boolean;dialogs:ReturnType<typeof useStandardDialogs>;locked:boolean}){
     return <>
-      <CanvasGate viewport={value.viewport} settings={value.document.settings} time={value.time} annotated/>
+      <CanvasGate viewport={value.viewport} settings={value.document.settings} time={value.time} annotated freeView={Boolean(view.view3dActive)}/>
+      {view.view3dActive&&view.view3dPose&&<StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay="">
+        <Viewport3DOverlay viewport={value.viewport} settings={value.document.settings} time={value.time} freePose={view.view3dPose} authoredCamera={view.view3dAuthored} trail={view.view3dTrail??[]} showTrajectory={view.view3dShowTrajectory!==false}
+          onToggleTrajectory={()=>actions.toggleView3DTrajectory?.()} onReset={()=>actions.resetView3D?.()}
+          onSendToAgent={markersEnabled(actions.features)?()=>{dialogs.beginNote();dialogs.focusInput();}:undefined}
+          onSnapAxis={axis=>actions.snapView3DAxis?.(axis)}
+          onMove={(f,r,u)=>actions.moveView3D?.(f,r,u)}
+          onChangePose={pose=>actions.setView3DPose?.(pose)}/>
+      </StudioChrome>}
       {markersEnabled(actions.features)&&<CanvasMarkers {...value} playing={playing}/>}
       <StudioChrome className="studio-canvas-markers" data-studio-canvas-overlay=""><MarkerRegion anchor={selection} viewport={value.viewport} color={color}/></StudioChrome>
       <MarkerSketchEditorOverlay sketch={dialogs.sketch} active={pointing||Boolean(dialogs.sketch.editingMarker)} compositionSize={value.document.settings} viewport={value.viewport} locked={locked||dialogs.sketch.exitRequest}/>

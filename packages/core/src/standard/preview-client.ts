@@ -1,11 +1,11 @@
 import type { StandardState } from './viewport.js';
-import type { StandardAudioTrack, StandardValues } from '@motionharness/sdk/standard';
-import { previewProtocol, previewReceipt, readPreviewReply, readStandardAudioDeclarations, standardStudioProtocol, validPreviewTarget, type PreviewReceipt, type PreviewTarget, type WirePreviewTarget } from './preview-protocol.js';
+import type { StandardAudioTrack, StandardValues, Viewport3DPose } from '@motionharness/sdk/standard';
+import { previewProtocol, previewReceipt, readPreviewReply, readStandardAudioDeclarations, standardStudioProtocol, validPreviewTarget, type PreviewReceipt, type PreviewTarget, type Viewport3DReceipt, type WirePreviewTarget } from './preview-protocol.js';
 import { isValidStandardValues, snapshotStandardValues } from './values.js';
 import {beginMetric,endMetric,recordPreviewMetric,type MetricToken} from '../performance.js';
 declare const __MH_PERF__: boolean;
 
-export type { PreviewReceipt, PreviewTarget } from './preview-protocol.js';
+export type { PreviewReceipt, PreviewTarget, Viewport3DReceipt } from './preview-protocol.js';
 
 export interface StandardPreviewCallbacks {
   presented(frame: PreviewReceipt): void;
@@ -82,7 +82,9 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
     inFlight = target;
     const includeValues = target.values !== undefined
       && (target.values !== syncedValues || target.revision !== syncedRevision);
-    const wireTarget: WirePreviewTarget = includeValues ? target : previewReceipt(target);
+    const wireTarget: WirePreviewTarget = includeValues
+      ? target
+      : { ...previewReceipt(target), ...(target.view3dOverride !== undefined ? { view3dOverride: target.view3dOverride } : {}) };
     channel.port1.postMessage({ type: 'target', target: wireTarget }); arm();
   };
   const readyTimer = setTimeout(() => { if (!connected) fail(new Error('Preview initialization timed out')); }, 30000);
@@ -175,6 +177,7 @@ function openPreview(container: HTMLElement, source: Source, state: StandardStat
         generation: state.generation,
         ...(value.nativeVideoPlaying !== undefined ? { nativeVideoPlaying: value.nativeVideoPlaying } : {}),
         ...(nextValues !== undefined ? { values: nextValues } : {}),
+        ...(value.view3d !== undefined ? { view3dOverride: value.view3d } : {}),
       };
       if (!validPreviewTarget(nextTarget)) throw new Error('Invalid Standard preview target');
       if(typeof __MH_PERF__ !== 'undefined' && __MH_PERF__ && target && target !== inFlight){
