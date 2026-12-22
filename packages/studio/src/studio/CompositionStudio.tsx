@@ -1809,7 +1809,7 @@ function StudioView({
               } : undefined,
             }}
             previewSettings={<PreviewSettingsMenu settings={previewSettings} change={changePreviewSettings} project={state.document.settings}
-              sequential={framePlayback} changeSequential={changeFramePlayback} locked={sessionLocked} canMuteAudio={Boolean(audio)} showLoopPlayback />}
+              sequential={framePlayback} changeSequential={changeFramePlayback} locked={sessionLocked} canMuteAudio={Boolean(audio)} />}
             onRevealInstance={id=>{void openPro({instanceId:id}).catch(cause=>setError(String(cause)));}}
             onDuplicateInstances={features.editing?ids=>operateInstances(ids,'duplicate'):undefined}
             onDeleteInstances={features.editing?ids=>operateInstances(ids,'remove'):undefined}

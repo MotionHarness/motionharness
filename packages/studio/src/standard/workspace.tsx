@@ -229,7 +229,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
     const {sequential,changeSequential,slow}=usePreviewPlayback({playing,playback:runtime.playback,audio:playbackAudio,audioPlayer:view.player,
       fps:previewFramesPerSecond(state.document.settings.fps,view.previewSettings.frameRate),
       buildId:state.buildId,generation:state.generation,revision:state.document.revision,
-      displayed:runtime.displayed,displayedAt:runtime.displayedAt,once:true,
+      displayed:runtime.displayed,displayedAt:runtime.displayedAt,once:!view.previewSettings.loopPlayback,
       mode:view.playbackMode,onModeChange:actions.playbackMode});
     const audio=useStandardTimelineAudio(actions.audioTracks,state.generation,audioKey);
     useStandardAudioLayout(audioLayout,state,audio);
