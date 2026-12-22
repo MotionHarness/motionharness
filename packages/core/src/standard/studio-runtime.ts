@@ -36,10 +36,13 @@ export function mountStandardStudioRuntime(options: SceneOptions & { audio?: rea
         const value = await mounted;
         if (!current()) return false;
         if (values !== undefined && values !== syncedValues) {
-          await value.prepareFrame(time, false, values, view3d);
+          if (view3d !== undefined) await value.prepareFrame(time, false, values, view3d);
+          else await value.prepareFrame(time, false, values);
           syncedValues = values;
-        } else {
+        } else if (view3d !== undefined) {
           await value.prepareFrame(time, false, undefined, view3d);
+        } else {
+          await value.prepareFrame(time);
         }
         lastView3D = value.view3d();
         return current();

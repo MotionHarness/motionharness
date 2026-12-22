@@ -79,9 +79,11 @@ export function createStandardViewport(container: HTMLElement, base: string, sta
         const playNative = nativeVideoPlaying && !doubleBuffered;
         const needsValues = frameValues !== undefined && frameValues !== buffer.syncedValues;
         await bounded(
-          needsValues
-            ? frame.__mhStandard!.prepareFrame(time, playNative, frameValues, view3d)
-            : frame.__mhStandard!.prepareFrame(time, playNative, undefined, view3d),
+          view3d !== undefined
+            ? frame.__mhStandard!.prepareFrame(time, playNative, needsValues ? frameValues : undefined, view3d)
+            : needsValues
+              ? frame.__mhStandard!.prepareFrame(time, playNative, frameValues)
+              : frame.__mhStandard!.prepareFrame(time, playNative),
           20000,
           'Scene frame preparation timed out',
         );
