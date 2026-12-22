@@ -1772,7 +1772,7 @@ function StudioView({
         >
           <CanvasStage playing={playing} markerDraft={agentDraft?{anchor:markerAnchorFrom(agentDraft),color:agentDraft.color}:undefined} locked={sessionLocked} transforms={features.editing} selectionSuspended={timingSelectionSuspended} annotationTime={!displayed?.nativeVideoPlaying&&displayed?.buildId===buildId&&displayed.generation===state.generation&&displayed.revision===state.document.revision&&!displayed.draft?displayed.time:undefined}
             previewSettings={<PreviewSettingsMenu settings={previewSettings} change={changePreviewSettings} project={state.document.settings}
-              sequential={framePlayback} changeSequential={changeFramePlayback} locked={sessionLocked} canMuteAudio={Boolean(audio)} showLoopPlayback />}
+              sequential={framePlayback} changeSequential={changeFramePlayback} locked={sessionLocked} canMuteAudio={Boolean(audio)} />}
             onRevealInstance={id=>{void openPro({instanceId:id}).catch(cause=>setError(String(cause)));}}
             onDuplicateInstances={features.editing?ids=>operateInstances(ids,'duplicate'):undefined}
             onDeleteInstances={features.editing?ids=>operateInstances(ids,'remove'):undefined}

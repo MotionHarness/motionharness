@@ -51,15 +51,15 @@ it('uses one complete settings menu for both project types',async()=>{
   open();const item=await screen.findByRole('menuitemcheckbox',{name:'双缓冲预览'});
   expect(item.getAttribute('aria-checked')).toBe('false');
   expect(screen.getAllByRole('menuitemradio')).toHaveLength(7);
-  expect(screen.queryByRole('menuitemcheckbox',{name:'循环播放'})).toBeNull();
+  expect(screen.getByRole('menuitemcheckbox',{name:'循环播放'}).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('menuitemcheckbox',{name:'逐帧慢放'}).getAttribute('aria-checked')).toBe('false');
   fireEvent.click(item);expect(change).toHaveBeenCalledWith({...defaultPreviewSettings,doubleBuffered:true});
 });
 
-it('lets Pro turn off looping in the monitor settings', async () => {
+it('lets the monitor turn off looping in the preview settings', async () => {
   function Controls() {
     const [settings, change] = useState(defaultPreviewSettings);
-    return <PreviewSettingsMenu {...{settings, change, project}} sequential={false} changeSequential={() => {}} locked={false} showLoopPlayback />;
+    return <PreviewSettingsMenu {...{settings, change, project}} sequential={false} changeSequential={() => {}} locked={false} />;
   }
   render(<Controls />, {wrapper:StudioThemeProvider});
   open();
