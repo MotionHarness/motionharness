@@ -35,7 +35,7 @@ export function mountStandardPreview(options: { config: StandardConfig; buildId:
       prepareFrame: (time, current, nativeVideoPlaying, values, view3d) => values !== undefined
         ? scene.prepareFrame(time, current, nativeVideoPlaying, values, view3d)
         : scene.prepareFrame(time, current, nativeVideoPlaying, undefined, view3d),
-      readView3D: () => scene.readView3D(),
+      readView3D: () => scene.readView3D?.(),
       stopNativeVideo: () => scene.stopNativeVideo?.(),
       dispose: () => { closed = true; window.removeEventListener('message', connect); void scene.dispose(); },
     });

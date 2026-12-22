@@ -44,7 +44,7 @@ export function mountStandardStudioRuntime(options: SceneOptions & { audio?: rea
         } else {
           await value.prepareFrame(time);
         }
-        lastView3D = value.view3d();
+        lastView3D = value.view3d?.();
         return current();
       },
       readView3D: () => lastView3D,
