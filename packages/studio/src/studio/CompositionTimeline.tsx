@@ -515,9 +515,9 @@ export function CompositionTimeline({
   const renderVisibleMarkers=useMemo(()=>renderInstanceMarkers?((id:string,view:TimelineGeometry)=>renderInstanceMarkers(id,view,visibleMarkerInstances,searching)):undefined,[renderInstanceMarkers,visibleMarkerInstances,searching]);
   const marquee=useTimelineMarquee({root,disabled:locked||labelsOnly||curveMode||!active||aiMarkers?.active||timing.active||Boolean(previewDocument),contextKey:JSON.stringify([document.revision,contextKey]),
     selection:{instances:[...selectedInstances],markers:selectedMarkers,keys:[...(selectedReferences??allKeys.filter(key=>selectedKeys?.includes(key.keyframeId)))]},
-    canStart:event=>{const target=event.target as Element;return !isTimelineSelectionInput(target)&&Boolean(target.closest('.studio-timeline-rows,.studio-time-marker-lane'));},
+    canStart:event=>{const target=event.target as Element;return !isTimelineSelectionInput(target)&&Boolean(target.closest('.studio-timeline-rows,.studio-time-marker-lane,.studio-timeline-surfaces'))&&!target.closest('.studio-pro-audio-title,.studio-pro-audio-group-heading,.studio-pro-audio-sound-heading,.studio-pro-audio-empty-heading');},
     start:()=>{root.current?.focus({preventScroll:true});beginMarquee?.();},
-    click:(event,target,additive)=>{if(!additive)selectMarquee?.({instances:[],markers:[],keys:[]});if(!target.closest('.studio-timeline-track-heading'))seekAt(event.clientX);},
+    click:(event,target,additive)=>{if(!additive)selectMarquee?.({instances:[],markers:[],keys:[]});if(!target.closest('.studio-timeline-track-heading,.studio-pro-audio-group-heading,.studio-pro-audio-sound-heading'))seekAt(event.clientX);},
     hit:box=>{
       const rulerRect=ruler.current!.getBoundingClientRect(),rowRect=virtualRows.element.current!.getBoundingClientRect();
       const scale=rowRect.width/(virtualRows.element.current!.clientWidth||rowRect.width||1),items:TimelineSelectable[]=[];
@@ -529,6 +529,12 @@ export function CompositionTimeline({
         if(!row.property){const range=shownRanges.get(row.instanceId);if(range){for(const interval of range.intervals??[range]){const bounds=timelineRangeBounds(current,rulerRect,interval.start,interval.end,y+6*scale,34*scale);if(bounds)items.push({kind:'instance',id:row.instanceId,bounds});}}}
         if(row.property||!selectMarquee)for(const marker of row.markers){const pixel=timelineTimeToPixel(current,marker.time);if(pixel<0||pixel>current.width)continue;items.push({kind:'key',keys:marker.members,bounds:{x:rulerRect.left+pixel*rulerRect.width/current.width-6*scale,y:y+height/2-6*scale,width:12*scale,height:12*scale}});}
       });
+      for(const node of root.current?.querySelectorAll<HTMLElement>('.studio-pro-audio [data-audio-clip-id]')??[]){
+        const id=node.dataset.audioClipId,clip=node.querySelector<HTMLElement>('.studio-audio-clip')??node;
+        if(!id)continue;
+        const rect=clip.getBoundingClientRect();
+        if(rect.width>0&&rect.height>0)items.push({kind:'instance',id,bounds:{x:rect.left,y:rect.top,width:rect.width,height:rect.height}});
+      }
       if(aiMarkers?.showTimeline!==false){
         items.push(...timelineMarkerItems(markerData,current,rulerRect,marker=>marker.start===undefined?undefined:{y:rulerRect.bottom-20*scale,height:18*scale}));
         items.push(...timelineMarkerItems(markerData,current,rulerRect,marker=>{const id=markerTimelineLane(document,marker,displayHidden,visibleMarkerInstances);return id?markerRows.get(id):undefined;}));
@@ -682,7 +688,7 @@ export function CompositionTimeline({
       </div></Activity>}
       </div>
       {!labelsOnly&&audioResources&&<ProAudioTimeline document={shown} schema={schema} resources={audioResources} composition={composition} geometry={geometry} grid={grid} ranges={shownRanges} handlers={timing.handlers}
-        dragging={timing.active||timing.pending} locked={locked||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} time={time} selected={selectedInstances} select={selectInstance} renderAudio={renderAudio}
+        dragging={timing.active||timing.pending} locked={locked||commitPending||timing.pending||Boolean(previewDocument&&!timing.active)||!commitTiming} time={time} selected={displayedInstances} select={selectInstance} renderAudio={renderAudio}
         soloIds={soloIds} toggleSolo={toggleSolo} toggleMuted={toggleMuted} reorder={reorder} commit={commitKeys} revealId={target?.instanceId} hiddenInstances={displayHidden} included={searching?search.result.included:undefined} audioLayout={audioLayout} linkVideo={linked.linkVideo} linkedSounds={linked.sounds} savedLayout={savedAudioLayout}
         selectMany={ids=>selectMarquee?.({instances:ids,markers:[],keys:[]})} keyframed={keyframed} renderKeys={renderAudioKeys}
         renderDetails={id=>{const rows=timelineRows(shownAnimation,schema,new Set([id]),[],layerOrder.effectiveLayerOrder).filter(row=>row.instanceId===id&&row.property);return rows.length?<TimelineRowsView rows={rows}

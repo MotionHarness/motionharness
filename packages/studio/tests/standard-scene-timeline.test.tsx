@@ -117,7 +117,8 @@ it('unlocks every audio clip without a selection and keeps the shared lock indep
  const next={...state,generation:'edited',document:{...state.document,revision:1,audio:(await tracks()).map((track,index)=>index?track:{...track,volume:-6})}};
  ui.rerender(<SceneTimeline {...props} state={next}/>);
  expect(ui.getByRole('button',{name:'锁定全部音频'})).toBeTruthy();
- fireEvent.pointerDown(ui.container.querySelector('.studio-standard-timeline-surface')!,{button:0,clientX:10});fireEvent.pointerUp(window,{clientX:10});
+ const surface=ui.container.querySelector('.studio-standard-timeline-surface')!;
+ fireEvent.pointerDown(surface,{button:0,clientX:10});fireEvent.pointerUp(surface,{clientX:10});
  expect((ui.getByRole('button',{name:'音频控制'}) as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(ui.getByRole('button',{name:'锁定全部音频'}));
  for(const index of [0,1]){
@@ -178,7 +179,7 @@ it('saves panel parameters and deletes only after unlocking, while blocking dupl
  fireEvent.click(ui.getByRole('button',{name:'删除这次音频引用'}));expect(deleteAudio).not.toHaveBeenCalled();
  await act(async()=>{finish();});
  fireEvent.click(ui.getByRole('button',{name:'删除这次音频引用'}));
- expect(deleteAudio).toHaveBeenCalledExactlyOnceWith(0,0);
+ expect(deleteAudio).toHaveBeenCalledExactlyOnceWith([0],0);
 });
 it('cancels an active drag when the audio is relocked',async()=>{
  const {state,tracks,view}=fixture(),editAudio=vi.fn(async()=>{});
@@ -225,4 +226,56 @@ it('mounts overlapping rows on demand while preserving the complete scroll heigh
  await waitFor(()=>expect(ui.container.querySelector('[data-audio-clip="0"]')).toBeNull());
  expect(ui.container.querySelector('[data-audio-clip="10"]')).toBeTruthy();
  expect((ui.container.querySelector('.studio-standard-clips') as HTMLElement).style.height).toBe('920px');
+});
+it('marquee-selects multiple clips without scrubbing the playhead and requests batch deletion from context menu',async()=>{
+ const {state,tracks,view}=fixture(),seek=vi.fn(),deleteAudio=vi.fn(async()=>{});
+ const ui=render(<SceneTimeline state={state} audioTracks={tracks} view={view} locked={false} seek={seek} operation={()=>{}} markers={null} editAudio={async()=>{}} deleteAudio={deleteAudio}/>);
+ await waitFor(()=>expect(ui.container.querySelector('[data-audio-clip="1"]')).toBeTruthy());
+ const surface=ui.container.querySelector('.studio-standard-timeline-surface')! as HTMLElement;
+ const clips=ui.container.querySelector('.studio-standard-clips')! as HTMLElement;
+ surface.getBoundingClientRect=()=>({x:0,y:0,left:0,top:0,right:200,bottom:100,width:200,height:100} as DOMRect);
+ clips.getBoundingClientRect=()=>({x:0,y:30,left:0,top:30,right:200,bottom:76,width:200,height:46} as DOMRect);
+ Object.defineProperty(surface,'clientWidth',{value:200,configurable:true});
+ Object.defineProperty(surface,'offsetWidth',{value:200,configurable:true});
+ Object.defineProperty(surface,'clientHeight',{value:100,configurable:true});
+ fireEvent.pointerDown(surface,{button:0,pointerId:1,clientX:10,clientY:95});
+ fireEvent.pointerMove(surface,{button:0,pointerId:1,clientX:160,clientY:40});
+ fireEvent.pointerUp(surface,{button:0,pointerId:1,clientX:160,clientY:40});
+ expect(seek).not.toHaveBeenCalled();
+ expect(ui.container.querySelector('[data-audio-clip="0"]')?.getAttribute('data-selected')).toBe('true');
+ expect(ui.container.querySelector('[data-audio-clip="1"]')?.getAttribute('data-selected')).toBe('true');
+ expect((ui.getByRole('button',{name:'音频控制'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.contextMenu(ui.container.querySelector('[data-audio-clip="0"]')!,{clientX:20,clientY:40});
+ fireEvent.click(await ui.findByRole('menuitem',{name:'删除选中的 2 个音频引用'}));
+ expect(deleteAudio).not.toHaveBeenCalled();
+ expect(ui.getByRole('status').textContent).toContain('音频已锁定，请先解锁后再移动或删除');
+ fireEvent.click(ui.getByRole('button',{name:'立即解锁'}));
+ expect(ui.queryByText('音频已锁定，请先解锁后再移动或删除')).toBeNull();
+ fireEvent.contextMenu(ui.container.querySelector('[data-audio-clip="0"]')!,{clientX:20,clientY:40});
+ fireEvent.click(await ui.findByRole('menuitem',{name:'删除选中的 2 个音频引用'}));
+ expect(deleteAudio).toHaveBeenCalledExactlyOnceWith([0,1],0);
+});
+it('prompts to unlock when dragging a locked audio clip',async()=>{
+ const {state,tracks,view}=fixture();
+ const ui=render(<SceneTimeline state={state} audioTracks={tracks} view={view} locked={false} seek={()=>{}} operation={()=>{}} markers={null} editAudio={async()=>{}}/>);
+ const clip=await ui.findByRole('button',{name:'编辑音频0.wav'});
+ fireEvent.pointerDown(clip,{button:0,pointerId:2,clientX:20,clientY:40});
+ fireEvent.pointerMove(window,{pointerId:2,clientX:40,clientY:40});
+ fireEvent.pointerUp(window,{pointerId:2,clientX:40,clientY:40});
+ expect(ui.getByText('音频已锁定，请先解锁后再移动或删除')).toBeTruthy();
+ expect(ui.getByRole('button',{name:'解锁全部音频'}).getAttribute('data-attention')).toBe('true');
+});
+it('keeps existing clip durations when audioKey refreshes asynchronously after an edit',async()=>{
+ const {state,tracks,view}=fixture();
+ const ui=render(<SceneTimeline state={state} audioTracks={tracks} view={view} locked={false} seek={()=>{}} operation={()=>{}} markers={null}/>);
+ await waitFor(()=>expect(ui.container.querySelector('[data-audio-clip="1"]')).toBeTruthy());
+ let resolveSecond!:((value:number)=>void);
+ mocks.duration.mockImplementationOnce(async()=>.5).mockImplementationOnce(()=>new Promise<number>(resolve=>{resolveSecond=resolve;}));
+ const moved={...state,document:{...state.document,revision:1,audio:state.document.audio.map((track,index)=>index===0?{...(track as Record<string,unknown>),start:.2}:track)}};
+ ui.rerender(<SceneTimeline state={moved} audioTracks={async()=>moved.document.audio as readonly {src:string;start:number}[]} view={view} locked={false} seek={()=>{}} operation={()=>{}} markers={null}/>);
+ await act(async()=>{await new Promise(resolve=>setTimeout(resolve,20));});
+ expect(ui.container.querySelector('[data-audio-clip="0"]')).toBeTruthy();
+ expect(ui.container.querySelector('[data-audio-clip="1"]')).toBeTruthy();
+ resolveSecond?.(.5);
+ mocks.duration.mockImplementation(async()=>.5);
 });

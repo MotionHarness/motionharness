@@ -25,7 +25,7 @@ export function StandardAudioControls({editor,audio,revision,locked}:{editor:Sta
   return <TooltipProvider delayDuration={400} disableHoverableContent><Tooltip open={helpOpen&&!panelOpen} onOpenChange={setHelpOpen}>
     <Popover open={panelOpen} onOpenChange={open=>{setOpened(open?selected:undefined);setHelpOpen(false);}}>
     <TooltipTrigger asChild><ButtonGroup ref={controls} size="sm" className="studio-audio-controls" data-locked={audioLocked||undefined} data-studio-menu-interactive="" aria-label={text('音频控制')}>
-    <Button data-telemetry-id="timeline.standard.audio.lock" className="studio-audio-lock" variant="outline" size="icon-sm" aria-label={text(audioLocked?'解锁全部音频':'锁定全部音频')} aria-pressed={audioLocked} disabled={locked||editor.saving} onClick={editor.toggleLock}>{audioLocked?<LockKeyhole size={13}/>:<LockKeyholeOpen size={13}/>}</Button>
+    <Button data-telemetry-id="timeline.standard.audio.lock" className="studio-audio-lock" variant="outline" size="icon-sm" data-attention={editor.lockNotice||undefined} aria-label={text(audioLocked?'解锁全部音频':'锁定全部音频')} aria-pressed={audioLocked} disabled={locked||editor.saving} onClick={editor.toggleLock}>{audioLocked?<LockKeyhole size={13}/>:<LockKeyholeOpen size={13}/>}</Button>
       <PopoverTrigger asChild><Button data-telemetry-id="timeline.standard.audio.controls" className="studio-audio-controls-trigger" variant="outline" size="sm" disabled={locked||!track}>{text('音频控制')}</Button></PopoverTrigger>
     </ButtonGroup></TooltipTrigger>
       {selected!==undefined&&track&&<PopoverContent className="studio-standard-audio-panel" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label={text('音频控制')} data-standard-audio-editor={selected} onOpenAutoFocus={event=>event.preventDefault()}

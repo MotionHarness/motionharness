@@ -9,7 +9,12 @@ export function useStandardTimelineAudio(audioTracks:(()=>Promise<readonly Stand
  useEffect(()=>{
   if(!cache||!audioTracks)return;
   let live=true,frame=0,failed=0;const durations=new Map<number,number>();
-  const publish=(tracks:readonly StandardAudioTrack[])=>{if(live&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(live)setAudio({tracks,durations:new Map(durations),failed,generation});});};
+  const publish=(tracks:readonly StandardAudioTrack[])=>{if(live&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(live)setAudio(previous=>{
+   const merged=previous.generation===generation?new Map(previous.durations):new Map<number,number>();
+   for(const [index,duration] of durations)merged.set(index,duration);
+   for(const index of merged.keys())if(index>=tracks.length)merged.delete(index);
+   return {tracks,durations:merged,failed,generation};
+  });});};
   void audioTracks().then(tracks=>{
    if(!live)return;setAudio(previous=>({tracks,durations:previous.generation===generation?previous.durations:new Map(),failed:0,generation}));
    for(const [index,track] of tracks.entries())void cache.duration(track).then(duration=>{durations.set(index,duration);},()=>{failed++;}).then(()=>publish(tracks));
