@@ -279,3 +279,14 @@ it('keeps existing clip durations when audioKey refreshes asynchronously after a
  resolveSecond?.(.5);
  mocks.duration.mockImplementation(async()=>.5);
 });
+it('drops cached duration if a source is replaced at the same index',async()=>{
+ let src='first.wav';
+ const tracks=async()=>[{src,start:0}];
+ const hook=renderHook(key=>useStandardTimelineAudio(tracks,'same',key),{initialProps:'one'});
+ await waitFor(()=>expect(hook.result.current.durations.get(0)).toBe(.5));
+ src='second.wav';
+ mocks.duration.mockRejectedValueOnce(new Error('unavailable'));
+ hook.rerender('two');
+ await waitFor(()=>expect(hook.result.current.failed).toBe(1));
+ expect(hook.result.current.durations.size).toBe(0);
+});

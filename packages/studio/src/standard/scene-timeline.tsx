@@ -36,6 +36,7 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
   const {text}=useStudioI18n();
   const services=useAiMarkers(),features=useStudioFeatures();
   const [menu,setMenu]=useState<{x:number;y:number;time:number;indices?:readonly number[]}>();
+  useLayoutEffect(()=>setMenu(undefined),[state.document.revision,state.generation]);
   const {cache}=audio;
   const {selectedIndices,saving}=editor;
   const [draft,setDraft]=useState<{index:number;patch:StandardAudioPatch;layout:StandardAudioPlacement;target?:string}>();
@@ -149,7 +150,7 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
     ?text(menuAllPending?'取消删除选中的 {0} 个音频引用':'删除选中的 {0} 个音频引用',[menuTargets.length])
     :text(menuAllPending?'取消删除':'删除这次音频引用');
   return <div ref={scroller} tabIndex={-1} className="studio-standard-timeline" aria-label={text('片段时间线')}>
-    {editor.lockNotice&&<div className="studio-standard-audio-lock-overlay"><p className="studio-standard-audio-lock-notice" role="status"><span>{text('音频已锁定，请先解锁后再移动或删除')}</span><button type="button" onClick={editor.toggleLock}>{text('立即解锁')}</button></p></div>}
+    {editor.lockNotice&&<div className="studio-standard-audio-lock-overlay"><p className="studio-standard-audio-lock-notice" role="status"><span>{text('音频已锁定，请先解锁后再移动或删除')}</span><button type="button" data-telemetry-id="timeline.standard.audio.unlock-notice" onClick={editor.toggleLock}>{text('立即解锁')}</button></p></div>}
     {editor.error&&<p className="studio-standard-audio-error" role="alert">{text(editor.error)}</p>}
     {packed.error&&<p className="studio-standard-audio-error" role="status">{text(packed.error)}</p>}
     <div className="studio-standard-timeline-surface" ref={surface} data-marquee-active={Boolean(marquee.preview)||undefined}
