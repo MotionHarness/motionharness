@@ -4,7 +4,7 @@ import {audioLaneHeight as SOUND_LANE,audioClipInset} from '../studio/audio-time
 import {AudioClip} from '../components/timeline/AudioClip.js';
 import {useAiMarkers} from '../studio/ai-markers.js';
 import {useStudioFeatures} from '../studio/studio-features.js';
-import {useLayoutEffect,useRef,useState,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode,type PointerEvent as ReactPointerEvent} from 'react';
 import type {StandardState} from '@motionharness/core/standard-viewport';
 import {standardAudioTiming} from '@motionharness/core/standard-audio';
 import {timelineAxis,timelineClientToPixel,timelinePixelDeltaToSeconds,timelinePixelToTime,timelineTimeToPixel,type TimelineState,type TimelineOperation} from '../studio/timeline.js';
@@ -12,6 +12,9 @@ import {useTimelinePointerDrag} from '../studio/timeline-drag.js';
 import {useTimelineNavigation} from '../studio/useTimelineNavigation.js';
 import type {TimelineViewSource} from '../studio/TimelineView.js';
 import {useTimelineGestures} from '../studio/useTimelineGestures.js';
+import {useMarqueeSelection} from '../studio/useTimelineMarquee.js';
+import {isTimelineSelectionInput,mergeMarqueeSelection,selectionIntersects} from '../studio/timeline-selection.js';
+import {timelineRangeBounds} from '../studio/timeline-selection-geometry.js';
 import {useStudioI18n} from '../lib/i18n.js';
 import type {TimelineGeometry} from '../components/timeline/TimelineRanges.js';
 import type {MarkerDragHandlers} from '../components/timeline/TimeMarkerLane.js';
@@ -32,9 +35,10 @@ import {useStandardAudioLayout} from './useAudioLayout.js';
 export function SceneTimeline({state,view,locked,seek,operation,markers,audio,editor,audioLayout}:{audioLayout:StandardAudioLayoutStore;editor:StandardAudioEditor;audio:StandardTimelineAudio;state:StandardState;view:TimelineState;locked:boolean;seek(time:number):void;operation(operation:TimelineOperation):void;markers:ReactNode}) {
   const {text}=useStudioI18n();
   const services=useAiMarkers(),features=useStudioFeatures();
-  const [menu,setMenu]=useState<{x:number;y:number;time:number;index?:number}>();
+  const [menu,setMenu]=useState<{x:number;y:number;time:number;indices?:readonly number[]}>();
+  useLayoutEffect(()=>setMenu(undefined),[state.document.revision,state.generation]);
   const {cache}=audio;
-  const {selected,saving}=editor;
+  const {selectedIndices,saving}=editor;
   const [draft,setDraft]=useState<{index:number;patch:StandardAudioPatch;layout:StandardAudioPlacement;target?:string}>();
   const gesture=useRef<{index:number;mode:'move'|'start'|'end';x:number;y:number;rowHeight:number;scrollTop:number;scale:number;lane:number;width:number;view:TimelineState;revision:number;track:StandardAudioTrack;mediaDuration:number;moved:boolean}|undefined>(undefined);
   const [rowWindow,setRowWindow]=useState({top:0,height:320});
@@ -58,7 +62,7 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
   const packed=useStandardAudioLayout(audioLayout,state,audio);
   const frozen=useRef<typeof packed|undefined>(undefined);
   const layout=draft?.layout??packed;
-  useLayoutEffect(()=>{if(draft?.target&&standardAudioKey(declaredAudio)===draft.target){setDraft(undefined);frozen.current=undefined;}},[declaredAudio,draft?.target]);
+  useLayoutEffect(()=>{if(draft?.target&&(standardAudioKey(declaredAudio)===draft.target||!packed.busy)){setDraft(undefined);frozen.current=undefined;}},[declaredAudio,draft?.target,packed.busy]);
   const submit=async(index:number,patch:StandardAudioPatch,revision:number)=>{
     const success=await editor.submit(index,patch,revision);audioLayout.settle(success);
     if(!success||!audioLayout.read().busy){setDraft(undefined);frozen.current=undefined;}
@@ -85,10 +89,48 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
       }else{if(next.layout.clips.some(clip=>clip.lane!==frozen.current!.clips.find(item=>item.index===clip.index)?.lane))audioLayout.setRows(next.layout);clearDrag();}
     },
   });
+  const canStartMarquee=(event:ReactPointerEvent<HTMLElement>)=>{const target=event.target as Element;return !isTimelineSelectionInput(target)&&Boolean(target.closest('.studio-standard-timeline-surface'))&&!target.closest('.studio-standard-ruler-wrap,[data-audio-clip]');};
+  const marquee=useMarqueeSelection<readonly number[]>({
+    root:surface,disabled:locked||Boolean(draft),contextKey:JSON.stringify([state.document.revision,state.generation]),
+    selection:selectedIndices,
+    canStart:canStartMarquee,
+    start:()=>{scroller.current?.focus({preventScroll:true});},
+    click:(event,_target,additive)=>{if(!additive)editor.select(undefined);navigation.seekAt(event.clientX);},
+    hit:box=>{
+      const surfaceNode=surface.current,clipsNode=surfaceNode?.querySelector<HTMLElement>('.studio-standard-clips');
+      if(!surfaceNode||!clipsNode)return [];
+      const surfaceRect=surfaceNode.getBoundingClientRect(),clipsRect=clipsNode.getBoundingClientRect();
+      const scale=surfaceRect.width/(surfaceNode.offsetWidth||surfaceRect.width||1);
+      const rulerBox={x:surfaceRect.left,y:surfaceRect.top,width:surfaceRect.width,height:surfaceRect.height};
+      const hits:number[]=[];
+      for(const clip of layout.clips){
+        const bounds=timelineRangeBounds(view,rulerBox,clip.start,clip.end,clipsRect.top+(clip.lane*SOUND_LANE+audioClipInset)*scale,(SOUND_LANE-audioClipInset*2)*scale);
+        if(bounds&&selectionIntersects(box,bounds))hits.push(clip.index);
+      }
+      return hits;
+    },
+    merge:(base,hits,additive)=>mergeMarqueeSelection(base,hits,additive,index=>String(index)),
+    commit:indices=>editor.selectMany(indices),
+  });
+  const displayedSelected=new Set(marquee.preview??selectedIndices);
+  const lockWatch=useRef<(()=>void)|undefined>(undefined);
+  useEffect(()=>()=>{lockWatch.current?.();},[]);
+  const watchLockedDrag=(event:ReactPointerEvent<HTMLButtonElement>)=>{
+    lockWatch.current?.();
+    const pointerId=event.pointerId,originX=event.clientX,originY=event.clientY;
+    const stop=()=>{window.removeEventListener('pointermove',onMove);window.removeEventListener('pointerup',stop);window.removeEventListener('pointercancel',stop);lockWatch.current=undefined;};
+    const onMove=(next:PointerEvent)=>{if(next.pointerId===pointerId&&Math.hypot(next.clientX-originX,next.clientY-originY)>=4){stop();editor.notifyLocked();}};
+    lockWatch.current=stop;
+    window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',stop);window.addEventListener('pointercancel',stop);
+  };
   const begin=(event:ReactPointerEvent<HTMLButtonElement>,index:number,mode:'move'|'start'|'end')=>{
     if(event.button!==0||locked)return;
-    event.preventDefault();event.stopPropagation();editor.select(index);
+    event.preventDefault();event.stopPropagation();
+    const toggle=mode==='move'&&(event.shiftKey||event.metaKey||event.ctrlKey);
+    editor.select(index,toggle?{toggle:true}:undefined);
     event.currentTarget.focus({preventScroll:true});
+    if(toggle)return;
+    if(editor.audioLocked&&editor.canEdit){watchLockedDrag(event);return;}
     if(editor.disabled(index)||gesture.current||packed.busy||!editor.canEdit||editor.pendingDeletion(index))return;
     const track=declaredAudio[index],mediaDuration=audio.durations.get(index);if(!track||mediaDuration===undefined)return;
     frozen.current=packed;
@@ -101,12 +143,23 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
   const firstRow=Math.max(0,Math.floor((rowWindow.top-36)/SOUND_LANE)-1),lastRow=Math.ceil((rowWindow.top+rowWindow.height-36)/SOUND_LANE)+1;
   const visible=layout.clips.filter(clip=>clip.lane>=firstRow&&clip.lane<=lastRow&&clip.end>view.scroll/view.pixelsPerSecond&&clip.start<(view.scroll+view.width)/view.pixelsPerSecond);
   const loading=state.document.audio.length>0&&audio.durations.size+audio.failed<state.document.audio.length;
-  return <div ref={scroller} className="studio-standard-timeline" aria-label={text('片段时间线')}>
+  const menuTargets=menu?.indices??[];
+  const menuAllPending=menuTargets.length>0&&menuTargets.every(index=>Boolean(editor.pendingDeletion(index)));
+  const menuDisabled=menuTargets.length===0||locked||saving;
+  const menuDeleteLabel=menuTargets.length>1
+    ?text(menuAllPending?'取消删除选中的 {0} 个音频引用':'删除选中的 {0} 个音频引用',[menuTargets.length])
+    :text(menuAllPending?'取消删除':'删除这次音频引用');
+  return <div ref={scroller} tabIndex={-1} className="studio-standard-timeline" aria-label={text('片段时间线')}>
+    {editor.lockNotice&&<div className="studio-standard-audio-lock-overlay"><p className="studio-standard-audio-lock-notice" role="status"><span>{text('音频已锁定，请先解锁后再移动或删除')}</span><button type="button" data-telemetry-id="timeline.standard.audio.unlock-notice" onClick={editor.toggleLock}>{text('立即解锁')}</button></p></div>}
     {editor.error&&<p className="studio-standard-audio-error" role="alert">{text(editor.error)}</p>}
     {packed.error&&<p className="studio-standard-audio-error" role="status">{text(packed.error)}</p>}
-    <div className="studio-standard-timeline-surface" ref={surface}
-      onPointerDownCapture={event=>{if(event.button===0&&!(event.target as Element).closest('[data-audio-clip]'))editor.select(undefined);}}
-      onContextMenu={event=>{if(locked)return;event.preventDefault();const bounds=surface.current!.getBoundingClientRect();const index=(event.target as Element).closest<HTMLElement>('[data-audio-clip]')?.dataset.audioClip;if(index!==undefined)editor.select(Number(index));setMenu({x:event.clientX,y:event.clientY,index:index===undefined?undefined:Number(index),time:timelinePixelToTime(view,timelineClientToPixel(view,event.clientX,bounds))});}}
+    <div className="studio-standard-timeline-surface" ref={surface} data-marquee-active={Boolean(marquee.preview)||undefined}
+      {...marquee.handlers}
+      onPointerDownCapture={event=>{
+        if(canStartMarquee(event)){marquee.handlers.onPointerDownCapture(event);return;}
+        if(event.button===0&&!(event.target as Element).closest('[data-audio-clip]'))editor.select(undefined);
+      }}
+      onContextMenu={event=>{if(locked)return;event.preventDefault();const bounds=surface.current!.getBoundingClientRect();const raw=(event.target as Element).closest<HTMLElement>('[data-audio-clip]')?.dataset.audioClip;let indices:readonly number[]|undefined;if(raw!==undefined){const index=Number(raw);if(selectedIndices.includes(index))indices=selectedIndices;else{editor.select(index);indices=[index];}}setMenu({x:event.clientX,y:event.clientY,indices,time:timelinePixelToTime(view,timelineClientToPixel(view,event.clientX,bounds))});}}
       >
       <div className="studio-standard-ruler-wrap">
         <TimelineRuler className="studio-standard-ruler studio-time-ruler" ref={ruler} role="slider" tabIndex={locked?-1:0} data-timeline-position="" data-telemetry-id="timeline.standard.ruler"
@@ -117,12 +170,13 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
         </TimelineRuler>
         {markers}
       </div>
-      <TimelineTrack className="studio-standard-clips" data-empty={layout.clips.length?undefined:''} data-audio-lanes={layout.lanes} style={{height:Math.max(1,layout.lanes,draft?frozen.current?.lanes??0:0)*SOUND_LANE}} {...navigation.scrubHandlers}>
+      <TimelineTrack className="studio-standard-clips" data-empty={layout.clips.length?undefined:''} data-audio-lanes={layout.lanes} style={{height:Math.max(1,layout.lanes,draft?frozen.current?.lanes??0:0)*SOUND_LANE}}>
+        {marquee.overlay}
         <TimelineGrid spacing={axis.spacing} scroll={view.scroll}/>
-        {visible.map(clip=>{const track={...audio.tracks[clip.index],...declaredAudio[clip.index],...(draft?.index===clip.index?draft.patch:{})},disabled=editor.disabled(clip.index)||Boolean(editor.pendingDeletion(clip.index)),playback=standardAudioRange(track,audio.durations.get(clip.index)!,Infinity);
-          return <AudioClip className="studio-standard-clip" key={clip.index} view={view} startTime={playback.start} endTime={playback.end} data-audio-clip={clip.index} data-lane={clip.lane} data-selected={selected===clip.index||undefined} data-locked={editor.audioLocked||undefined} data-pending-deletion={Boolean(editor.pendingDeletion(clip.index))||undefined} title={`${clip.label} · ${clip.start.toFixed(2)}–${clip.end.toFixed(2)} s`} contentClassName="studio-standard-clip-face"
+        {visible.map(clip=>{const track={...audio.tracks[clip.index],...declaredAudio[clip.index],...(draft?.index===clip.index?draft.patch:{})},disabled=editor.disabled(clip.index)||Boolean(editor.pendingDeletion(clip.index)),mediaDuration=audio.durations.get(clip.index),playback=mediaDuration===undefined?{start:clip.start,end:clip.end}:standardAudioRange(track,mediaDuration,Infinity);
+          return <AudioClip className="studio-standard-clip" key={clip.index} view={view} startTime={playback.start} endTime={playback.end} data-audio-clip={clip.index} data-lane={clip.lane} data-selected={displayedSelected.has(clip.index)||undefined} data-locked={editor.audioLocked||undefined} data-pending-deletion={Boolean(editor.pendingDeletion(clip.index))||undefined} title={`${clip.label} · ${clip.start.toFixed(2)}–${clip.end.toFixed(2)} s`} contentClassName="studio-standard-clip-face"
            style={{top:clip.lane*SOUND_LANE+audioClipInset}}
-           move={{'data-telemetry-id':'timeline.standard.clip',disabled:locked,'aria-label':text('编辑音频{0}',[clip.label]),onPointerDown:event=>begin(event,clip.index,'move'),onClick:()=>editor.select(clip.index)}}
+           move={{'data-telemetry-id':'timeline.standard.clip',disabled:locked,'aria-label':text('编辑音频{0}',[clip.label]),onPointerDown:event=>begin(event,clip.index,'move'),onClick:event=>{if(!event.shiftKey&&!event.metaKey&&!event.ctrlKey)editor.select(clip.index);}}}
            start={editor.canEdit?{className:'studio-standard-audio-edge-start','aria-label':text('裁剪音频起点'),disabled,onPointerDown:event=>begin(event,clip.index,'start')}:undefined}
            end={editor.canEdit?{className:'studio-standard-audio-edge-end','aria-label':text('裁剪音频终点'),disabled,onPointerDown:event=>begin(event,clip.index,'end')}:undefined}>
            {cache&&<StandardAudioWaveform track={draft?.index===clip.index?{...audio.tracks[clip.index],...draft.patch}:audio.tracks[clip.index]} cache={cache} index={clip.index} view={view} start={clip.start} end={clip.end}/>}<Annot className="studio-clip-annot" en={`A${clip.index+1}`} zh={`声 ${clip.index+1}`}/><span>{clip.label}</span>{editor.pendingDeletion(clip.index)&&<small className="studio-standard-audio-pending">{text('待 Agent 删除')}</small>}
@@ -137,7 +191,7 @@ export function SceneTimeline({state,view,locked,seek,operation,markers,audio,ed
       <TimelinePlayhead className="studio-standard-playhead" variant="overlay" x={playheadX}/>
     </div>
     <TimelineScrollbar width={view.width} contentWidth={duration*view.pixelsPerSecond} scroll={view.scroll} locked={locked} onScrollOffset={offset=>operation({type:'scroll',delta:offset-view.scroll})}/>
-    {menu&&<PointerMenu point={menu} close={()=>setMenu(undefined)}>{menu.index!==undefined&&editor.canDelete&&<DropdownMenuItem data-telemetry-id="timeline.standard.audio.context-delete" disabled={editor.disabled(menu.index)} onSelect={()=>{void editor.requestDeletion(menu.index!);setMenu(undefined);}}>{text(editor.pendingDeletion(menu.index)?'取消删除':'删除这次音频引用')}</DropdownMenuItem>}<DropdownMenuItem data-telemetry-id="timeline.standard.audio.compact" disabled={locked||saving||packed.busy} onSelect={()=>{audioLayout.compact();setMenu(undefined);}}>{text('整理音频')}</DropdownMenuItem>{services&&<DropdownMenuItem data-telemetry-id="timeline.standard.add-marker" onSelect={()=>{void services.add({time:menu.time},new DOMRect(menu.x,menu.y,1,1));setMenu(undefined);}}>{text('在此处添加 AI 标记')}</DropdownMenuItem>}</PointerMenu>}
+    {menu&&<PointerMenu point={menu} close={()=>setMenu(undefined)}>{menuTargets.length>0&&editor.canDelete&&<DropdownMenuItem data-telemetry-id="timeline.standard.audio.context-delete" disabled={menuDisabled} onSelect={()=>{void editor.requestDeletion(menuTargets);setMenu(undefined);}}>{menuDeleteLabel}</DropdownMenuItem>}<DropdownMenuItem data-telemetry-id="timeline.standard.audio.compact" disabled={locked||saving||packed.busy} onSelect={()=>{audioLayout.compact();setMenu(undefined);}}>{text('整理音频')}</DropdownMenuItem>{services&&<DropdownMenuItem data-telemetry-id="timeline.standard.add-marker" onSelect={()=>{void services.add({time:menu.time},new DOMRect(menu.x,menu.y,1,1));setMenu(undefined);}}>{text('在此处添加 AI 标记')}</DropdownMenuItem>}</PointerMenu>}
   </div>;
 }
 

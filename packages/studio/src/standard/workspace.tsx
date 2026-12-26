@@ -244,12 +244,12 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
         try{const result=await actions.command('audio/config',{index,patch,expectedRevision});audioLayout.settle(true);return result;}
         catch(error){audioLayout.settle(false);throw error;}
       },
-      deleteAudio:async(index,expectedRevision)=>{
-        const before=audioLayout.read(),result=await actions.command('audio/config',{operation:'delete',index,expectedRevision});
+      deleteAudio:async(indices,expectedRevision)=>{
+        const before=audioLayout.read(),result=await actions.command('audio/config',{operation:'delete',indices,expectedRevision});
         audioLayout.stage(result.document.audio,before);audioLayout.settle(true);return result;
       },
-      cancelDelete:async(id,expectedRevision)=>{
-        const before=audioLayout.read(),result=await actions.command('markers',{operation:'remove',ids:[id],expectedRevision});
+      cancelDelete:async(ids,expectedRevision)=>{
+        const before=audioLayout.read(),result=await actions.command('markers',{operation:'remove',ids,expectedRevision});
         audioLayout.stage(result.document.audio,before);audioLayout.settle(true);return result;
       },
     });
@@ -280,6 +280,7 @@ export function mountStandardWorkspace(container:HTMLElement,nodes:Nodes,initial
       draftUndo:dialogs.sketch.undo,
       draftRedo:dialogs.sketch.redo,
       hasMarkerDraft:dialogs.hasMarkerDraft,
+      remove:!editingLocked&&audioEditor.canDelete&&audioEditor.selectedIndices.length?()=>{if(audioEditor.audioLocked)audioEditor.notifyLocked();else void audioEditor.requestDeletion(audioEditor.selectedIndices);}:undefined,
       zoom:direction=>timelineOperation(timelineKeyZoom(timeline.read().view,direction)),
     });
     const settings=state.document.settings;
