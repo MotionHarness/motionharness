@@ -348,7 +348,19 @@ pub struct RolldownDylibBackend {
     library_path: PathBuf,
     core_dist_dir: PathBuf,
     typechecker_path: Option<PathBuf>,
+    pro_runtime_dir: Option<PathBuf>,
     builder_version: String,
+}
+
+fn set_version_tag(version: &str, prefix: &str, value: &str) -> String {
+    let stripped = match version.split_once(prefix) {
+        Some((head, tail)) => match tail.find('+') {
+            Some(idx) => format!("{head}{}", &tail[idx..]),
+            None => head.to_owned(),
+        },
+        None => version.to_owned(),
+    };
+    format!("{stripped}{prefix}{value}")
 }
 
 impl RolldownDylibBackend {
@@ -370,8 +382,44 @@ impl RolldownDylibBackend {
             library_path,
             core_dist_dir,
             typechecker_path: None,
+            pro_runtime_dir: None,
             builder_version,
         })
+    }
+
+    pub fn with_pro_runtime(mut self, pro_runtime_dir: impl AsRef<Path>) -> Result<Self> {
+        let dir = platform::canonicalize(pro_runtime_dir.as_ref()).with_context(|| {
+            format!(
+                "Missing built-in Pro runtime directory: {}",
+                pro_runtime_dir.as_ref().display()
+            )
+        })?;
+        let mut fingerprint_input = Vec::new();
+        for rel in [
+            "node_modules/@motionharness/sdk/package.json",
+            "node_modules/@motionharness/sdk/dist/index.js",
+            "node_modules/@motionharness/sdk/dist/host.js",
+            "node_modules/react/package.json",
+            "node_modules/react-dom/package.json",
+        ] {
+            let pkg_path = dir.join(rel);
+            let bytes = fs::read(&pkg_path).with_context(|| {
+                format!(
+                    "Incomplete built-in Pro runtime directory (missing {}): {}",
+                    rel,
+                    dir.display()
+                )
+            })?;
+            fingerprint_input.extend_from_slice(rel.as_bytes());
+            fingerprint_input.push(0);
+            fingerprint_input.extend_from_slice(&bytes);
+            fingerprint_input.push(0);
+        }
+        let digest = files::hash(&fingerprint_input);
+        let short = &digest[..12];
+        self.builder_version = set_version_tag(&self.builder_version, "+prort-", short);
+        self.pro_runtime_dir = Some(dir);
+        Ok(self)
     }
 
     pub fn with_typechecker(mut self, typechecker_path: impl AsRef<Path>) -> Result<Self> {
@@ -412,12 +460,7 @@ impl RolldownDylibBackend {
             .strip_prefix("Version ")
             .unwrap_or(raw_version.trim());
         if !version.is_empty() {
-            let base = self
-                .builder_version
-                .split("+ts7-")
-                .next()
-                .unwrap_or(&self.builder_version);
-            self.builder_version = format!("{base}+ts7-{version}");
+            self.builder_version = set_version_tag(&self.builder_version, "+ts7-", version);
         }
         self.typechecker_path = Some(path);
         Ok(self)
@@ -453,6 +496,9 @@ impl SceneBuilderBackend for RolldownDylibBackend {
         }
         if let Some(typechecker) = &self.typechecker_path {
             payload["typecheckerPath"] = json!(typechecker);
+        }
+        if let Some(pro_runtime) = &self.pro_runtime_dir {
+            payload["proRuntimeDir"] = json!(pro_runtime);
         }
         let manifest_val = invoke_scene_builder_dylib(&self.library_path, &payload, parent)?;
         let mut manifest: BuildArtifactManifest = serde_json::from_value(manifest_val)?;

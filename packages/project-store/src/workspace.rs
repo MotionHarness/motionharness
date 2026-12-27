@@ -273,14 +273,15 @@ pub fn needs_dependencies(snapshot: &Snapshot) -> Result<bool> {
 }
 
 pub fn dependency_requirement(config: &Value, manifest: Option<&[u8]>) -> Result<bool> {
-    let mut needed = mh_edit_kernel::project::project_type(config)? != "standard";
+    mh_edit_kernel::project::project_type(config)?;
     let Some(bytes) = manifest else {
-        return Ok(needed);
+        return Ok(false);
     };
     let manifest: Value = serde_json::from_slice(bytes).context("Invalid package.json")?;
     if !manifest.is_object() {
         bail!("package.json must be an object");
     }
+    let mut needed = false;
     for key in ["dependencies", "devDependencies", "optionalDependencies"] {
         if let Some(value) = manifest.get(key) {
             let values = value
@@ -348,6 +349,26 @@ mod tests {
             lock_identity(b"lockfileVersion: '9.0'\n---\npackages:\n  b: 2\n  a: 1\n")?,
             lock_identity(b"lockfileVersion: '9.0'\n---\npackages: {a: 1, b: 2}\n")?
         );
+        Ok(())
+    }
+
+    #[test]
+    fn pro_project_without_declared_dependencies_does_not_require_lockfile() -> Result<()> {
+        let pro_cfg = serde_json::json!({
+            "version": 3,
+            "projectType": "pro",
+            "runtimeVersion": 1,
+            "entry": "src/project.tsx"
+        });
+        assert!(!dependency_requirement(&pro_cfg, None)?);
+        assert!(!dependency_requirement(
+            &pro_cfg,
+            Some(br#"{"name":"zero-dep","private":true}"#)
+        )?);
+        assert!(dependency_requirement(
+            &pro_cfg,
+            Some(br#"{"name":"with-dep","dependencies":{"three":"0.180.0"}}"#)
+        )?);
         Ok(())
     }
 }

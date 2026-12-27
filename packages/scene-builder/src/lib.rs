@@ -69,6 +69,8 @@ pub struct SceneBuildRequest {
     #[serde(default)]
     pub typechecker_path: Option<PathBuf>,
     #[serde(default)]
+    pub pro_runtime_dir: Option<PathBuf>,
+    #[serde(default)]
     pub skip_typecheck: bool,
     #[serde(default)]
     pub performance: bool,
@@ -291,9 +293,24 @@ pub fn verify_sdk_compatibility(project: &Path) -> Result<()> {
     Ok(())
 }
 
+fn resolve_pro_runtime_root(project: &Path, fallback: Option<&Path>) -> Result<(PathBuf, bool)> {
+    if project.join("node_modules/@motionharness/sdk/package.json").is_file()
+        || project.join("node_modules/react/package.json").is_file()
+    {
+        return Ok((project.to_owned(), true));
+    }
+    if let Some(dir) = fallback {
+        let canonical = paths::canonicalize(dir).with_context(|| {
+            format!("Cannot locate built-in Pro runtime at {}", dir.display())
+        })?;
+        return Ok((canonical, false));
+    }
+    Ok((project.to_owned(), true))
+}
+
 #[derive(Debug)]
 struct SceneImports {
-    pro_entry: Option<String>,
+    pro_runtime_anchor: Option<String>,
     styles: Mutex<styles::Styles>,
     root: PathBuf,
     config_path: PathBuf,
@@ -394,7 +411,7 @@ impl Plugin for SceneImports {
                 ))));
             }
         }
-        let Some(entry) = &self.pro_entry else {
+        let Some(entry) = &self.pro_runtime_anchor else {
             return Ok(None);
         };
         let pkg = args.specifier;
@@ -487,7 +504,7 @@ impl Plugin for SceneImports {
         if !is_original_asset_extension(ext) {
             return Ok(None);
         }
-        if self.pro_entry.is_none() {
+        if self.pro_runtime_anchor.is_none() {
             let canonical = paths::canonicalize(path)?;
             ensure!(
                 paths::is_within(&canonical, &self.root),
@@ -624,6 +641,8 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         Ok(())
     };
     let mut pro_typechecker = None;
+    let mut pro_runtime_anchor = None;
+    let mut pro_fallback_runtime: Option<PathBuf> = None;
     let manifest_entries = match kind {
         "standard" => {
             let mut staged_audio = Vec::new();
@@ -716,7 +735,17 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
             }
         }
         "pro" => {
-            verify_sdk_compatibility(&project)?;
+            let (runtime_root, uses_local_runtime) =
+                resolve_pro_runtime_root(&project, request.pro_runtime_dir.as_deref())?;
+            verify_sdk_compatibility(&runtime_root)?;
+            if uses_local_runtime {
+                pro_runtime_anchor = Some(author_entry.clone());
+            } else {
+                pro_runtime_anchor = Some(paths::module_path(
+                    &runtime_root.join("node_modules/@motionharness/sdk/package.json"),
+                )?);
+                pro_fallback_runtime = Some(runtime_root);
+            }
             if !request.skip_typecheck {
                 pro_typechecker = Some(resolve_typechecker(request.typechecker_path.as_deref())?);
             }
@@ -785,7 +814,7 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
         .into_iter()
         .collect();
     let plugin = Arc::new(SceneImports {
-        pro_entry: (kind == "pro").then(|| author_entry.clone()),
+        pro_runtime_anchor,
         originals: Mutex::default(),
         styles: Mutex::default(),
         style_dir,
@@ -826,10 +855,11 @@ pub async fn build_scene(request: &SceneBuildRequest) -> Result<Value> {
                 .await
                 .map_err(|e| anyhow::anyhow!("{e}"))
         };
-        let typecheck_future = check_pro_types_to(
+        let typecheck_future = check_pro_types_with_runtime(
             &project,
             request.diagnostics_root.as_deref(),
             Some(typechecker),
+            pro_fallback_runtime.as_deref(),
         );
         let (bundle_result, typecheck_result) = tokio::join!(bundle_future, typecheck_future);
         typecheck_result?;
@@ -906,13 +936,177 @@ pub async fn check_pro_types_to(
     diagnostics_root: Option<&Path>,
     typechecker_path: Option<&Path>,
 ) -> Result<()> {
+    check_pro_types_with_runtime(project, diagnostics_root, typechecker_path, None).await
+}
+
+fn portable_ts_path(path: &Path) -> Result<String> {
+    Ok(paths::module_path(path)?.replace('\\', "/"))
+}
+
+fn build_runtime_tsconfig(project: &Path, fallback_runtime: Option<&Path>) -> Result<Value> {
+    let project_mod = portable_ts_path(project)?;
+    let existing_cfg_path = project.join("tsconfig.json");
+    let has_tsconfig = existing_cfg_path.is_file();
+    let existing_cfg: Option<Value> = has_tsconfig
+        .then(|| fs::read(&existing_cfg_path).ok())
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+
+    let mut compiler_options = serde_json::Map::new();
+    if !has_tsconfig {
+        compiler_options.insert("target".into(), json!("ES2022"));
+        compiler_options.insert("module".into(), json!("ESNext"));
+        compiler_options.insert("moduleResolution".into(), json!("Bundler"));
+        compiler_options.insert("jsx".into(), json!("react-jsx"));
+        compiler_options.insert("strict".into(), json!(true));
+        compiler_options.insert("skipLibCheck".into(), json!(true));
+    }
+    compiler_options.insert("noEmit".into(), json!(true));
+
+    if let Some(runtime_root) = fallback_runtime {
+        let nm = runtime_root.join("node_modules");
+        let nm_mod = portable_ts_path(&nm)?;
+        let mut path_map = serde_json::Map::new();
+        if let Some(existing_paths) = existing_cfg
+            .as_ref()
+            .and_then(|v| v.pointer("/compilerOptions/paths"))
+            .and_then(Value::as_object)
+        {
+            for (key, targets) in existing_paths {
+                let Some(arr) = targets.as_array() else {
+                    continue;
+                };
+                let resolved: Vec<Value> = arr
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|target| {
+                        let norm = target.replace('\\', "/");
+                        if norm.starts_with('/') || norm.get(1..2) == Some(":") {
+                            json!(norm)
+                        } else {
+                            let trimmed = norm.strip_prefix("./").unwrap_or(&norm);
+                            json!(format!("{project_mod}/{trimmed}"))
+                        }
+                    })
+                    .collect();
+                if !resolved.is_empty() {
+                    path_map.insert(key.clone(), Value::Array(resolved));
+                }
+            }
+        }
+        let types_react = nm.join("@types/react");
+        if types_react.is_dir() {
+            let react_mod = portable_ts_path(&types_react)?;
+            path_map
+                .entry("react".to_owned())
+                .or_insert_with(|| json!([format!("{react_mod}/index.d.ts")]));
+            path_map
+                .entry("react/*".to_owned())
+                .or_insert_with(|| json!([format!("{react_mod}/*")]));
+        }
+        let types_react_dom = nm.join("@types/react-dom");
+        if types_react_dom.is_dir() {
+            let react_dom_mod = portable_ts_path(&types_react_dom)?;
+            path_map
+                .entry("react-dom".to_owned())
+                .or_insert_with(|| json!([format!("{react_dom_mod}/index.d.ts")]));
+            path_map
+                .entry("react-dom/*".to_owned())
+                .or_insert_with(|| json!([format!("{react_dom_mod}/*")]));
+        }
+        let sdk_root = nm.join("@motionharness/sdk");
+        let sdk_pkg_path = sdk_root.join("package.json");
+        if let Ok(bytes) = fs::read(&sdk_pkg_path)
+            && let Ok(manifest) = serde_json::from_slice::<Value>(&bytes)
+            && let Some(exports) = manifest["exports"].as_object()
+        {
+            let sdk_mod = portable_ts_path(&sdk_root)?;
+            for (subpath, entry) in exports {
+                let Some(types_rel) = entry
+                    .get("types")
+                    .and_then(Value::as_str)
+                    .map(|s| s.trim_start_matches("./").replace('\\', "/"))
+                else {
+                    continue;
+                };
+                let spec = if subpath == "." {
+                    "@motionharness/sdk".to_owned()
+                } else {
+                    format!("@motionharness/sdk/{}", subpath.trim_start_matches("./"))
+                };
+                path_map
+                    .entry(spec)
+                    .or_insert_with(|| json!([format!("{sdk_mod}/{types_rel}")]));
+            }
+        }
+        if !path_map.is_empty() {
+            compiler_options.insert("paths".into(), Value::Object(path_map));
+        }
+        let mut type_roots = vec![format!("{nm_mod}/@types")];
+        if project.join("node_modules/@types").is_dir() {
+            type_roots.insert(0, format!("{project_mod}/node_modules/@types"));
+        }
+        compiler_options.insert("typeRoots".into(), json!(type_roots));
+    }
+
+    let mut cfg = serde_json::Map::new();
+    if has_tsconfig {
+        cfg.insert("extends".into(), json!(format!("{project_mod}/tsconfig.json")));
+    }
+    cfg.insert("compilerOptions".into(), Value::Object(compiler_options));
+    let has_custom_include = existing_cfg
+        .as_ref()
+        .is_some_and(|v| v.get("include").is_some() || v.get("files").is_some());
+    if !has_custom_include {
+        cfg.insert(
+            "include".into(),
+            json!([
+                format!("{project_mod}/**/*.ts"),
+                format!("{project_mod}/**/*.tsx")
+            ]),
+        );
+    }
+    let has_custom_exclude = existing_cfg
+        .as_ref()
+        .is_some_and(|v| v.get("exclude").is_some());
+    if !has_custom_exclude {
+        cfg.insert(
+            "exclude".into(),
+            json!([
+                format!("{project_mod}/node_modules"),
+                format!("{project_mod}/.mh"),
+                format!("{project_mod}/.vmg")
+            ]),
+        );
+    }
+    Ok(Value::Object(cfg))
+}
+
+pub async fn check_pro_types_with_runtime(
+    project: &Path,
+    diagnostics_root: Option<&Path>,
+    typechecker_path: Option<&Path>,
+    fallback_runtime: Option<&Path>,
+) -> Result<()> {
     let executable = resolve_typechecker(typechecker_path)?;
+    let temp_dir = if fallback_runtime.is_some() || !project.join("tsconfig.json").is_file() {
+        let dir = tempfile::Builder::new().prefix("mh-tsconfig-").tempdir()?;
+        let cfg = build_runtime_tsconfig(project, fallback_runtime)?;
+        fs::write(dir.path().join("tsconfig.json"), serde_json::to_vec_pretty(&cfg)?)?;
+        Some(dir)
+    } else {
+        None
+    };
+    let project_arg = match &temp_dir {
+        Some(dir) => dir.path().join("tsconfig.json"),
+        None => PathBuf::from("."),
+    };
     let output = tokio::process::Command::new(&executable)
         .arg("--noEmit")
         .arg("--noUncheckedSideEffectImports")
         .arg("false")
         .arg("--project")
-        .arg(".")
+        .arg(&project_arg)
         .current_dir(project)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1244,5 +1438,154 @@ export default function() {
         assert!(react_js.contains("useState"));
         assert!(react_js.contains("createElement"));
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn builds_and_typechecks_zero_dep_pro_scene_with_builtin_runtime() -> Result<()> {
+        let repo_root = paths::canonicalize(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."),
+        )?;
+        let sdk_pkg = paths::canonicalize(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../products/sdk"),
+        )?;
+        let core_dist = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../core/dist");
+        if !repo_root.join("node_modules/react/package.json").is_file()
+            || !sdk_pkg.join("dist/index.js").is_file()
+            || !core_dist.join("composition/frame-entry.js").is_file()
+        {
+            return Ok(());
+        }
+
+        let dir = tempfile::tempdir()?;
+        let runtime_dir = dir.path().join("pro-runtime");
+        let nm = runtime_dir.join("node_modules");
+        fs::create_dir_all(nm.join("@motionharness"))?;
+        fs::create_dir_all(nm.join("@types"))?;
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(repo_root.join("node_modules/react"), nm.join("react"))?;
+            std::os::unix::fs::symlink(
+                repo_root.join("node_modules/react-dom"),
+                nm.join("react-dom"),
+            )?;
+            std::os::unix::fs::symlink(
+                repo_root.join("node_modules/@types/react"),
+                nm.join("@types/react"),
+            )?;
+            std::os::unix::fs::symlink(
+                repo_root.join("node_modules/@types/react-dom"),
+                nm.join("@types/react-dom"),
+            )?;
+            std::os::unix::fs::symlink(&sdk_pkg, nm.join("@motionharness/sdk"))?;
+        }
+        #[cfg(windows)]
+        {
+            junction::create(repo_root.join("node_modules/react"), nm.join("react"))?;
+            junction::create(
+                repo_root.join("node_modules/react-dom"),
+                nm.join("react-dom"),
+            )?;
+            junction::create(
+                repo_root.join("node_modules/@types/react"),
+                nm.join("@types/react"),
+            )?;
+            junction::create(
+                repo_root.join("node_modules/@types/react-dom"),
+                nm.join("@types/react-dom"),
+            )?;
+            junction::create(&sdk_pkg, nm.join("@motionharness/sdk"))?;
+        }
+
+        let project = dir.path().join("zero-dep-pro");
+        fs::create_dir_all(project.join("src"))?;
+        fs::write(
+            project.join("mh.json"),
+            r#"{"version":3,"projectType":"pro","runtimeVersion":1,"entry":"src/project.tsx"}"#,
+        )?;
+        fs::write(
+            project.join("src/project.tsx"),
+            r#"import {
+  defineComponent,
+  defineComposition,
+  field,
+  Layer,
+  basicTransformParameters,
+  basicTransformValue,
+  useTime,
+} from '@motionharness/sdk';
+
+const Card = defineComponent({
+  id: 'card',
+  parameters: {
+    label: field.text({ label: 'Label', default: 'Hello' }),
+    ...basicTransformParameters(),
+  },
+  component(values) {
+    const t = useTime();
+    return (
+      <Layer bindings="parameters" value={basicTransformValue(values)}>
+        <div style={{ opacity: Math.min(1, t) }}>{values.label}</div>
+      </Layer>
+    );
+  },
+});
+
+export default defineComposition({
+  id: 'zero-dep',
+  component: Card,
+  width: 640,
+  height: 360,
+  fps: 30,
+  duration: 2,
+});
+"#,
+        )?;
+
+        let ts7 = find_workspace_ts7(&repo_root);
+        let out = dir.path().join("out");
+        let manifest = build_scene(&SceneBuildRequest {
+            version: 1,
+            project_root: project.clone(),
+            directory: out.clone(),
+            core_dist_dir: Some(core_dist.clone()),
+            pro_runtime_dir: Some(runtime_dir.clone()),
+            typechecker_path: ts7.clone(),
+            skip_typecheck: ts7.is_none(),
+            ..Default::default()
+        })
+        .await?;
+        assert_eq!(manifest["projectType"], "pro");
+        assert!(out.join("frame.js").is_file());
+        assert!(out.join("discovery.js").is_file());
+
+        if let Some(tc) = ts7 {
+            fs::write(
+                project.join("src/project.tsx"),
+                "import { defineComposition } from '@motionharness/sdk';\nconst bad: number = 'oops';\nexport default defineComposition;\nvoid bad;\n",
+            )?;
+            let err = check_pro_types_with_runtime(&project, None, Some(&tc), Some(&runtime_dir))
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains("Pro TypeScript validation failed"), "{err}");
+        }
+        Ok(())
+    }
+
+    fn find_workspace_ts7(repo_root: &Path) -> Option<PathBuf> {
+        let bin = if cfg!(windows) { "tsc.exe" } else { "tsc" };
+        let pnpm_dir = repo_root.join("node_modules/.pnpm");
+        for entry in fs::read_dir(&pnpm_dir).ok()?.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("@typescript+typescript-") {
+                let pkg_dir = entry.path().join("node_modules/@typescript");
+                for sub in fs::read_dir(&pkg_dir).ok()?.flatten() {
+                    let cand = sub.path().join("lib").join(bin);
+                    if cand.is_file() {
+                        return Some(cand);
+                    }
+                }
+            }
+        }
+        None
     }
 }
