@@ -979,6 +979,18 @@ async fn discover_hub_pro_schema(
     result
 }
 
+fn default_cover_png() -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&[0, 0, 0, 0])?;
+    }
+    Ok(bytes)
+}
+
 pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Option<&str>) -> Result<Value> {
     ensure!(source.is_file(), "The Hub build input must be a packed .vmg file");
     ensure!(source.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("vmg")), "The Hub build input must end with .vmg");
@@ -1177,14 +1189,7 @@ pub(crate) fn build_runtime(source: &Path, output: &Path, toolchain_digest: Opti
         fs::write(compiled_root.join("experience.html"), &page)?;
         fs::write(compiled_root.join("frame.html"), &page)?;
     }
-    let default_cover: &[u8] = &[
-        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
-        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
-        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60,
-        0x00, 0x02, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00,
-        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
-    ];
-    fs::write(compiled_root.join("cover.png"), default_cover)?;
+    fs::write(compiled_root.join("cover.png"), default_cover_png()?)?;
 
     let toolchain = toolchain_digest.map(str::to_owned).unwrap_or_else(|| {
         format!(
@@ -1740,6 +1745,22 @@ mod tests {
         let (expected_bytes, expected_sha) = file_digest(&real_cover).unwrap();
         assert_eq!(cover_entry["bytes"].as_u64(), Some(expected_bytes));
         assert_eq!(cover_entry["sha256"].as_str(), Some(expected_sha.as_str()));
+    }
+
+    #[test]
+    fn default_cover_png_decodes_cleanly_with_png_decoder() {
+        let bytes = default_cover_png().unwrap();
+        assert_eq!(bytes, default_cover_png().unwrap());
+        let decoder = png::Decoder::new(io::Cursor::new(&bytes));
+        let mut reader = decoder.read_info().unwrap();
+        let info = reader.info();
+        assert_eq!(info.width, 1);
+        assert_eq!(info.height, 1);
+        let mut rows = 0usize;
+        while reader.next_row().unwrap().is_some() {
+            rows += 1;
+        }
+        assert_eq!(rows, 1);
     }
 
     #[test]
