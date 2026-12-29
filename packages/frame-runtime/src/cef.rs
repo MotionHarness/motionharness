@@ -146,6 +146,28 @@ pub fn configure_command(
     configure_command_for_mode(profile, command, mode, unlimited_frames, extra)
 }
 
+const DISABLED_NOTIFICATION_FEATURES: &[&str] = &["NativeNotifications", "SystemNotifications"];
+
+fn merge_disabled_features(extra: &[String]) -> (String, Vec<String>) {
+    let mut features: Vec<String> = DISABLED_NOTIFICATION_FEATURES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
+    let mut passthrough = Vec::with_capacity(extra.len());
+    for arg in extra {
+        if let Some(value) = arg.strip_prefix("--disable-features=") {
+            for feature in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                if !features.iter().any(|existing| existing == feature) {
+                    features.push(feature.to_owned());
+                }
+            }
+        } else {
+            passthrough.push(arg.clone());
+        }
+    }
+    (format!("--disable-features={}", features.join(",")), passthrough)
+}
+
 pub(crate) fn configure_command_for_mode(
     profile: &BrowserProfile,
     command: &mut tokio::process::Command,
@@ -156,6 +178,7 @@ pub(crate) fn configure_command_for_mode(
     let log_path = profile.path().join("chrome.log");
     let _ = std::fs::File::create(&log_path)?;
     let stderr_log = std::fs::File::create(profile.path().join("cef-stderr.log"))?;
+    let (disable_features_arg, passthrough_extra) = merge_disabled_features(extra);
     command
         .arg(format!("--mh-profile={}", profile.path().display()))
         .arg(format!("--mh-log={}", log_path.display()))
@@ -165,11 +188,13 @@ pub(crate) fn configure_command_for_mode(
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
             "--disable-hang-monitor",
+            "--disable-notifications",
             "--force-color-profile=srgb",
             "--enable-unsafe-swiftshader",
             "--hide-scrollbars",
             "--mute-audio",
         ])
+        .arg(disable_features_arg)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(stderr_log);
@@ -181,7 +206,7 @@ pub(crate) fn configure_command_for_mode(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.as_std_mut().creation_flags(CREATE_NO_WINDOW);
     }
-    let explicit_gpu_override = extra.iter().any(|arg| {
+    let explicit_gpu_override = passthrough_extra.iter().any(|arg| {
         arg == "--disable-gpu" || arg.starts_with("--use-gl=") || arg.starts_with("--use-angle=")
     });
     if !explicit_gpu_override && hardware_gpu_available() {
@@ -196,7 +221,7 @@ pub(crate) fn configure_command_for_mode(
             command.arg("--disable-frame-rate-limit");
         }
     }
-    command.args(extra);
+    command.args(passthrough_extra);
     Ok(())
 }
 
@@ -858,10 +883,42 @@ mod tests {
             .collect();
         assert!(args.iter().any(|a| a.starts_with("--mh-profile=")));
         assert!(args.iter().any(|a| a.starts_with("--mh-log=")));
+        assert!(args.iter().any(|a| a == "--disable-notifications"));
+        assert!(args
+            .iter()
+            .any(|a| a == "--disable-features=NativeNotifications,SystemNotifications"));
         assert!(args.iter().any(|a| a == "--run-all-compositor-stages-before-draw"));
         assert!(args.iter().any(|a| a == "--disable-frame-rate-limit"));
         assert!(args.iter().any(|a| a == "--disable-gpu"));
         assert!(!args.iter().any(|a| a == "--enable-gpu-rasterization"));
+        Ok(())
+    }
+
+    #[test]
+    fn configure_command_merges_extra_disable_features_without_re_enabling_notifications() -> Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let profile = BrowserProfile::new(scratch.path())?;
+        let mut cmd = tokio::process::Command::new("mh-cef-worker");
+        configure_command(
+            &profile,
+            &mut cmd,
+            false,
+            false,
+            &[
+                "--disable-features=MediaRouter,NativeNotifications".to_owned(),
+                "--disable-features=CustomFeature".to_owned(),
+            ],
+        )?;
+        let disable_feature_args: Vec<String> = cmd
+            .as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .filter(|a| a.starts_with("--disable-features="))
+            .collect();
+        assert_eq!(
+            disable_feature_args,
+            vec!["--disable-features=NativeNotifications,SystemNotifications,MediaRouter,CustomFeature"]
+        );
         Ok(())
     }
 }
