@@ -408,6 +408,37 @@ class WorkerApp final : public CefApp, public CefBrowserProcessHandler {
 
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
 
+  void OnBeforeCommandLineProcessing(const CefString& process_type,
+                                     CefRefPtr<CefCommandLine> command_line) override {
+    if (!process_type.empty() || !command_line) return;
+    command_line->AppendSwitch("disable-notifications");
+    std::string raw = command_line->GetSwitchValue("disable-features").ToString();
+    std::vector<std::string> features;
+    size_t start = 0;
+    while (start <= raw.size()) {
+      size_t comma = raw.find(',', start);
+      std::string token =
+          comma == std::string::npos ? raw.substr(start) : raw.substr(start, comma - start);
+      if (!token.empty() &&
+          std::find(features.begin(), features.end(), token) == features.end()) {
+        features.push_back(std::move(token));
+      }
+      if (comma == std::string::npos) break;
+      start = comma + 1;
+    }
+    for (const char* required : {"NativeNotifications", "SystemNotifications"}) {
+      if (std::find(features.begin(), features.end(), required) == features.end()) {
+        features.emplace_back(required);
+      }
+    }
+    std::string merged;
+    for (size_t i = 0; i < features.size(); ++i) {
+      if (i > 0) merged.push_back(',');
+      merged += features[i];
+    }
+    command_line->AppendSwitchWithValue("disable-features", merged);
+  }
+
   void OnContextInitialized() override {
     CEF_REQUIRE_UI_THREAD();
     std::string ready = "{\"id\":0,\"event\":\"ready\",\"protocolVersion\":" +
