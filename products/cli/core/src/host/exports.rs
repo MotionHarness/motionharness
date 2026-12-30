@@ -36,8 +36,8 @@ pub fn receipt(job: &Value, output: &Path) -> Value {
 
 pub fn cli_status(job: &Value) -> Value {
     let mut status = job.clone();
-    if let Some(preview) = status.get_mut("preview").and_then(Value::as_object_mut) {
-        preview.shift_remove("base64");
+    if let Some(map) = status.as_object_mut() {
+        map.shift_remove("preview");
     }
     status
 }
@@ -53,12 +53,10 @@ mod capture_tests {
             let job = json!({"id":"export", "phase":phase, "locked":phase=="rendering",
                 "rendered":phase=="completed", "saved":phase=="completed", "audio":"included",
                 "progress":{"completed":3,"total":10}, "error":"original failure details",
-                "cleanup":"browser-exited", "preview":{"frame":3,"time":0.3,"base64":"x".repeat(500_000)}});
+                "cleanup":"browser-exited", "preview":{"base64":"x".repeat(500_000)}});
             let status = cli_status(&job);
             assert!(serde_json::to_vec(&status).unwrap().len() < 1024);
-            assert!(status["preview"].get("base64").is_none());
-            assert_eq!(status["preview"]["time"], 0.3);
-            assert_eq!(status["preview"]["frame"], 3);
+            assert!(status.get("preview").is_none());
             for name in ["id", "phase", "locked", "rendered", "saved", "audio", "progress", "error", "cleanup"] {
                 assert_eq!(status[name], job[name]);
             }
@@ -678,12 +676,6 @@ impl Exports {
         if job.state["locked"] != true || job.state["cancelRequested"] == true {
             return Ok(job.state.clone());
         }
-        if !domain::safe_integer(&update["frame"])
-            || domain::number(&update["frame"])? < 1.0
-            || domain::number(&update["frame"])? > domain::number(&job.state["plan"]["frameCount"])?
-        {
-            bail!("Invalid export preview");
-        }
         let encoded = update["base64"]
             .as_str()
             .filter(|text| text.len() <= 700000)
@@ -692,15 +684,7 @@ impl Exports {
         if bytes.len() > 512000 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             bail!("Invalid preview PNG");
         }
-        if job.state["preview"]["frame"]
-            .as_f64()
-            .is_none_or(|frame| frame < update["frame"].as_f64().unwrap())
-        {
-            let time = domain::number(&job.state["request"]["start"])?
-                + (domain::number(&update["frame"])? - 1.0)
-                    / domain::number(&job.state["request"]["fps"])?;
-            job.state["preview"] = json!({"frame":update["frame"],"time":time,"base64":encoded});
-        }
+        job.state["preview"] = json!({"base64": encoded});
         Ok(job.state.clone())
     }
     pub fn cancel(&mut self, id: &str, reason: Option<&str>) -> Result<Value> {

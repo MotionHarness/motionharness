@@ -107,12 +107,14 @@ it('retains an automatically delivered export while its preselected destination 
  fireEvent.click(screen.getAllByRole('button',{name:'关闭'})[0]);expect(setOpen).toHaveBeenLastCalledWith(false);
 });
 
-it('retains the frame monitor before the first frame and displays actual frames with progress',()=>{
- const task={id:'monitor',phase:'rendering',locked:true,cancelRequested:false,rendered:false,saved:false,progress:{completed:5,total:10}};
+it('retains the frame monitor before the first frame and displays encoded progress with derived time',()=>{
+ const task={id:'monitor',phase:'rendering',locked:true,cancelRequested:false,rendered:false,saved:false,progress:{completed:5,total:10},request:{format:'mp4',width:800,height:450,fps:10,start:0,duration:1}};
  const view=render(<ExportDialog task={task} cancel={()=>{}}/>,{wrapper:StudioThemeProvider});
  expect(screen.getByRole('region',{name:'编码前帧预览'}).textContent).toContain('等待帧预览');expect(screen.getByText('50%')).toBeTruthy();
- view.rerender(<ExportDialog task={{...task,preview:{frame:5,time:.4,base64:'iVBORw0KGgo='}}} cancel={()=>{}}/>);
- expect(screen.queryByText('等待帧预览')).toBeNull();expect(screen.getByRole('img',{name:'导出中的实际画面'}).getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');expect(screen.getByText('第 5 帧 · 0.400 秒')).toBeTruthy();
+ expect(screen.getByText('05 / 10')).toBeTruthy();expect(screen.getByText('0.500 秒')).toBeTruthy();
+ view.rerender(<ExportDialog task={{...task,preview:{base64:'iVBORw0KGgo='}}} cancel={()=>{}}/>);
+ expect(screen.queryByText('等待帧预览')).toBeNull();expect(screen.getByRole('img',{name:'导出中的实际画面'}).getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');
+ expect(screen.getByText('05 / 10')).toBeTruthy();expect(screen.getByText('0.500 秒')).toBeTruthy();
 });
 
 it('uses Escape to cancel the active jog before allowing the export panel to close', async () => {

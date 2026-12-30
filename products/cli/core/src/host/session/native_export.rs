@@ -74,15 +74,15 @@ async fn capture(page: Arc<Mutex<Page>>, time: f64, worker: usize, width: u64, h
     })
 }
 
-fn thumbnail(png: Vec<u8>, frame: u64) -> Result<Value> {
-    image_thumbnail(image::load_from_memory_with_format(&png, image::ImageFormat::Png)?, frame)
+fn thumbnail(png: Vec<u8>) -> Result<Value> {
+    image_thumbnail(image::load_from_memory_with_format(&png, image::ImageFormat::Png)?)
 }
 
-fn image_thumbnail(image: image::DynamicImage, frame: u64) -> Result<Value> {
+fn image_thumbnail(image: image::DynamicImage) -> Result<Value> {
     let image = image.thumbnail(480, 270);
     let mut output = Cursor::new(Vec::new());
     image.write_to(&mut output, image::ImageFormat::Png)?;
-    Ok(json!({"frame":frame,"base64":base64::engine::general_purpose::STANDARD.encode(output.into_inner())}))
+    Ok(json!({"base64":base64::engine::general_purpose::STANDARD.encode(output.into_inner())}))
 }
 
 type FileStep = Option<tokio::task::JoinHandle<Result<Option<ImageOutput>>>>;
@@ -318,17 +318,17 @@ impl Session {
                         if previews.is_empty() && Instant::now() >= next_preview {
                             if let Some(image) = pixels.as_ref() {
                                 let image = image.clone();
-                                previews.spawn_blocking(move || image_thumbnail(image::DynamicImage::ImageRgba8(image), index + 1));
+                                previews.spawn_blocking(move || image_thumbnail(image::DynamicImage::ImageRgba8(image)));
                             } else if raw_bgra && external && !straight_alpha {
                                 let bgra = raw_bytes.clone();
                                 let (w, h) = (width as u32, height as u32);
                                 previews.spawn_blocking(move || {
                                     let rgba = image::RgbaImage::from_raw(w, h, bgra_opaque_to_rgba(&bgra)).context("Invalid preview BGRA frame size")?;
-                                    image_thumbnail(image::DynamicImage::ImageRgba8(rgba), index + 1)
+                                    image_thumbnail(image::DynamicImage::ImageRgba8(rgba))
                                 });
                             } else {
                                 let png = raw_bytes.clone();
-                                previews.spawn_blocking(move || thumbnail(png, index + 1));
+                                previews.spawn_blocking(move || thumbnail(png));
                             }
                             next_preview = Instant::now() + Duration::from_millis(250);
                         }

@@ -3,10 +3,11 @@ import { Pause, Play } from 'lucide-react';
 import { useStudioI18n } from '../../lib/i18n.js';
 import { Annot } from '../common/Annot.js';
 
-export function ExportMonitor({preview,progress,status,complete=false,phase,audioOnly=false,audioUrl}:{
+export function ExportMonitor({preview,progress,fps,status,complete=false,phase,audioOnly=false,audioUrl}:{
  audioOnly?:boolean;audioUrl?:string;
- preview?:{frame:number;time:number;base64:string};
+ preview?:{base64:string};
  progress?:{completed:number;total:number};
+ fps?:number;
  status?:string;
  complete?:boolean;
  phase?:string;
@@ -16,6 +17,7 @@ export function ExportMonitor({preview,progress,status,complete=false,phase,audi
  const percentage=Math.round(ratio*100);
  const digits=String(progress?.total??0).length;
  const counter=progress?`${String(progress.completed).padStart(digits,'0')} / ${progress.total}`:'— / —';
+ const encodedTime=progress&&fps&&fps>0?text('{0} 秒',[(progress.completed/fps).toFixed(3)]):null;
  const deckControls=!complete&&<div className="studio-export-deck-controls">
   <p className="studio-export-status" role="status">{status??text('等待开始导出')}</p>
   <div className="studio-export-progress"><div><span>{text('导出进度')}</span><strong>{percentage}%</strong></div><progress aria-label={text('导出进度')} value={progress?.completed??0} max={Math.max(1,progress?.total??1)}/>{progress&&<small>{text('{0} / {1} 帧',[progress.completed,progress.total])}</small>}</div>
@@ -41,9 +43,8 @@ export function ExportMonitor({preview,progress,status,complete=false,phase,audi
     {complete&&<svg className="studio-export-pulse" aria-hidden="true"><rect pathLength="1"/></svg>}
     {complete&&<i className="studio-export-stamp" aria-hidden="true"><Annot en="DONE" zh="完成"/></i>}
    </div>
-   <div className="studio-export-monitor-foot"><span aria-hidden="true"/><small>{preview?text('第 {0} 帧 · {1} 秒',[preview.frame,preview.time.toFixed(3)]):text('等待帧预览')}</small></div>
    <div className="studio-export-rail" aria-hidden="true"><span className="studio-export-rail-fill"/><i className="studio-export-rail-caret"/></div>
-   <div className="studio-export-counter" aria-hidden="true"><span>{counter}</span></div>
+   <div className="studio-export-counter" aria-hidden="true"><span>{counter}</span>{encodedTime&&<span>{encodedTime}</span>}</div>
   </div>
   {deckControls}
  </section>;
