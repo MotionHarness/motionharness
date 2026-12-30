@@ -21,7 +21,7 @@ export interface StudioExport {
   recordPerformance?: boolean;
   previewOnly?: boolean;
   error?: string; progress?: { completed: number; total: number };
-  preview?:{frame:number;time:number;base64:string};
+  preview?:{base64:string};
   request?:{format:string;codec?:NativeExportCodec;width:number;height:number;fps:number;start:number;duration:number};
 }
 export function ExportDialog({ task, cancel, artifactUrl, downloadName, saveFile, delivery, onBusyChange, onClose, onConfigure }: {
@@ -45,7 +45,7 @@ export function ExportDialog({ task, cancel, artifactUrl, downloadName, saveFile
   };
   return <>
       <header className="studio-export-header"><DialogTitle>{text(writing?"正在保存":task?.locked?"正在导出":successful?delivered?"文件已保存":"导出完成":task?.phase==='cancelled'?"导出已取消":"导出失败")}</DialogTitle><span className="studio-export-machine-status" data-state={writing||task?.locked?'busy':successful?'complete':task?.phase==='failed'?'error':'idle'}><i aria-hidden="true"/>{task?text(exportPhases[task.phase]??task.phase):null}</span></header>
-      <div className="studio-export-workspace"><ExportMonitor audioOnly={task?.request?.format==='wav'} audioUrl={successful?artifactUrl:undefined} complete={successful} phase={task?.phase} preview={task?.preview} progress={task?.progress} status={task?text(exportPhases[task.phase]??task.phase):undefined}/><div className="studio-export-options studio-export-result">
+      <div className="studio-export-workspace"><ExportMonitor audioOnly={task?.request?.format==='wav'} audioUrl={successful?artifactUrl:undefined} complete={successful} fps={task?.request?.fps} phase={task?.phase} preview={task?.preview} progress={task?.progress} status={task?text(exportPhases[task.phase]??task.phase):undefined}/><div className="studio-export-options studio-export-result">
       <DialogDescription>{text(writing?"正在写入所选文件，请保持页面打开。":task?.locked?"本次导出使用开始时的版本，可继续编辑；后续修改不会包含在本次导出中。":successful?delivered?"文件已保存到你选择的位置。":saveFile?"渲染已完成，可以下载文件或选择保存位置。":"渲染结果已准备好，可以下载文件。":"作品可以继续编辑。")}</DialogDescription>
       {task?.request&&<div className="studio-export-summary"><span>{text("导出信息")}</span><b>{task.request.format==='wav'?text('选区混音 · 48 kHz · 24 位立体声 PCM'):<>{task.request.width} × {task.request.height} · {task.request.fps} FPS</>}</b><small>{isExportFormat(task.request.format)?text(outputLabel(task.request.format,task.request.codec)):task.request.format.toUpperCase()} · {Number(task.request.start.toFixed(3))}–{Number((task.request.start+task.request.duration).toFixed(3))} s</small></div>}
       {task?.error&&<StudioDiagnosticNotice title={text(isMissingMedia(task.error)?'导出所需的素材原件不可用':'导出失败')}

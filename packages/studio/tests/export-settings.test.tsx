@@ -234,6 +234,25 @@ it('offers common non-integer frame rate presets by default and submits the sele
  fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
  await waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({format:'mp4',fps:23.976}),undefined));
 });
+it('keeps the frame rate dropdown reopenable after choosing custom and switches back to presets',async()=>{
+ const draft:{current:import('../src/components/history/ExportSettingsDialog.js').ExportSettingsDraft|undefined}={current:undefined};
+ const start=vi.fn(async(_options:ExportOptions)=>{});
+ const first=mount({draft,start});
+ await choose('输出 FPS','自定义');
+ expect(select('输出 FPS').textContent).toBe('自定义');
+ edit('自定义帧率','48');
+ fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
+ await waitFor(()=>expect(start).toHaveBeenLastCalledWith(expect.objectContaining({format:'mp4',fps:48}),undefined));
+ first.unmount();
+ mount({draft,start});
+ expect(select('输出 FPS').textContent).toBe('自定义');
+ expect(input('自定义帧率').value).toBe('48');
+ await choose('输出 FPS','60');
+ expect(select('输出 FPS').textContent).toBe('60');
+ expect(screen.queryByLabelText('自定义帧率')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'开始导出'}));
+ await waitFor(()=>expect(start).toHaveBeenLastCalledWith(expect.objectContaining({format:'mp4',fps:60}),undefined));
+});
 it('explains why MP4 fell back to H.265 when H.264 is unavailable on the host',async()=>{
  const start=vi.fn(async(_options:ExportOptions)=>{});
  mount({start,capabilities:{formats:['mp4','png'],mp4:false,hevc:true,mp4Issue:'FFmpeg has no working H.264 encoder'}});
