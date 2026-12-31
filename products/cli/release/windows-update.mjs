@@ -61,11 +61,6 @@ try {
   await acquire();
   const manifest=JSON.parse(await readFile(packageJson,'utf8'));
   if(manifest.name!=='@motionharness/cli')throw new Error('Invalid npm entry package');
-  summary.currentVersion=manifest.version;
-  summary.updateAvailable=latest!==manifest.version&&(channel?.custom?true:!isPrerelease(latest)&&(newer(latest,manifest.version)||isPrerelease(manifest.version)));
-  if(!summary.updateAvailable) {
-    console.log(json?JSON.stringify(summary):`MotionHarness is up to date (${manifest.version})`);
-  } else {
   const platformManifest = () => createRequire(packageJson).resolve('@motionharness/cli-win32-x64/package.json');
   const oldBinary=join(dirname(platformManifest()),'bin/MotionHarness.exe');
   while(true) {
@@ -73,6 +68,16 @@ try {
     try {const file=await open(oldBinary,'r+');await file.close();break;}
     catch(error) {if(!['EBUSY','EPERM','EACCES'].includes(error.code))throw error;if(Date.now()>=deadline)throw new Error('Close other MotionHarness commands before updating; the executable is still in use');await pause();}
   }
+  if(request.uninstall) {
+    await npm(['uninstall','--global','--prefix',prefix,'@motionharness/cli','--ignore-scripts','--no-audit','--no-fund']);
+    if(existsSync(packageJson))throw new Error('npm did not remove the MotionHarness installation');
+    console.log(JSON.stringify(summary,null,json?0:2));
+  } else {
+  summary.currentVersion=manifest.version;
+  summary.updateAvailable=latest!==manifest.version&&(channel?.custom?true:!isPrerelease(latest)&&(newer(latest,manifest.version)||isPrerelease(manifest.version)));
+  if(!summary.updateAvailable) {
+    console.log(json?JSON.stringify(summary):`MotionHarness is up to date (${manifest.version})`);
+  } else {
   installedStarted=true;
   await npm(['install','--global','--prefix',prefix,`@motionharness/cli@${latest}`,'--include=optional','--ignore-scripts','--no-audit','--no-fund',...registryArgs]);
   const installed=JSON.parse(await readFile(packageJson,'utf8'));
@@ -82,6 +87,7 @@ try {
   if(await run(join(dirname(platformJson),'bin/MotionHarness.exe'),['--version'])!==`mh ${latest}`)throw new Error('Installed binary version differs');
   summary.updated=true;summary.installedVersion=latest;
   console.log(json?JSON.stringify(summary):`MotionHarness updated: ${summary.currentVersion} → ${latest}`);
+  }
   }
 } catch(error) {
   const repair=`npm install -g --prefix "${prefix}" @motionharness/cli@${latest} --include=optional --ignore-scripts`;

@@ -760,6 +760,9 @@ pub async fn serve() -> Result<()> {
     };
     let shutdown = CancellationToken::new();
     let runtime = crate::runtime_resources::locate(Instant::now() + Duration::from_secs(120))?;
+    if crate::build_info::is_embedded() || std::env::var_os("MH_CACHE_DIR").is_some() {
+        tokio::task::spawn_blocking(super::storage::automatic);
+    }
     let mut manager = super::session::Manager::new(
         runtime.root,
         descriptor.url.clone(),

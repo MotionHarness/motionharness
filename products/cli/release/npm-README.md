@@ -124,11 +124,32 @@ is wrong and what to do, including how to allow it.
 The new Windows default leaves the old `%LOCALAPPDATA%\mh\cache` in place, so a
 cache created with the wrong owner by an earlier CLI does not block startup.
 A damaged cache is an error: stop processes using the affected hash, remove only
-that hash directory and retry. Older hashes in the active cache are retained across upgrades.
+that hash directory and retry.
 
-Upgrade with `mh update` (or `npm install -g @motionharness/cli@latest`); uninstall with
-`npm uninstall -g @motionharness/cli`. Cached runtime resources remain on disk.
-The independently distributed native binary continues to work without npm.
+## Storage and removal
+
+Use **Project menu → Studio settings → Storage** in local Studio or run
+`mh cache status` for managed cache paths, logical file sizes and reclaimable bytes.
+Physical disk savings depend on shared files and compression. The daemon cleans
+unused caches at startup. Run `mh cache clean` to do this manually. This keeps
+the current runtime and one recent earlier runtime, current engines, active
+resources, the staged update and the last rollback copy.
+
+Close projects and wait for exports before using these commands. Each asks for
+confirmation. For unattended use, pass `--yes` after reviewing the scope.
+
+- `mh cache clean --all` also clears current resources and the staged update.
+  The next session may need to download rendering tools again.
+- `mh uninstall` removes the verified global npm installation, managed caches
+  and its update backup. It keeps personal settings and credentials.
+- `mh uninstall --purge` also removes local preferences, authentication and
+  telemetry data shared across installations.
+
+Direct `npm uninstall -g @motionharness/cli` leaves external caches on disk.
+For other installations use the original package manager. Cleanup does not
+remove project files. In Studio Home, removing a recent entry keeps its folder.
+Moving a project to Trash moves the entire folder after confirmation and
+leaves external media and exports outside the folder in place.
 
 New installations have usage statistics off. When the user allows collection
 and a telemetry endpoint is configured, the CLI and Studio collect command and run outcomes, Studio control clicks
@@ -198,7 +219,7 @@ installation is not an atomic transaction: errors, interruption or timeout can
 leave an incomplete installation; follow the reported reinstall instruction.
 Concurrent updates to the same installation wait for a lock within the timeout.
 A stale lock error names the file to remove after confirming no update is running.
-Old runtime caches are retained.
+The next daemon startup collects unused runtime versions.
 
 Ordinary interactive commands check in parallel at most once every **12 hours**,
 with a three-second limit. Checks stop when the command exits. Notices go to

@@ -1,4 +1,5 @@
 mod outbox;
+pub(crate) use outbox::base as data_directory;
 mod policy;
 mod upload;
 
@@ -1041,7 +1042,7 @@ mod tests {
         for command in commands {
             if command.starts_with("telemetry ") {
                 let raw: Vec<_> = std::iter::once("mh").chain(command.split(' ')).map(std::ffi::OsString::from).collect();
-                assert!(crate::cli::is_telemetry_management(&raw));
+                assert!(crate::cli::is_local_management(&raw));
                 assert!(crate::cli::command_name(&raw).is_none());
                 continue;
             }

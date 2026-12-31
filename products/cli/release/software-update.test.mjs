@@ -210,6 +210,7 @@ test('real npm prepares and verifies a complete release without replacing the wo
   assert.equal(result.releaseNotesUrl, `https://github.com/${repository}/compare/v1.0.0...v1.1.0`);
   assert.equal(await treeHash(f.entry), before);
   const prepared = await json(join(f.updates, 'prepared.json'));
+  assert(!(await readdir(f.updates)).includes('npm-cache'));
   assert.equal(prepared.sha256, await treeHash(prepared.entry));
   const downloads = f.requests.filter(path => path.endsWith('.tgz')).length;
   assert((await f.prepare()).prepared); assert.equal(f.requests.filter(path => path.endsWith('.tgz')).length, downloads);
@@ -273,6 +274,8 @@ async function runHandoff(t, { failHealth = false, automatic = false } = {}) {
     await fetch(handoffUrl + '/status?client=tab-b');
   }
   const result = await waitFor(() => json(join(f.updates, 'result.json')), value => ['complete', 'rolled-back', 'error'].includes(value.phase));
+  assert.equal((await readdir(f.updates)).some(name => name.startsWith('stage-')), failHealth);
+  assert.equal((await readdir(f.updates)).includes('prepared.json'), failHealth);
   if (failHealth) { assert.equal(result.phase, 'rolled-back', result.message); assert.equal((await json(f.packageJson)).version, '1.0.0'); }
   else { assert.equal(result.phase, 'complete', result.message); assert.equal((await json(f.packageJson)).version, '1.1.0'); }
   if (!automatic) {

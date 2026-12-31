@@ -93,6 +93,7 @@ export function errorText(error: unknown, locale?: Locale) { return localizeMess
 export function formatBytes(value: number) {
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
+  if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(2)} GiB`;
   return `${(value / (1024 * 1024)).toFixed(2)} MiB`;
 }
 

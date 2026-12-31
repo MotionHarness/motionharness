@@ -34,7 +34,7 @@ try {
     env.MH_WINDOWS_WRAPPER_PID=String(process.pid);
     let temporary;
     try {
-      if(args.includes('update')&&!args.includes('--check')&&!args.includes('--help')&&!args.includes('-h')) {
+      if((args.includes('update')||args.includes('uninstall'))&&!args.includes('--check')&&!args.includes('--help')&&!args.includes('-h')) {
         temporary=await mkdtemp(join(tmpdir(),'mh-update-'));
         env.MH_WINDOWS_UPDATE_REQUEST=join(temporary,'request.json');
         await copyFile(join(dirname(fileURLToPath(import.meta.url)),'windows-update.mjs'),join(temporary,'update.mjs'));

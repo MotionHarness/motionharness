@@ -26,6 +26,7 @@ test('Studio home supports searching, filtering, sorting, pinning, renaming, rem
 
   const outsideDir = join(fixture.root, 'outside-dir');
   await mkdir(outsideDir);
+  assert.equal((await postApi('project/sizes', { directory: outsideDir })).ok, false);
   const blockedDelete = await postApi('project/delete', { directory: outsideDir });
   assert.equal(blockedDelete.ok, false);
   await access(outsideDir);
@@ -75,6 +76,8 @@ test('Studio home supports searching, filtering, sorting, pinning, renaming, rem
 
   await cards.filter({ hasText: '品牌开场动画' }).locator('[data-telemetry-id="studio.home.recent.menu"]').click();
   await page.getByRole('menuitem', { name: '移至废纸篓…', exact: true }).click();
+  await page.locator('.home-delete-list strong').filter({hasText: /[0-9] (?:B|KiB|MiB|GiB)/}).waitFor();
+  assert.equal(await page.locator('.home-delete-list code').textContent(), alphaDir);
   await page.getByText('检测到工程目录包含 Git 仓库（.git）', { exact: false }).waitFor();
   await page.getByText('所选工程当前正在打开中', { exact: false }).waitFor();
   await page.locator('[data-telemetry-id="studio.home.recent.delete-confirm"]').click();

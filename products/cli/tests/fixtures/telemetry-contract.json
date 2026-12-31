@@ -45,6 +45,9 @@
     "export_kind"
   ],
   "commands": [
+    "cache status",
+    "cache clean",
+    "uninstall",
     "telemetry status",
     "telemetry disable",
     "telemetry enable",

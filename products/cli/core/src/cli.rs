@@ -49,10 +49,13 @@ struct Spec {
     about: &'static str,
 }
 fn is_flag(name: &str) -> bool {
-    if matches!(name, "no-browser" | "first-install" | "new-attempt" | "no-open" | "no-preview-video" | "featured" | "recommended" | "reset" | "revoke") { return true; }
+    if matches!(name, "yes" | "purge" | "all" | "no-browser" | "first-install" | "new-attempt" | "no-open" | "no-preview-video" | "featured" | "recommended" | "reset" | "revoke") { return true; }
     matches!(name, "browser" | "local-only" | "no-install" | "check" | "contact-sheet" | "check-playback" | "list" | "no-wait" | "performance")
 }
 const SPECS: &[Spec] = &[
+    Spec {path:"cache status",command:"cache",prefix:"status",fields:&[],about:"Show local storage and reclaimable bytes"},
+    Spec {path:"cache clean",command:"cache",prefix:"clean",fields:&["--all?", "--yes?"],about:"Remove unused resources. --all also removes current caches and requires downloads on next use. --yes confirms"},
+    Spec {path:"uninstall",command:"uninstall",prefix:"",fields:&["--purge?", "--yes?"],about:"Remove the npm global CLI and caches. --purge also removes user settings and credentials. --yes confirms"},
     Spec {path:"telemetry status",command:"telemetry",prefix:"status",fields:&[],about:"Read the installation-wide telemetry preference"},
     Spec {path:"telemetry disable",command:"telemetry",prefix:"disable",fields:&[],about:"Stop telemetry collection and future uploads and clear unsent events"},
     Spec {path:"telemetry enable",command:"telemetry",prefix:"enable",fields:&[],about:"Enable telemetry for future activity"},
@@ -922,6 +925,7 @@ fn group_description(path: &str) -> &'static str {
         "effect" => "Edit ordered effects and their parameter keys",
         "history" => "Undo or redo Studio user edits in this session",
         "instance" => "Edit instance timing, geometry and ordered starts",
+        "cache" => "Inspect local storage and clean managed caches",
         "keyframe" => "Edit animation keys, selections and sampled outputs",
         "list" => "Add, duplicate, remove or reorder component-list items",
         "param" => "Set saved parameter values or restore source defaults",
@@ -935,7 +939,7 @@ fn group_description(path: &str) -> &'static str {
 
 fn default_command(path: &str) -> bool {
     path == "studio home" || crate::host::capabilities::standard_action(operation_id(path))
-        || matches!(path.split(' ').next().unwrap_or(path), "new" | "open" | "close" | "status" | "pack" | "unpack" | "capabilities" | "describe" | "skill" | "doctor" | "update" | "daemon" | "hook" | "auth" | "hub" | "cloud")
+        || matches!(path.split(' ').next().unwrap_or(path), "new" | "open" | "close" | "status" | "pack" | "unpack" | "capabilities" | "describe" | "skill" | "doctor" | "update" | "uninstall" | "cache" | "daemon" | "hook" | "auth" | "hub" | "cloud")
 }
 
 fn children(prefix: &str, standard: bool) -> Vec<Command> {
@@ -1131,6 +1135,24 @@ pub fn run(raw: &[OsString]) -> Result<()> {
         .find(|spec| spec.path == path)
         .context("Command required")?;
     MARKER_COMMAND.store(spec.command == "markers", Ordering::Relaxed);
+    if spec.command == "cache" {
+        let all = spec.prefix == "clean" && matches.get_flag("all");
+        if all { crate::host::storage::confirm("Clear all caches? The next launch may download rendering tools again.", matches.get_flag("yes"))?; }
+        let result = crate::host::storage::command(spec.prefix, all)?;
+        if text_output_enabled() {
+            println!("Cache: {}\nUpdates: {}", result["cacheDirectory"].as_str().unwrap(), result["updateDirectory"].as_str().unwrap());
+            for (name, size) in result["categories"].as_object().unwrap() { println!("{name}: {size} bytes"); }
+            println!("Total: {} bytes\nReclaimable: {} bytes\nRemoved: {} bytes", result["totalBytes"], result["reclaimableBytes"], result["removedBytes"]);
+            for path in result["skipped"].as_array().unwrap() { println!("Skipped: {path}"); }
+            return Ok(());
+        }
+        return output(&result);
+    }
+    if spec.command == "uninstall" {
+        let purge = matches.get_flag("purge");
+        crate::host::storage::confirm(if purge { "Uninstall MotionHarness and delete shared settings, credentials and telemetry data?" } else { "Uninstall MotionHarness and clear caches?" }, matches.get_flag("yes"))?;
+        return crate::host::updates::uninstall(purge);
+    }
     if spec.command == "telemetry" {
         let settings = match spec.prefix {
             "status" => crate::telemetry::settings()?,
@@ -1552,13 +1574,13 @@ pub fn command_name(raw: &[OsString]) -> Option<String> {
     if path.first() == Some(&"telemetry") { None } else { Some(path.join(" ")) }
 }
 
-pub fn is_telemetry_management(raw: &[OsString]) -> bool {
+pub fn is_local_management(raw: &[OsString]) -> bool {
     let mut args = raw.iter().skip(1);
     while let Some(arg) = args.next() {
         let Some(arg) = arg.to_str() else { return false; };
         if matches!(arg, "--project" | "--output-format") { let _ = args.next(); continue; }
         if arg.starts_with("--project=") || arg.starts_with("--output-format=") { continue; }
-        return arg == "telemetry";
+        return matches!(arg, "telemetry" | "cache" | "uninstall");
     }
     false
 }

@@ -178,9 +178,11 @@ impl Manager {
         Ok(())
     }
     pub async fn prepare_update(&self) -> Result<()> {
+        #[cfg(feature = "auth")]
+        if !self.home.verifications.lock().await.is_empty() { bail!("Close active publication previews first"); }
         let sessions=self.sessions.lock().await;
-        if !sessions.is_empty() || !self.operations.is_empty() {
-            bail!("Close active MotionHarness sessions and finish exports before updating");
+        if !sessions.is_empty() || !self.operations.is_empty() || self.home.tutorial.lock().await.is_some() || self.software_updates.is_running() {
+            bail!("Close active MotionHarness sessions and finish exports before continuing");
         }
         self.stopping.store(true, Ordering::SeqCst);
         Ok(())

@@ -70,7 +70,8 @@ test('real npm installation, PowerShell/CMD entry, missing packages, and awaited
   const env = await isolatedNpmEnv(directory, {
     prefix,
     registryUrl: url,
-    extra: { npm_config_fetch_retries: '0', MH_DAEMON_DIR: join(directory, 'daemon') },
+    extra: { npm_config_fetch_retries: '0', MH_DAEMON_DIR: join(directory, 'daemon'), MH_CACHE_DIR:join(directory,'resources'),
+      MH_SOFTWARE_UPDATE_DIR:join(directory,'updates'), MH_TELEMETRY_DATA_DIR:join(directory,'telemetry'), MH_SETTINGS_DIR:join(directory,'settings') },
   });
   const run = (program, args, extra = {}) => command(program, args, { cwd: directory, env, capture: true, ...extra });
   await packCliPackages({
@@ -235,4 +236,9 @@ try {
   assert.equal(timedOut.stdout,'');assert.match(JSON.parse(timedOut.stderr).error,/Update timed out.*Installation may be incomplete/s);
   await assert.rejects(readFile(join(prefix,'node_modules/@motionharness/.mh-update.lock')),{code:'ENOENT'});
   t.diagnostic('external updater Ctrl+C and timeout release the lock, await npm exit and report failure');
+  stallInstall=false;
+  await install(true);
+  const removed = await run(process.execPath,[launcher,'uninstall','--yes']);
+  assert.equal(JSON.parse(removed.stdout).uninstalled,true);
+  await assert.rejects(readFile(packageJson),{code:'ENOENT'});
 });

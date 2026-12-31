@@ -372,6 +372,45 @@ async fn candidate_bridge_report(latest: &str, previous: &Value, ctx: &Context) 
     read_bridge_report(&binary, latest, previous, ctx).await
 }
 
+async fn stop_idle(ctx: &Context) -> Result<()> {
+    if let Some(descriptor) = super::daemon::discover()? {
+        super::daemon::request(&descriptor, "POST", "/daemon/prepare-update", None)?;
+        while super::daemon::discover()?.is_some() { ctx.cancelled()?; tokio::time::sleep(Duration::from_millis(50)).await; }
+    }
+    Ok(())
+}
+
+pub fn uninstall(purge: bool) -> Result<()> {
+    let package = entry().context("Use the package manager that installed MotionHarness to uninstall it")?;
+    tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+        let ctx = Context {
+            cancel: CancellationToken::new(), signal: Default::default(),
+            deadline: Instant::now() + Duration::from_secs(120),
+            cwd: crate::platform::home()?, channel: Default::default(),
+        };
+        let location = installation(&package, &ctx).await?
+            .context("Use the original package manager to uninstall this non-global or linked installation")?;
+        if fs::canonicalize(resolve_binary(&package)?)? != fs::canonicalize(std::env::current_exe()?)? {
+            bail!("The running executable does not belong to this npm installation");
+        }
+        #[cfg(windows)]
+        let request = PathBuf::from(std::env::var_os("MH_WINDOWS_UPDATE_REQUEST").context("Run mh uninstall from the npm launcher")?);
+        #[cfg(unix)]
+        let _lock = installation_lock(&location.root, &ctx).await?;
+        stop_idle(&ctx).await?;
+        let mut summary = super::storage::uninstall(purge, &package)?;
+        summary["uninstalled"] = json!(true);
+        #[cfg(windows)]
+        return files::atomic_json(&request, &json!({"uninstall":true,"prefix":location.prefix,"root":location.root,"packageJson":package,"summary":summary,"json":!crate::cli::text_output_enabled(),"timeoutSeconds":120}));
+        #[cfg(unix)]
+        {
+            ctx.npm(&["uninstall", "--global", "--prefix", &location.prefix.to_string_lossy(), PACKAGE, "--ignore-scripts", "--no-audit", "--no-fund"]).await?;
+            if package.exists() { bail!("npm did not remove the MotionHarness installation"); }
+            crate::cli::output(&summary)
+        }
+    })
+}
+
 async fn update(package_json: &Path, options: &Options, ctx: &Context) -> Result<Value> {
     let original = files::json(package_json)?;
     let latest = ctx.latest().await?;
@@ -445,10 +484,7 @@ async fn update(package_json: &Path, options: &Options, ctx: &Context) -> Result
         Some(candidate)
     } else { None };
     ctx.cancelled()?;
-    if let Some(descriptor)=super::daemon::discover()? {
-        super::daemon::request(&descriptor,"POST","/daemon/prepare-update",None)?;
-        while super::daemon::discover()?.is_some() { ctx.cancelled()?; tokio::time::sleep(Duration::from_millis(50)).await; }
-    }
+    stop_idle(ctx).await?;
     #[cfg(windows)]
     {
         let request=PathBuf::from(std::env::var_os("MH_WINDOWS_UPDATE_REQUEST").context("Use the npm installation's mh command to update MotionHarness on Windows")?);
@@ -593,21 +629,25 @@ pub fn command(check: bool, json: bool, timeout_seconds: Option<&str>) -> Result
     Ok(())
 }
 
-async fn notify(package_json: PathBuf, ctx: Context) -> Result<()> {
-    let current = files::json(&package_json)?["version"]
-        .as_str()
-        .context("Invalid npm version")?
-        .to_owned();
+pub(super) fn notifier_cache(package_json: &Path) -> Result<PathBuf> {
     let home = crate::platform::home()?;
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .map(|path| path.join("mh"))
         .unwrap_or(if cfg!(windows){crate::platform::user_directory("cache", "Library/Caches/mh")?}else{home.join("Library/Caches/mh")});
-    let cache = base.join("updates").join(format!(
+    Ok(base.join("updates").join(format!(
         "{}.json",
         files::hash(package_json.to_string_lossy().as_bytes())
-    ));
+    )))
+}
+
+async fn notify(package_json: PathBuf, ctx: Context) -> Result<()> {
+    let current = files::json(&package_json)?["version"]
+        .as_str()
+        .context("Invalid npm version")?
+        .to_owned();
+    let cache = notifier_cache(&package_json)?;
     let now = super::studio::now();
     let cached = files::json(&cache).unwrap_or(Value::Null);
     let interval = if ctx.channel.is_custom() { super::software_updates::CUSTOM_INTERVAL } else { INTERVAL };
