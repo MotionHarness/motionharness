@@ -676,7 +676,7 @@ pub fn save(root: &Path, output: &Path) -> Result<Value> {
     collect_to(root, temporary.as_file_mut())?;
     temporary.as_file_mut().rewind()?;
     let package = inspect_with(temporary.as_file_mut(), &mut |_, _| Ok(()))?;
-    temporary.as_file().sync_all()?;
+    crate::platform::sync_file(temporary.as_file())?;
     crate::platform::persist_new_file(temporary, output)?;
     crate::platform::sync_directory(parent)?;
     Ok(
@@ -703,7 +703,7 @@ pub fn open_guarded(input:&Path,directory:&Path,commit:impl FnOnce(&Path,&dyn Fn
             .write(true)
             .open(path)?;
         std::io::copy(contents, &mut file)?;
-        file.sync_all()?;
+        crate::platform::sync_file(&file)?;
         Ok(())
     };
     let result = (|| -> Result<Value> {

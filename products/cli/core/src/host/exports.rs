@@ -888,7 +888,7 @@ pub fn save_artifact(path: &Path, mime: &str, output: &Path, move_artifact: bool
     }
     let temporary = tempfile::NamedTempFile::new_in(parent)?;
     let bytes = fs::copy(path, temporary.path())?;
-    temporary.as_file().sync_all()?;
+    crate::platform::sync_file(temporary.as_file())?;
     crate::platform::persist_new_file(temporary, output)?;
     crate::platform::sync_directory(parent)?;
     if move_artifact { let _ = fs::remove_file(path); }

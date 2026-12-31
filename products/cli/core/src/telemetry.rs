@@ -225,8 +225,33 @@ fn identity_in_directory(base: &Path, name: &str) -> std::io::Result<(String, bo
     options.mode(0o600);
     let mut file = options.open(&temporary)?;
     file.write_all(id.as_bytes())?;
-    file.sync_all()?;
-    let published = fs::hard_link(&temporary, &path);
+    crate::platform::sync_file(&file)?;
+    drop(file);
+    let published = match fs::hard_link(&temporary, &path) {
+        Ok(()) => Ok(()),
+        Err(error) if crate::platform::is_unsupported_hard_link_error(&error) => {
+            let mut direct = OpenOptions::new();
+            direct.write(true).create_new(true);
+            #[cfg(unix)]
+            direct.mode(0o600);
+            match direct.open(&path) {
+                Ok(mut out) => {
+                    if let Err(write_error) = out
+                        .write_all(id.as_bytes())
+                        .and_then(|()| crate::platform::sync_file(&out))
+                    {
+                        drop(out);
+                        let _ = fs::remove_file(&path);
+                        Err(write_error)
+                    } else {
+                        Ok(())
+                    }
+                }
+                Err(open_error) => Err(open_error),
+            }
+        }
+        Err(error) => Err(error),
+    };
     let _ = fs::remove_file(temporary);
     match published {
         Ok(()) => Ok((id, true)),

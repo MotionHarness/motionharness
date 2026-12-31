@@ -178,7 +178,7 @@ pub fn sequence(
         .with_context(|| format!("Cannot claim preview output {}", manifest_path.display()))?;
     *claimed = true;
     claim.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
-    claim.sync_all()?;
+    crate::platform::sync_file(&claim)?;
     drop(claim);
     let result = (|| -> Result<()> {
         let mut captured = project_request(

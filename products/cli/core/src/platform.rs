@@ -107,9 +107,21 @@ pub fn state_directory(purpose: &'static str, variable: &str, default: impl FnOn
     Ok(entry)
 }
 
+#[cfg(unix)]
+use mh_project_store::platform::persist_file_noclobber;
+#[cfg(any(feature = "auth", test))]
+pub use mh_project_store::platform::{is_unsupported_lock_error, project_lock_file};
 pub use mh_project_store::platform::{
-    is_link, lock_contended, portable_path, process_alive, sync_directory, validate_relative,
+    is_link, is_unsupported_hard_link_error, lock_contended, portable_path, process_alive,
+    sync_directory, sync_file, validate_relative,
 };
+
+pub async fn sync_tokio_file(file: &tokio::fs::File) -> std::io::Result<()> {
+    let std_file = file.try_clone().await?.into_std().await;
+    tokio::task::spawn_blocking(move || sync_file(&std_file))
+        .await
+        .map_err(std::io::Error::other)?
+}
 
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn ownership_hint(path: &Path, account: &str) -> String {
@@ -214,12 +226,14 @@ pub fn move_new_file(source: &Path, target: &Path) -> Result<bool> {
 
 pub fn persist_new_file(temporary: tempfile::NamedTempFile, target: &Path) -> Result<()> {
     #[cfg(windows)]
-    let result = windows::publish_file(temporary.path(), target);
+    let result = {
+        let temp_path = temporary.into_temp_path();
+        windows::publish_file(&temp_path, target).map(|()| {
+            let _ = temp_path.keep();
+        })
+    };
     #[cfg(unix)]
-    let result: Result<()> = temporary
-        .persist_noclobber(target)
-        .map(|_| ())
-        .map_err(|error| error.error.into());
+    let result: Result<()> = persist_file_noclobber(temporary, target).map_err(Into::into);
     match result {
         Ok(()) => Ok(()),
         Err(error) => {
@@ -645,5 +659,58 @@ mod transfer_tests {
             let command = macos_url_command(url, handler, renderer);
             assert_eq!(command.get_args().collect::<Vec<_>>(), [url]);
         }
+    }
+
+    #[test]
+    fn nas_storage_primitives_work_on_configured_storage_root() -> Result<()> {
+        use fs2::FileExt;
+        use std::io::Write;
+        let (root, cleanup) = match std::env::var("MH_SMB_TEST_DIR") {
+            Ok(base) if !base.trim().is_empty() => {
+                let dir = PathBuf::from(base).join(format!("mh-cli-{}", uuid::Uuid::new_v4()));
+                fs::create_dir_all(&dir)?;
+                (dir.clone(), Some(dir))
+            }
+            _ => {
+                let tmp = tempfile::tempdir()?;
+                (tmp.keep(), None)
+            }
+        };
+        let result = (|| -> Result<()> {
+            let lock_path = root.join(".mh").join("writer.lock");
+            fs::create_dir_all(lock_path.parent().unwrap())?;
+            let lock = project_lock_file(&lock_path)?;
+            if let Err(error) = lock.try_lock_exclusive() {
+                if !is_unsupported_lock_error(&error) {
+                    return Err(error.into());
+                }
+            }
+            drop(lock);
+
+            let out = root.join("published.bin");
+            let mut temp = tempfile::NamedTempFile::new_in(&root)?;
+            temp.write_all(b"v1")?;
+            sync_file(temp.as_file())?;
+            persist_new_file(temp, &out)?;
+            assert_eq!(fs::read(&out)?, b"v1");
+
+            let moved_src = root.join("staged.bin");
+            let moved_dst = root.join("export.bin");
+            fs::write(&moved_src, b"export")?;
+            assert!(move_new_file(&moved_src, &moved_dst)?);
+            assert_eq!(fs::read(&moved_dst)?, b"export");
+
+            let rep_src = root.join("next.bin");
+            fs::write(&rep_src, b"v2")?;
+            #[cfg(windows)]
+            windows::replace_file(&rep_src, &out)?;
+            #[cfg(unix)]
+            fs::rename(&rep_src, &out)?;
+            assert_eq!(fs::read(&out)?, b"v2");
+            sync_directory(&root)?;
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(cleanup.as_deref().unwrap_or(&root));
+        result
     }
 }

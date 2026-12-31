@@ -419,7 +419,7 @@ impl Session {
             {
                 let staged = tokio::fs::OpenOptions::new().read(true).write(cfg!(windows))
                     .open(&temporary).await.context("Cannot open staged export for syncing")?;
-                staged.sync_all().await.context("Cannot flush staged export")?;
+                crate::platform::sync_tokio_file(&staged).await.context("Cannot flush staged export")?;
             }
             tokio::fs::rename(&temporary, &path).await.context("Cannot publish export artifact")?;
             self.exports.lock().await.end_upload(id, Some(path))?;

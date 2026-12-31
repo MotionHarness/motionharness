@@ -1,5 +1,14 @@
 use anyhow::{bail, Context, Result};
-pub use mh_managed_assets::fs_util::{is_link, lock_contended, lock_file, rename_new};
+pub use mh_managed_assets::fs_util::{
+    file_identity, is_hardlinked, is_link, is_network_path, is_unsupported_hard_link_error,
+    is_unsupported_lock_error, is_unsupported_permissions_error, is_unsupported_symlink_error,
+    is_unsupported_sync_error, lock_contended, lock_file, persist_file_noclobber,
+    persist_path_noclobber, project_lock_file, rename_new, sync_file,
+};
+#[cfg(windows)]
+pub use mh_managed_assets::fs_util::{
+    create_new_no_follow, extended_path, handle_path, is_remote_path, open_directory_handle,
+};
 use std::{
     fs::{self, File},
     path::{Path, PathBuf},
@@ -61,20 +70,72 @@ pub fn process_alive(pid: u32) -> bool {
 }
 
 pub fn sync_directory(path: &Path) -> Result<()> {
-    #[cfg(unix)]
-    File::open(path)?.sync_all()?;
-    #[cfg(windows)]
-    let _ = path;
+    mh_managed_assets::fs_util::sync_directory(path)?;
+    Ok(())
+}
+
+fn copy_dir_recursive(source: &Path, target: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(target)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let src = entry.path();
+        let dst = target.join(entry.file_name());
+        let meta = fs::symlink_metadata(&src)?;
+        if is_link(&meta) {
+            let link_target = fs::read_link(&src)?;
+            #[cfg(unix)]
+            let linked = std::os::unix::fs::symlink(&link_target, &dst);
+            #[cfg(windows)]
+            let linked = if fs::metadata(&src).is_ok_and(|m| m.is_dir()) {
+                std::os::windows::fs::symlink_dir(&link_target, &dst)
+            } else {
+                std::os::windows::fs::symlink_file(&link_target, &dst)
+            };
+            if linked.is_err() {
+                let resolved = fs::metadata(&src)?;
+                if resolved.is_dir() {
+                    copy_dir_recursive(&src, &dst)?;
+                } else if resolved.is_file() {
+                    fs::copy(&src, &dst)?;
+                }
+            }
+        } else if meta.is_dir() {
+            copy_dir_recursive(&src, &dst)?;
+        } else if meta.is_file() {
+            fs::copy(&src, &dst)?;
+        }
+    }
     Ok(())
 }
 
 pub fn link_directory(source: &Path, target: &Path) -> Result<()> {
     #[cfg(windows)]
     if source.exists() {
-        junction::create(source, target)?;
+        if !is_remote_path(source) && !is_remote_path(target) {
+            match junction::create(source, target) {
+                Ok(()) => return Ok(()),
+                Err(_) => {
+                    let _ = fs::remove_dir(target);
+                }
+            }
+        }
+        match std::os::windows::fs::symlink_dir(source, target) {
+            Ok(()) => return Ok(()),
+            Err(error) if is_unsupported_symlink_error(&error) => {
+                copy_dir_recursive(source, target)?;
+                return Ok(());
+            }
+            Err(error) => return Err(error.into()),
+        }
     }
     #[cfg(unix)]
-    std::os::unix::fs::symlink(source, target)?;
+    match std::os::unix::fs::symlink(source, target) {
+        Ok(()) => {}
+        Err(error) if is_unsupported_symlink_error(&error) => {
+            copy_dir_recursive(source, target)?;
+        }
+        Err(error) => return Err(error.into()),
+    }
     Ok(())
 }
 
@@ -148,19 +209,22 @@ pub fn validate_relative(path: &str) -> Result<()> {
 }
 
 #[cfg(windows)]
-pub fn replace_file(source: &Path, target: &Path) -> Result<()> {
+fn wide_long_path(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
+    extended_path(path)
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+#[cfg(windows)]
+pub fn replace_file(source: &Path, target: &Path) -> Result<()> {
     use windows_sys::Win32::Storage::FileSystem::{
         MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
     };
-    let encode = |path: &Path| {
-        path.as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect::<Vec<_>>()
-    };
-    let source_wide = encode(source);
-    let target_wide = encode(target);
+    let source_wide = wide_long_path(source);
+    let target_wide = wide_long_path(target);
     let ok = unsafe {
         MoveFileExW(
             source_wide.as_ptr(),
