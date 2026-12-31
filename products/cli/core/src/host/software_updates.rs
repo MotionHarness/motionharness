@@ -141,7 +141,7 @@ impl Default for Service {
         }
     }
 }
-fn directory() -> Result<PathBuf> {
+pub(super) fn directory() -> Result<PathBuf> {
     let base = match std::env::var_os("MH_SOFTWARE_UPDATE_DIR") {
         Some(path) => PathBuf::from(path),
         None => {
@@ -306,6 +306,7 @@ impl Service {
             }
             return Ok(());
         }
+        let _lease = super::storage::update_lease(&path)?;
         self.last_attempt.store(now, Ordering::SeqCst);
         let download = download || policy(&policy_file()?)["autoDownload"] == true;
         let request = path.join("check.json");

@@ -105,12 +105,24 @@ Studio 的“软件更新”入口位于工程下拉菜单右侧。有新版时�
 已有工程需要 `package.json` 和 `pnpm-lock.yaml`。缺少锁文件时，先在工程目录运行
 `pnpm install --ignore-workspace --ignore-scripts` 安装依赖并生成锁文件，再重试 `mh open`。
 
+## 存储与卸载
+
+Studio 的「工程菜单 → Studio 设置 → 存储管理」显示可清理空间，可清理无用缓存或打开缓存目录。也可以运行：
+
+- `mh cache status` 查看目录、各类缓存的逻辑字节数和预计可清理空间。硬链接或磁盘压缩会影响实际释放空间。
+- `mh cache clean` 清理闲置旧版本、过期的临时文件和不再需要的更新包。正式版启动守护进程时也会在后台执行，保留当前运行资源、最近使用的一份历史运行资源、当前渲染引擎、待安装包和上一份回退备份。
+- `mh cache clean --all` 关闭工程后清空受管理的缓存，包括当前运行资源和待安装包。下次使用可能需要联网重新下载渲染引擎。
+- `mh uninstall` 清理缓存及更新备份，卸载当前 npm 全局安装，保留个人设置和登录信息。`mh uninstall --purge` 还会删除共享的本地设置、认证和使用统计数据。直接运行 `npm uninstall` 不会触发上述清理。
+
+全量清理和卸载会先要求确认，非交互调用需明确传入 `--yes`。有工程或任务仍在使用时，会拒绝操作。其他安装来源请使用原包管理器卸载。
+清理只处理当前配置目录中可识别的资源，保留工程、素材和导出文件。首页的「从最近列表移除」只移除记录。「移至废纸篓」会显示路径和文件大小，确认后移走整个工程目录，目录外的文件不受影响。
+
 ## 命令分层
 
 - 工作流：`new / open / close / status / inspect / preview / render / pack / unpack`。
 - 工程与编辑：`project / param / instance / list / keyframe / camera / effect / table / asset / component / history / checkpoint / batch`。
 - Studio 控制：`studio sessions / studio control`。
-- 运行与发现：`daemon / capabilities / describe / skill / doctor / update`。
+- 运行与发现：`daemon / capabilities / describe / skill / doctor / update / cache / uninstall`。
 - 可选桥接：`bridge davinci install / status / send / update / restore / uninstall`。
 - MotionHarness 账户（构建启用 `auth` 时）：`auth login / auth wait / auth status / auth logout`，独立于工程和 daemon。
 - 模板社区：`hub submit / hub status / hub list / hub retry / hub cancel`。正式发行包包含账户授权、Hub 投稿和 Studio 社区入口。

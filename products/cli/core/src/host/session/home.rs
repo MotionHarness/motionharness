@@ -395,6 +395,15 @@ impl Manager {
                 }
                 json!({"title":title,"recent":self.recent_projects(&origin).await})
             }
+            "project/sizes" => {
+                let directories = parse_directories(&input)?;
+                let entries = self.entries.lock().await;
+                for directory in &directories {
+                    if !entries.is_recent(directory) { bail!("Project is no longer in recent projects"); }
+                }
+                drop(entries);
+                tokio::task::spawn_blocking(move || json!(directories.iter().map(|d| super::super::storage::bytes(d).ok()).collect::<Vec<_>>())).await?
+            }
             "project/delete" => {
                 let directories = parse_directories(&input)?;
                 let deleted = self.delete_projects(&directories).await?;
@@ -529,6 +538,7 @@ impl Manager {
                     .with_context(|| format!("Project is not registered in Studio: {}", directory.display()))?;
                 let canonical = fs::canonicalize(&registered)
                     .with_context(|| format!("Project directory not found: {}", registered.display()))?;
+                if crate::platform::is_link(&fs::symlink_metadata(&registered)?) { bail!("Cannot trash a linked project directory"); }
                 validate_deletable_project(&canonical)?;
                 if seen.insert(canonical.clone()) {
                     targets.push((token, registered, canonical));

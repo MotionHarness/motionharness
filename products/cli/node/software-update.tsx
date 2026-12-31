@@ -47,7 +47,7 @@ export function SoftwareUpdateButton({ request, currentVersion, clientId, naviga
   const text = (source: string) => localizeMessage(source, locale);
   const [open, setOpen] = useState(false), [status, setStatus] = useState<SoftwareUpdateStatus>();
   const [pending, setPending] = useState(false), [error, setError] = useState<{ message: string; checking: boolean }>();
-  const navigating = useRef(false), mounted = useRef(true), started = useRef(false), acknowledged = useRef<number>();
+  const navigating = useRef(false), mounted = useRef(true), started = useRef(false), acknowledged = useRef<number | undefined>(undefined);
   const opener = useRef<HTMLButtonElement | null>(null);
   const callbacks = useRef({ navigate }); callbacks.current = { navigate };
   const accept = (next: SoftwareUpdateStatus) => {

@@ -15,7 +15,7 @@ import {
 import { Input } from '@motionharness/ui/input';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@motionharness/ui/tooltip';
 import { Empty, TypeBadge, matchesVersion, templateLink } from '@motionharness/studio/template-community';
-import { errorText, type Copy as CopyFn, type HomeRequest, type RecentProject } from './studio-home-client.js';
+import { errorText, formatBytes, type Copy as CopyFn, type HomeRequest, type RecentProject } from './studio-home-client.js';
 
 type ProjectFilter = 'all' | 'standard' | 'pro';
 type ProjectSort = 'recent' | 'name';
@@ -91,6 +91,15 @@ export function RecentProjectsSection({
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState('');
   const [deleting, setDeleting] = useState<RecentProject[]>([]);
+  const [sizes, setSizes] = useState<(number | null)[]>();
+  useEffect(() => {
+    if (!deleting.length) return;
+    const controller = new AbortController();
+    void request<(number | null)[]>('project/sizes', {directories: deleting.map(item => item.directory)}, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setSizes(result); })
+      .catch(() => { if (!controller.signal.aborted) setSizes([]); });
+    return () => controller.abort();
+  }, [deleting, request]);
   const [deleteError, setDeleteError] = useState('');
   const noticeTimer = useRef<number | undefined>(undefined);
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -265,6 +274,7 @@ export function RecentProjectsSection({
 
   const beginDelete = (targets: RecentProject[]) => {
     if (targets.length === 0) return;
+    setSizes(undefined);
     setDeleting(targets);
     setDeleteError('');
   };
@@ -600,14 +610,14 @@ export function RecentProjectsSection({
         </DialogTitle>
         <DialogDescription>
           {copy(
-            '这会将整个工程目录及其中的所有文件（包括源码与素材）移至系统废纸篓，不会影响已发布到社区的模板。',
-            'This moves the entire project directory and all files inside it (including source code and assets) to your system Trash. Published community templates are unaffected.',
+            '这会将整个工程目录及其中的所有文件（包括源码与素材）移至系统废纸篓。目录外的素材、导出文件和已发布的模板不受影响。',
+            'This moves the entire project directory and all files inside it (including source code and assets) to your system Trash. External media, exports outside this folder and published templates are unaffected.',
           )}
         </DialogDescription>
         <ul className="home-delete-list">
-          {deleting.map(item => (
+          {deleting.map((item, index) => (
             <li key={item.directory}>
-              <strong>{projectTitle(item, copy)}</strong>
+              <strong>{projectTitle(item, copy)} · {sizes === undefined ? copy('正在计算…', 'Calculating…') : sizes[index] == null ? copy('大小未知', 'Size unavailable') : formatBytes(sizes[index])}</strong>
               <code>{item.directory}</code>
             </li>
           ))}

@@ -320,6 +320,10 @@ export function isEligibleUpdate(target, current, channel) {
 
 export async function prepare(request, signal) {
   const ctx = await context(request, signal);
+  try { return await prepareRelease(request, ctx, signal); }
+  finally { await rm(join(request.directory, 'npm-cache'), {recursive:true, force:true}).catch(() => {}); }
+}
+async function prepareRelease(request, ctx, signal) {
   const currentVersion = request.currentVersion;
   const channel = normalizeChannel(request.channel);
   const metadata = JSON.parse(await ctx.execute(['view', `${PACKAGE}@${channel.tag}`, 'version', '--json', '--prefer-online', '--global', ...registryArgs(channel)]));
@@ -699,6 +703,11 @@ export async function serveUpdate(request) {
     const oldBackup = await json(join(request.directory, 'previous.json')).catch(() => null);
     await atomicJson(join(request.directory, 'previous.json'), { backup }).catch(() => {});
     if (oldBackup?.backup && dirname(oldBackup.backup) === dirname(location.entry) && /^\.cli-previous-[\da-f-]+$/.test(oldBackup.backup.split(/[\\/]/).at(-1))) await rm(oldBackup.backup, { recursive: true, force: true }).catch(() => {});
+    const stage = relative(request.directory, prepared.entry).split(/[\\/]/)[0];
+    if (/^stage-[\da-f-]+$/.test(stage)) {
+      await rm(join(request.directory, stage), {recursive:true, force:true}).catch(() => {});
+      await rm(join(request.directory, 'prepared.json'), {force:true}).catch(() => {});
+    }
     await result({ phase: 'complete', ...say(`Updated to ${prepared.version}. Returning to your project.`, `已更新到 ${prepared.version}，正在返回工程。`), installedVersion: prepared.version });
   } catch (error) {
     guard?.stdin.end();
@@ -719,6 +728,7 @@ export async function serveUpdate(request) {
     }
     if (!server) throw error;
   } finally {
+    await rm(join(request.directory, 'npm-cache'), {recursive:true, force:true}).catch(() => {});
     guard?.stdin.end(); await unlock();
     process.removeListener('SIGINT', cancel); process.removeListener('SIGTERM', cancel);
   }

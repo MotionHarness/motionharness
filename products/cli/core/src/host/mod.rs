@@ -30,6 +30,7 @@ mod scaffold;
 pub mod recovery;
 pub mod session;
 pub mod studio;
+pub mod storage;
 pub mod software_updates;
 pub mod updates;
 pub mod workspace;

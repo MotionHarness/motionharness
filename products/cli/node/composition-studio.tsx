@@ -6,6 +6,7 @@ import { applyHostLocale, getLocale, initializeBrowserI18n, setLocale, subscribe
 import { Studio, createHttpProjectSession, type StudioHandle, type StudioTheme, type StudioProjectAction } from '@motionharness/studio';
 import { ProjectLaunchDialog, ProjectSavePanel, saveProjectFile, StudioThemeProvider, installStudioTelemetry, createStudioTelemetryController, TelemetryControls, restoreTutorialHandoff, useLocalExportCapabilities, createDiscardInputConfirmation, DiscardInputDialog, sessionExportDismissal } from '@motionharness/studio/local';
 import { createProjectRecovery } from './project-recovery.js';
+import { StorageSettings } from './storage.js';
 import { SoftwareUpdateButton } from './software-update.js';
 import { ProjectHomeActions, createCloudReviewer, createProjectPublisher, hubEnabled, hubTemplatesUrl, isDemo, localHome } from './project-home-actions.js';
 import { StudioProjectTopbar, publicationPreviewFeatures } from './studio-project-topbar.js';
@@ -105,7 +106,7 @@ export async function mountCompositionHost(options: { composition: Composition<a
         acknowledgeWelcome={acknowledgeWelcome} managedTutorial={demo} openingAnimation={openingAnimation} onStartQuickStart={!demo&&!publication&&tutorialUrl?()=>void openHome(tutorialUrl):undefined}
         topbarActions={publication?undefined:({busy})=><StudioProjectTopbar busy={busy} templates={!demo} publishProject={publish}
           cloudReview={cloudReviewer ? () => cloudReviewer(async()=>{await studio.current?.prepareProjectArchive();}) : undefined}/>}
-        hostActions={!telemetry?undefined:clientId => <><ProjectHomeActions prepare={async()=>{await studio.current?.prepareProjectReopen();await project.transport.flush();}} navigate={navigate}/>{navigationError&&<span className="studio-product-notice" role="alert">{navigationError}</span>}<TelemetryControls controller={telemetry}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={navigate}/></>}
+        hostActions={!telemetry?undefined:clientId => <><ProjectHomeActions prepare={async()=>{await studio.current?.prepareProjectReopen();await project.transport.flush();}} navigate={navigate}/>{navigationError&&<span className="studio-product-notice" role="alert">{navigationError}</span>}<TelemetryControls controller={telemetry}/><StorageSettings request={project.request}/><SoftwareUpdateButton request={project.request} currentVersion={meta('mh-version') ?? ''} clientId={clientId} navigate={navigate}/></>}
         projectRecovery={!demo&&recovery ? { ...recoveryState, reopen: recovery.reopen } : undefined}
         onContextChange={() => {
           if (!restored || !studio.current || project.getSnapshot().connection !== 'connected') return;

@@ -863,6 +863,17 @@ impl Session {
                 "/api/preview/prepare" | "/api/preview/ack" | "/api/studio/preferences") {
             bail!("This is a read-only publication preview");
         }
+        if let Some(operation) = path.strip_prefix("/api/storage/") {
+            ensure!(origin == local_origin && !self.is_publication_preview() && self.tutorial_directory.is_none(), "Storage is available only in local Studio");
+            let action = match (request.method().as_str(), operation) {
+                ("GET", "status") => "status",
+                ("POST", "clean") => "clean",
+                ("POST", "reveal") => "reveal",
+                _ => bail!("Invalid storage request"),
+            };
+            let result = tokio::task::spawn_blocking(move || super::storage::command(action, false)).await??;
+            return Ok(Json(result).into_response());
+        }
         if let Some(operation) = path.strip_prefix("/api/software-update/") {
             let method = request.method().as_str();
             if !(method == "GET" && operation == "status" || method == "POST" && matches!(operation, "check" | "start" | "preferences" | "acknowledge")) { bail!("Invalid software update request"); }

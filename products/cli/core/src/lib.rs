@@ -115,7 +115,7 @@ pub fn main_with_build_info(info: build_info::BuildInfo) {
         if let Err(error) = cli::run(&args) { eprintln!("{error:#}"); std::process::exit(1); }
         return;
     }
-    if cli::is_telemetry_management(&args) {
+    if cli::is_local_management(&args) {
         if let Err(error) = cli::run(&args) {
             eprintln!("{}", serde_json::json!({"error":format!("{error:#}")}));
             std::process::exit(1);

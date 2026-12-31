@@ -109,7 +109,9 @@ pub(crate) fn configured_cache_base(override_path: Option<PathBuf>, home: Option
 }
 
 pub(crate) fn cache_base() -> Result<PathBuf> {
-    Ok(cache_directory()?.path)
+    let base = cache_directory()?.path;
+    crate::host::storage::protect(&base)?;
+    Ok(base)
 }
 
 pub fn cache_directory() -> Result<crate::platform::StateDirectory> {
@@ -347,6 +349,7 @@ fn materialize(
     let root = runtime.join(hash);
     let _lock = acquire_lock(&runtime.join(format!("{hash}.lock")), deadline)
         .with_context(|| format!("Could not acquire the runtime cache lock at {}", root.display()))?;
+    let _ = _lock.set_modified(std::time::SystemTime::now());
     match fs::symlink_metadata(&root) {
         Ok(_) => {
             validate_cached(&root, &files, deadline)?;

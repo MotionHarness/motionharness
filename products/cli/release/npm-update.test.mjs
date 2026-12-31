@@ -306,3 +306,39 @@ test('post-install compatibility must match the candidate and unfinished native 
   const changed=await bridgeNpm(t,'bad-installed'),before=await readFile(changed.record);const failure=await changed.run(['update','--output-format','json']);assert.equal(failure.code,1);assert.match(failure.stderr,/compatibility differs from the verified candidate/);assert.equal(await readFile(changed.probes,'utf8'),'candidate\ninstalled\n');assert.deepEqual(await readFile(changed.record),before);
   const pending=await bridgeNpm(t);await json(join(pending.componentRoot,'native-install.pending.json'),{token:'pending-fixture'});const entryBefore=await readFile(pending.entry);const blocked=await pending.run(['update','--output-format','json']);assert.equal(blocked.code,1);assert.equal(JSON.parse(blocked.stdout).code,'INSTALLATION_REPAIR_REQUIRED');assert(!(await pending.readCalls()).some(args=>args[0]==='install'));assert.deepEqual(await readFile(pending.entry),entryBefore);
 });
+
+for (const purge of [false, true]) test(`npm uninstall removes only the verified installation (purge=${purge})`, {skip,timeout:60000}, async t => {
+  const f = await launcherFixture(t);
+  const settings = join(f.directory,'settings');
+  const env = await isolatedNpmEnv(f.directory, {
+    prefix:f.prefix, registryUrl:'http://127.0.0.1:1/', baseEnv:f.env,
+    extra:{HOME:f.directory,MH_SETTINGS_DIR:settings,MH_AUTH_DIR:join(f.directory,'auth'),MH_CACHE_DIR:join(f.directory,'mh cache'),MH_SOFTWARE_UPDATE_DIR:join(f.directory,'updates')},
+  });
+  const run = args => capture(f.launcher,args,env).done;
+  await mkdir(settings,{mode:0o700});
+  const auth = join(env.MH_AUTH_DIR,'a'.repeat(64) + '.json');
+  const policy = join(env.MH_TELEMETRY_DATA_DIR,'policy.json');
+  const userFile = join(env.MH_TELEMETRY_DATA_DIR,'outbox','keep.json');
+  await mkdir(env.MH_AUTH_DIR,{mode:0o700});
+  await mkdir(join(env.MH_TELEMETRY_DATA_DIR,'outbox'),{recursive:true,mode:0o700});
+  await json(userFile,{keep:true});
+  await json(auth,{test:true});
+  await json(policy,{enabled:false});
+  const prefs = join(settings,'studio-preferences.json'), unrelated = join(settings,'personal.txt');
+  await json(prefs,{theme:'dark'});
+  await writeFile(unrelated,'keep');
+  assert.notEqual((await run(['uninstall','--purge'])).code,0);
+  const wrong = await capture(f.launcher,['uninstall','--yes'],{...env,npm_config_prefix:join(f.directory,'other')}).done;
+  assert.notEqual(wrong.code,0);
+  assert.equal(JSON.parse(await readFile(prefs)).theme,'dark');
+  const result = await run(['uninstall','--yes',...(purge?['--purge']:[])]);
+  assert.equal(result.code,0,result.stderr);
+  assert.equal(JSON.parse(result.stdout).uninstalled,true);
+  await assert.rejects(readFile(f.entry),{code:'ENOENT'});
+  assert.equal(await readFile(unrelated,'utf8'),'keep');
+  assert.equal(JSON.parse(await readFile(userFile)).keep,true);
+  for (const path of [prefs,auth,policy]) {
+    if (purge) await assert.rejects(readFile(path),{code:'ENOENT'});
+    else await readFile(path);
+  }
+});
