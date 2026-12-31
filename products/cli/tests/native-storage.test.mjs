@@ -58,7 +58,7 @@ test('Studio and CLI share storage totals and refuse full cleanup during editing
   const {cacheDirectory:base} = await f.run('cache','status');
   const tools = join(base,'browser');
   const entry = 'cef-0.0.1-darwin-arm64';
-  await mkdir(join(tools,entry),{recursive:true});
+  await mkdir(join(tools,entry),{recursive:true,mode:0o700});
   await writeFile(join(tools,entry,'.mh-asset-receipt.json'), JSON.stringify({version:1,entryName:entry,files:[]}));
   const session = await f.standardProject('storage-test');
   await f.until(async () => access(join(tools,entry)).then(() => false, () => true),'startup removed old CEF');
