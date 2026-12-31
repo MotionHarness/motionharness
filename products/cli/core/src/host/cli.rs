@@ -953,7 +953,7 @@ fn asset_command(session: &Value, state: &Value, args: &[String]) -> Result<()> 
                     .write(true)
                     .open(&destination)?;
                 file.write_all(&bytes)?;
-                file.sync_all()?;
+                crate::platform::sync_file(&file)?;
                 info.as_object_mut().unwrap().shift_remove("thumbnail");
                 info["output"] = json!(destination);
                 info["outputMime"] = json!("image/png");

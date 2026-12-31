@@ -610,6 +610,8 @@ pub fn replace_file(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
+pub use mh_managed_assets::fs_util::is_remote_path;
+
 pub fn move_new_file(source: &Path, target: &Path) -> io::Result<bool> {
     let (from, to) = (file_path(source), file_path(target));
     unsafe {
@@ -620,7 +622,15 @@ pub fn move_new_file(source: &Path, target: &Path) -> io::Result<bool> {
                 _ => Ok(false),
             };
         }
-        if inherit_parent_permissions(&to).is_err() {
+        if let Err(error) = inherit_parent_permissions(&to) {
+            if is_remote_path(target)
+                || matches!(
+                    error.raw_os_error().map(|code| code as u32),
+                    Some(ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED)
+                )
+            {
+                return Ok(true);
+            }
             if MoveFileExW(to.as_ptr(), from.as_ptr(), MOVEFILE_WRITE_THROUGH) != 0 {
                 return Ok(false);
             }

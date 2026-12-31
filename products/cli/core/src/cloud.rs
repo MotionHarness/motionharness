@@ -134,11 +134,25 @@ fn connect(link: Option<&Link>, requested: Option<String>) -> Result<Hub> {
 
 fn lock(root: &Path) -> Result<fs::File> {
     #[cfg(windows)]
-    crate::platform::windows::protect_project_directory(&root.join(".mh"))?;
+    let lock = if crate::platform::windows::is_remote_path(root) {
+        fs::create_dir_all(root.join(".mh"))?;
+        crate::platform::project_lock_file(&root.join(".mh/cloud.lock"))?
+    } else {
+        crate::platform::windows::protect_project_directory(&root.join(".mh"))?;
+        crate::platform::lock_file_in_private_directory(&root.join(".mh/cloud.lock"))?
+    };
     #[cfg(unix)]
-    fs::create_dir_all(root.join(".mh"))?;
-    let lock = crate::platform::lock_file_in_private_directory(&root.join(".mh/cloud.lock"))?;
-    fs2::FileExt::try_lock_exclusive(&lock).context("Another mh cloud command is running for this project; wait for it to finish")?;
+    let lock = {
+        fs::create_dir_all(root.join(".mh"))?;
+        crate::platform::project_lock_file(&root.join(".mh/cloud.lock"))?
+    };
+    match fs2::FileExt::try_lock_exclusive(&lock) {
+        Ok(()) => {}
+        Err(error) if crate::platform::is_unsupported_lock_error(&error) => {}
+        Err(error) => {
+            return Err(error).context("Another mh cloud command is running for this project; wait for it to finish");
+        }
+    }
     Ok(lock)
 }
 
@@ -163,7 +177,7 @@ fn pack(root: &Path) -> Result<Packed> {
     fs::create_dir_all(&directory)?;
     let temporary = tempfile::Builder::new().prefix(".mh-cloud-").suffix(".vmg").tempfile_in(&directory)?;
     archive::ProjectFiles::publication(root)?.write_archive(temporary.as_file())?;
-    temporary.as_file().sync_all()?;
+    crate::platform::sync_file(temporary.as_file())?;
     let (bytes, sha256) = hub::source(temporary.path())?;
     Ok(Packed { file: temporary.into_temp_path(), bytes, sha256 })
 }
@@ -1292,5 +1306,26 @@ mod tests {
         assert_eq!(title(root, &json!({"title":" Launch\n video "})), "Launch video");
         assert_eq!(title(root, &json!({})), "产品发布");
         assert_eq!(title(root, &json!({"title":"😀".repeat(100)})).encode_utf16().count(), 160);
+    }
+
+    #[test]
+    fn cloud_lock_works_on_configured_storage_root() -> Result<()> {
+        let dir = match std::env::var("MH_SMB_TEST_DIR") {
+            Ok(base) if !base.trim().is_empty() => {
+                let path = PathBuf::from(base).join(format!("mh-cloud-{}", uuid::Uuid::new_v4()));
+                fs::create_dir_all(&path)?;
+                path
+            }
+            _ => tempfile::tempdir()?.keep(),
+        };
+        let result = (|| -> Result<()> {
+            let guard = lock(&dir)?;
+            drop(guard);
+            let reopened = lock(&dir)?;
+            drop(reopened);
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&dir);
+        result
     }
 }

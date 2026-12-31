@@ -83,7 +83,8 @@ impl ImageOutput {
         match self {
             Self::Apng { writer, .. } => writer.finish()?,
             Self::Sequence { writer, .. } => {
-                writer.finish()?.sync_all()?;
+                let finished = writer.finish()?;
+                crate::platform::sync_file(&finished)?;
             }
         }
         Ok(())

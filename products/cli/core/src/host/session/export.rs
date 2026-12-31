@@ -379,7 +379,7 @@ impl Session {
                 if size>1024*1024*1024||self.exports.lock().await.read(id)?["cancelRequested"]==true{bail!("Export upload cancelled or exceeds its limit");}
                 file.write_all(&chunk).await?;
             }
-            if size==0{bail!("Export artifact is empty");}file.sync_all().await?;drop(file);
+            if size==0{bail!("Export artifact is empty");}crate::platform::sync_tokio_file(&file).await?;drop(file);
             self.verify_export(id).await?;
             if self.exports.lock().await.read(id)?["cancelRequested"]==true{bail!("Export cancelled before saving");}
             tokio::fs::rename(&temporary,&path).await?;Ok(())

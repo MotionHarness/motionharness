@@ -333,7 +333,7 @@ fn working_package(draft: &Draft, build: bool) -> Result<Package> {
     let path = staging.path().join("project.vmg");
     let originals = files.original_stamps(None)?;
     let archive = files.write_archive(fs::File::create(&path)?)?;
-    archive.sync_all()?;
+    crate::platform::sync_file(&archive)?;
     let (bytes, sha256) = hub::source(&path)?;
     let stamp = Some(files::ContentStamp::read(&path)?);
     let package = Package { key, bytes, sha256, stamp, originals };

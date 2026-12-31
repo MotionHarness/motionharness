@@ -1,4 +1,5 @@
 use crate::paths;
+#[cfg(not(windows))]
 use cap_std::{ambient_authority, fs::{Dir, OpenOptions}};
 use oxc::{
     allocator::Allocator,
@@ -124,6 +125,45 @@ pub fn format_typecheck_diagnostics(project_root: &Path, raw: &str) -> String {
     format_typecheck_diagnostics_to(project_root, None, raw)
 }
 
+fn write_confined_diagnostics_log(log_root: &Path, file_name: &str, raw: &str) -> std::io::Result<()> {
+    #[cfg(not(windows))]
+    {
+        let project_dir = Dir::open_ambient_dir(log_root, ambient_authority())?;
+        project_dir.create_dir_all(".tmp/build-diagnostics")?;
+        let log_path = format!(".tmp/build-diagnostics/{file_name}");
+        project_dir
+            .open_with(&log_path, OpenOptions::new().write(true).create_new(true))?
+            .write_all(raw.as_bytes())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        let is_reparse = |meta: &fs::Metadata| meta.file_attributes() & 0x400 != 0;
+        let root_meta = fs::symlink_metadata(log_root)?;
+        if !root_meta.is_dir() || is_reparse(&root_meta) {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "invalid log root"));
+        }
+        let mut dir = log_root.to_path_buf();
+        for seg in [".tmp", "build-diagnostics"] {
+            dir.push(seg);
+            match fs::symlink_metadata(&dir) {
+                Ok(meta) if meta.is_dir() && !is_reparse(&meta) => {}
+                Ok(_) => {
+                    return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "invalid diagnostics dir"));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&dir)?,
+                Err(error) => return Err(error),
+            }
+        }
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(0x0020_0000)
+            .open(dir.join(file_name))?
+            .write_all(raw.as_bytes())
+    }
+}
+
 pub fn format_typecheck_diagnostics_to(
     project_root: &Path,
     log_root: Option<&Path>,
@@ -149,12 +189,6 @@ pub fn format_typecheck_diagnostics_to(
     let log_root = log_root
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(project_root);
-    let Ok(project_dir) = Dir::open_ambient_dir(log_root, ambient_authority()) else {
-        return format!("{introduction}{raw}");
-    };
-    if project_dir.create_dir_all(".tmp/build-diagnostics").is_err() {
-        return format!("{introduction}{raw}");
-    }
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -163,11 +197,9 @@ pub fn format_typecheck_diagnostics_to(
     hasher.update(nanos.to_le_bytes());
     hasher.update(raw.as_bytes());
     let id = format!("{:x}", hasher.finalize());
-    let log_path = format!(".tmp/build-diagnostics/{}.log", &id[..16]);
-    if project_dir
-        .open_with(&log_path, OpenOptions::new().write(true).create_new(true))
-        .and_then(|mut file| file.write_all(raw.as_bytes()))
-        .is_err() {
+    let file_name = format!("{}.log", &id[..16]);
+    let log_path = format!(".tmp/build-diagnostics/{file_name}");
+    if write_confined_diagnostics_log(log_root, &file_name, raw).is_err() {
         return format!("{introduction}{raw}");
     }
     let mut counts: HashMap<String, usize> = HashMap::new();
@@ -286,5 +318,30 @@ mod tests {
         assert!(log_path.starts_with(".tmp/build-diagnostics/"));
         assert_eq!(fs::read_to_string(workspace.path().join(log_path)).unwrap(), raw);
         assert!(!snapshot.path().join(".tmp").exists());
+    }
+
+    #[test]
+    fn writes_diagnostics_log_on_configured_storage_root() {
+        let dir = match std::env::var("MH_SMB_TEST_DIR") {
+            Ok(base) if !base.trim().is_empty() => {
+                let path = std::path::PathBuf::from(base)
+                    .join(format!("mh-diag-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()));
+                fs::create_dir_all(&path).unwrap();
+                path
+            }
+            _ => tempfile::tempdir().unwrap().keep(),
+        };
+        let src = dir.join("src");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            src.join("draw.ts"),
+            "export function Draw() { return <div style={{ width: 10 }} />; }\n",
+        )
+        .unwrap();
+        let raw = "src/draw.ts(1,37): error TS1005: '>' expected.\n";
+        let formatted = format_typecheck_diagnostics(&dir, raw);
+        let ok = formatted.contains("Complete diagnostics: .tmp/build-diagnostics/");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(ok, "{formatted}");
     }
 }

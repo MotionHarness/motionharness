@@ -109,7 +109,7 @@ fn save_new(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
     let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path)
         .with_context(|| format!("Cannot create {}; choose a new output path", path.display()))?;
-    if let Err(error) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+    if let Err(error) = file.write_all(bytes).and_then(|_| crate::platform::sync_file(&file)) {
         drop(file);
         let _ = fs::remove_file(path);
         return Err(error.into());

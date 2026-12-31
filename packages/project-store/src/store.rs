@@ -373,4 +373,74 @@ mod tests {
         assert_eq!(reloaded.document["audio"][0]["start"], 1.25);
         Ok(())
     }
+
+    #[test]
+    fn project_store_and_atomic_directory_work_on_configured_storage_root() -> Result<()> {
+        let (dir_path, _temp, cleanup) = if let Ok(base) = std::env::var("MH_SMB_TEST_DIR") {
+            let trimmed = base.trim();
+            if !trimmed.is_empty() {
+                let path = PathBuf::from(trimmed).join(format!("mh-store-{}", uuid::Uuid::new_v4()));
+                fs::create_dir_all(&path)?;
+                (path.clone(), None, Some(path))
+            } else {
+                let tmp = tempfile::tempdir()?;
+                (tmp.path().to_path_buf(), Some(tmp), None)
+            }
+        } else {
+            let tmp = tempfile::tempdir()?;
+            (tmp.path().to_path_buf(), Some(tmp), None)
+        };
+
+        let result = (|| -> Result<()> {
+            let stage_name = format!("stage-{}", uuid::Uuid::new_v4());
+            let final_name = format!("final-{}", uuid::Uuid::new_v4());
+            let stage_dir = dir_path.join(&stage_name);
+            fs::create_dir_all(&stage_dir)?;
+            let config = json!({
+                "version": 3,
+                "projectType": "standard",
+                "runtimeVersion": 1,
+                "entry": "scene.js",
+                "width": 640,
+                "height": 360,
+                "duration": 4,
+                "fps": 30,
+            });
+            files::atomic_json(&stage_dir.join("mh.json"), &config)?;
+            fs::write(
+                stage_dir.join("scene.js"),
+                "export default () => ({ prepareFrame() {}, dispose() {} });\n",
+            )?;
+            let parent = cap_std::fs::Dir::open_ambient_dir(&dir_path, cap_std::ambient_authority())?;
+            platform::rename_new(
+                &parent,
+                std::ffi::OsStr::new(&stage_name),
+                std::ffi::OsStr::new(&final_name),
+            )?;
+            let project_dir = dir_path.join(&final_name);
+            let subproject = SubprojectId::new("nas-sub")?;
+            let mut store = ProjectStore::open(&project_dir, subproject.clone())?;
+            let schema = store.config().clone();
+            let receipt = store.apply_edit(
+                &schema,
+                &EditOperation {
+                    subproject_id: subproject,
+                    expected_revision: 0,
+                    command: "markers".into(),
+                    request: json!({
+                        "operation": "upsert",
+                        "markers": [{"id": "m1", "start": 0.5, "label": "NAS", "onResolve": "keep"}],
+                    }),
+                },
+            )?;
+            assert_eq!(receipt.revision, 1);
+            drop(store);
+            Ok(())
+        })();
+
+        if let Some(path) = cleanup {
+            let _ = fs::remove_dir_all(path);
+        }
+        result
+    }
 }

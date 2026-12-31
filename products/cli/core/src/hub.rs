@@ -236,7 +236,7 @@ pub(crate) fn atomic_copy(source: &Path, target: &Path) -> Result<()> {
     let parent = target.parent().context("Missing target directory")?;
     let staged = tempfile::NamedTempFile::new_in(parent)?;
     fs::copy(source, staged.path())?;
-    staged.as_file().sync_all()?;
+    crate::platform::sync_file(staged.as_file())?;
     staged.persist(target).map_err(|error| error.error)?;
     Ok(())
 }
@@ -332,7 +332,7 @@ pub(crate) fn package_local(
         }
         writer.finish()?;
     }
-    archive.as_file_mut().sync_all()?;
+    crate::platform::sync_file(archive.as_file())?;
     Ok(archive)
 }
 

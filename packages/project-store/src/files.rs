@@ -124,13 +124,14 @@ pub fn atomic_write_in(path: &Path, bytes: &[u8], temporary_directory: &Path) ->
 }
 
 pub fn publish_file(temporary: tempfile::NamedTempFile, path: &Path) -> Result<()> {
-    temporary.as_file().sync_all()?;
+    platform::sync_file(temporary.as_file())?;
     #[cfg(unix)]
     temporary.persist(path)?;
     #[cfg(windows)]
     {
-        let (_, temp_path) = temporary.keep()?;
+        let temp_path = temporary.into_temp_path();
         platform::replace_file(&temp_path, path)?;
+        let _ = temp_path.keep();
     }
     platform::sync_directory(
         path.parent()
@@ -166,23 +167,59 @@ fn migrate_legacy_state_dir(root: &Path) -> Result<()> {
     Ok(())
 }
 
+fn write_new_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    if let Err(error) = file
+        .write_all(bytes)
+        .and_then(|()| platform::sync_file(&file))
+    {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(())
+}
+
 impl ProjectWriter {
     pub fn acquire(root: &Path) -> Result<Self> {
         migrate_legacy_state_dir(root)?;
         fs::create_dir_all(root.join(".mh"))?;
-        let lock = platform::lock_file_in_private_directory(&root.join(".mh/writer.lock"))?;
-        lock.try_lock_exclusive()
-            .context("Workspace is already managed by another session")?;
+        let lock = platform::project_lock_file(&root.join(".mh/writer.lock"))?;
+        match lock.try_lock_exclusive() {
+            Ok(()) => {}
+            Err(error) if platform::is_unsupported_lock_error(&error) => {}
+            Err(error) => {
+                return Err(error).context("Workspace is already managed by another session");
+            }
+        }
         let path = root.join(".mh/writer.json");
         let token = uuid::Uuid::new_v4().to_string();
+        let claim_bytes = {
+            let mut bytes = serde_json::to_vec_pretty(
+                &serde_json::json!({"pid":std::process::id(),"token":token}),
+            )?;
+            bytes.push(b'\n');
+            bytes
+        };
         let claim = root.join(".mh").join(format!("writer.{token}.claim"));
-        atomic_json(
-            &claim,
-            &serde_json::json!({"pid":std::process::id(),"token":token}),
-        )?;
+        atomic_write(&claim, &claim_bytes)?;
         let acquired = (|| -> Result<()> {
             for _ in 0..3 {
-                match fs::hard_link(&claim, &path) {
+                let link_result = match fs::hard_link(&claim, &path) {
+                    Ok(()) => Ok(()),
+                    Err(error) if platform::is_unsupported_hard_link_error(&error) => {
+                        write_new_file(&path, &claim_bytes)
+                    }
+                    Err(error) => Err(error),
+                };
+                match link_result {
                     Ok(()) => return Ok(()),
                     Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                         let observed =
@@ -284,6 +321,30 @@ mod tests {
             "replacement"
         );
         assert!(ProjectWriter::acquire(directory.path()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn project_writer_tolerates_shared_nas_lock_permissions_and_direct_claim() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mh_dir = directory.path().join(".mh");
+        fs::create_dir_all(&mh_dir)?;
+        let lock_path = mh_dir.join("writer.lock");
+        fs::write(&lock_path, b"")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o777))?;
+        }
+        let writer = ProjectWriter::acquire(directory.path())?;
+        writer.assert()?;
+        drop(writer);
+
+        let direct_path = mh_dir.join("direct-claim.json");
+        write_new_file(&direct_path, b"{\"ok\":true}\n")?;
+        assert_eq!(fs::read(&direct_path)?, b"{\"ok\":true}\n");
+        let conflict = write_new_file(&direct_path, b"{\"ok\":false}\n").unwrap_err();
+        assert_eq!(conflict.kind(), io::ErrorKind::AlreadyExists);
         Ok(())
     }
 }
