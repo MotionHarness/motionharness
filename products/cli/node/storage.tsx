@@ -50,8 +50,8 @@ export function StorageSettings({request}: {request: StudioRequest}) {
         {!!usage?.skipped.length && <p>{copy('已跳过正在使用或无法访问的项目。','Busy or inaccessible items were skipped.')}</p>}
       </div>
       <div className="studio-software-update-actions">
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void run('reveal')}><FolderOpen size={14}/>{copy('打开存储目录', 'Open cache folder')}</Button>
-        <Button size="sm" disabled={busy || usage?.reclaimableBytes === 0} onClick={() => void run(usage ? 'clean' : 'status')}>
+        <Button data-telemetry-id="storage.reveal" size="sm" variant="outline" disabled={busy} onClick={() => void run('reveal')}><FolderOpen size={14}/>{copy('打开存储目录', 'Open cache folder')}</Button>
+        <Button data-telemetry-id="storage.clean" size="sm" disabled={busy || usage?.reclaimableBytes === 0} onClick={() => void run(usage ? 'clean' : 'status')}>
           {usage ? copy('清理无用缓存','Clean unused cache') : copy('重试','Retry')}
         </Button>
       </div>
